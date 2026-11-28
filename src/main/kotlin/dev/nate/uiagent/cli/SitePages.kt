@@ -274,7 +274,8 @@ object SitePages {
             out += Diff(listOf(kind, path).filter { it.isNotEmpty() }.joinToString(" · "), s.label, href, mapOf(s.only!! to cell(rows, what)))
         }
         fun own(s: Site.Screen, path: String) {
-            s.scenarios.groupBy { it.base }.values.filter { g -> g.any { it.mode != null } }.forEach { g ->
+            // in the order the place lists them below ([Site.byMode]): what each mode does its own way, then what one alone has
+            Site.byMode(s.scenarios.filter { it.mode != null }.map(::listOf), s.modes).groupBy { it[0].base }.values.map { it.flatten() }.forEach { g ->
                 out += Diff(path, g.first().title, "#" + anchorOf(g.first().result),
                     g.filter { it.mode != null }.groupBy { it.mode!! }
                         .mapValues { (_, rs) -> rs.joinToString("") { r -> cell(listOf(r), esc(plain(r.timeline.description).ifEmpty { r.title })) } })
@@ -310,7 +311,7 @@ object SitePages {
         modes.forEachIndexed { i, m -> sb.append("<span class=\"sum m${i % 4}\">${esc(m)}에서만 <b>${rows.filter { it.mode == m }.sumOf { it.checks.size }}</b></span>") }
         // a line without a mark is the same rule in every mode: nothing of modes is said on it, here or on the line
         sb.append("</div><span class=legend>표시가 없는 줄은 모드와 상관없이 같은 동작입니다. ")
-        sb.append(modes.joinToString("") { modeChip(modes, it) } + " 표시가 있는 줄만 그 모드에서 다르게 동작합니다.")
+        sb.append(modes.joinToString("") { modeChip(modes, it) } + " 표시가 있는 줄과 묶음만 그 모드에서 다르게 동작합니다.")
         // the same behaviour on each mode's data is one line too: what it was run on is said under it, quietly
         if (all.any { it.ranIn != null }) sb.append(" 줄 아래 회색 글은 같은 동작을 모드마다 어떤 데이터로 돌려 봤는지입니다.")
         sb.append("</span>")
@@ -656,15 +657,28 @@ object SitePages {
             for ((state, rows) in byState.entries.sortedBy { it.key != main }) {
                 val title = if (state == main) own else "다른 계정으로 보면 <code class=e>${esc(state.ifEmpty { "계정 없음" })}</code>"
                 sb.append("<section class=blk>${title?.let { "<h3>$it</h3>" } ?: ""}<div class=fl>")
-                // in a place only one mode has, the place says the mode: its lines do not say it again
-                val lines = Site.lines(rows)
+                // what the modes share first, then what each does its own way, then what one alone has — not by file name,
+                // which scatters them. Where a place has more than what its modes share, each of the three is under a
+                // small heading; a place of common checks only reads as it always did. In a place only one mode has,
+                // the place says the mode: neither a heading nor its lines say it again
+                val bunches = Site.bunches(Site.lines(rows), screen.modes, screen.scenarios)
+                val headed = screen.only == null && bunches.any { it.differs || it.mode != null }
                 // a check written per mode (`헤더@본인`, `헤더@타인`) reads as one: its name once, a sentence a mode under it
                 fun pairs(a: List<Site.Row>?, b: List<Site.Row>?) = a != null && b != null && a.size == 1 && b.size == 1 &&
                     a[0].mode != null && b[0].mode != null && a[0].base == b[0].base && single(a[0]) && single(b[0])
-                lines.forEachIndexed { i, g ->
-                    if (g[0].ranIn != null) sameLine(sb, g, u, pages)
-                    else scenarioLine(sb, g[0], u, pages, chip = screen.only == null,
-                        pair = (if (pairs(lines.getOrNull(i - 1), g)) " cont" else "") + (if (pairs(g, lines.getOrNull(i + 1))) " lead" else ""))
+                for (bunch in bunches) {
+                    if (headed) {
+                        val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, "${bunch.mode}만"); bunch.differs -> "모드마다 다르게"; else -> "공통" }
+                        sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what<span class=gn>${bunch.names}</span></div>")
+                    }
+                    val lines = bunch.lines
+                    lines.forEachIndexed { i, g ->
+                        if (g[0].ranIn != null) sameLine(sb, g, u, pages)
+                        // under a heading that names the one mode, a line does not name it again
+                        else scenarioLine(sb, g[0], u, pages, chip = screen.only == null && !(headed && bunch.mode != null),
+                            pair = (if (pairs(lines.getOrNull(i - 1), g)) " cont" else "") + (if (pairs(g, lines.getOrNull(i + 1))) " lead" else ""))
+                    }
+                    if (headed) sb.append("</div>")
                 }
                 sb.append("</div></section>")
             }
@@ -1593,6 +1607,9 @@ object SitePages {
         .run{display:flex;flex-direction:column;gap:2px;min-width:0}.run+.run{margin-top:10px}.rv{font-size:12px;color:var(--faint)}
         .doc[data-mode=all] details.ft.cont{border-top:0}.doc[data-mode=all] details.ft.cont>summary{padding-top:0}.doc[data-mode=all] details.ft.cont .fn{visibility:hidden}
         .doc[data-mode=all] details.ft.lead>summary{padding-bottom:5px}
+        .gb+.gb{border-top:1px solid var(--line2)}.doc:not([data-mode=all]) .gb[data-m]:first-child+.gb{border-top:0}
+        .gl{display:flex;align-items:center;gap:8px;padding-top:12px;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--faint)}.gl .mc{margin-right:0}.gl .gn{font-weight:400;letter-spacing:0}
+        .gl+details.ft,.gl+.grp{border-top:0}
         .legend{font-size:12.5px;color:var(--faint);max-width:72ch}.legend .mc{margin:0 4px 0 0}
         .ph .mc,.tabrow .mc,.tphead .mc,.gh .mc{margin-right:0}.in .ip .mc{margin-right:6px}
         .doc[data-mode="0"] [data-m]:not([data-m="0"]),.doc[data-mode="1"] [data-m]:not([data-m="1"]),.doc[data-mode="2"] [data-m]:not([data-m="2"]),.doc[data-mode="3"] [data-m]:not([data-m="3"]){display:none!important}

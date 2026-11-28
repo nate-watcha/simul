@@ -732,8 +732,12 @@ class SiteTest {
         // the page itself: each way in, and every line of one mode marked and hidden in the other
         assertTrue("<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i><span class=ip><i class=\"mc m0\">본인</i>딥링크</span><span class=it><code class=e>app://my</code>" in page, page.substringAfter("<h3>들어오는 길</h3>").take(600))
         assertTrue("<div class=\"in passed\" data-m=1><i class=\"ic passed\">✓</i><span class=ip><i class=\"mc m1\">타인</i>딥링크</span>" in page)
-        assertTrue("id=\"상단_바/알림@본인\" data-m=0><summary><i class=\"ic passed\">✓</i><b class=fn>알림</b><span class=fs><i class=\"mc m0\">본인</i>누르면 알림 화면으로 간다." in page, page.substringAfter("id=\"s:상단_바\"").take(700))
-        assertTrue("id=\"상단_바/차단@타인\" data-m=1><div class=gh><i class=\"ic passed\">✓</i><b class=fn>차단</b><i class=\"mc m1\">타인</i>" in page)
+        // what one mode alone has is under a heading that names the mode, hidden with its lines — which do not name it again
+        assertTrue("<div class=gb data-m=0><div class=gl><i class=\"mc m0\">본인만</i><span class=gn>1</span></div><details class=\"ft passed\" id=\"상단_바/알림@본인\" data-m=0><summary><i class=\"ic passed\">✓</i><b class=fn>알림</b><span class=fs>누르면 알림 화면으로 간다." in page, page.substringAfter("id=\"s:상단_바\"").take(700))
+        assertTrue("<div class=gb data-m=1><div class=gl><i class=\"mc m1\">타인만</i><span class=gn>1</span></div><div class=\"grp passed\" id=\"상단_바/차단@타인\" data-m=1><div class=gh><i class=\"ic passed\">✓</i><b class=fn>차단</b><span class=gt>" in page)
+        // a place of common checks only has no heading; one with more has one over each kind
+        assertTrue("class=gl" !in page.substringAfter("id=\"s:프로필_헤더\"").substringBefore("</section></section>"), "nothing is said of modes where nothing differs")
+        assertTrue("<div class=gb><div class=gl>공통<span class=gn>1</span></div><details class=\"ft passed\" id=\"홈/card\">" in page && "<div class=gb><div class=gl>모드마다 다르게<span class=gn>1</span></div><details class=\"ft passed lead\" id=\"홈/헤더@본인\" data-m=0>" in page, page.substringAfter("id=\"s:홈\"").take(900))
         assertTrue("id=\"프로필_헤더/link\"><summary>" in page, "a common line carries no mark")
         // a tab only one mode has: marked on the tab, hidden with it, and its lines say nothing more
         assertTrue("aria-controls=\"s:좋아요\" aria-selected=false data-m=0><span class=tn>좋아요</span><i class=\"mc m0\">본인만</i><span class=tc>2/2</span></button>" in page, page.substringAfter("role=tablist").take(900))
@@ -751,6 +755,51 @@ class SiteTest {
         SitePages.build(day, day)
         val plain = File(day, "인물상세/_screen.html").readText()
         assertTrue("<div class=doc>" in plain && "모드별 차이" !in plain && "class=seg" !in plain.substringAfter("</style>"))
+    }
+
+    @Test
+    fun `a place of a screen with modes lists what the modes share, then what each does its own way, then what one alone has`() {
+        val day = File(runs, "2026-11-28")
+        val layout = ScreenLayout(listOf(ScreenLayout.Slot(part = "상단 바")), modes = listOf("본인", "타인"))
+        fun write(feature: String, name: String, mode: String?, state: String = "member") {
+            val dir = File(day, "$feature/$name").apply { mkdirs() }
+            val steps = listOf(StepReport(1, "스텝", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = 1000L))
+            ResultJson.write(ScenarioRunResult(Modes.base(name), StepStatus.PASSED, steps, null, 5000, startedAtMs = 1_795_000_000_000L, reportDir = dir), "replay",
+                ResultJson.Meta(feature, name, null, "$feature/$name.md", Modes.base(name), null, "$name 의 문장.", "2026-11-28", ResultJson.Env("6.5.0", "sdk", "1.1"),
+                    setup = ResultJson.Setup("app://my", false, state, via = if (SimulProject.isEntryStem(name)) null else "프로필", mode = mode ?: "본인"),
+                    screens = mapOf("프로필" to layout), screenMode = mode), dir)
+        }
+        write("프로필", "_entry@본인", "본인")
+        write("프로필", "_entry@타인", "타인")
+        // by file name these come 공유, 뒤로가기@타인, 설정@본인, 알림@본인, 제목@본인, 제목@타인, 차단@타인, 홈으로
+        listOf("뒤로가기@타인", "설정@본인", "알림@본인", "제목@본인", "제목@타인", "차단@타인").forEach { write("프로필/상단 바", it, it.substringAfter('@')) }
+        listOf("공유", "홈으로").forEach { write("프로필/상단 바", it, null) }
+        // another account's block is ordered by itself, and a name both modes have is one both have wherever its files run
+        write("프로필/상단 바", "빈 계정@타인", "타인", state = "member-empty")
+        write("프로필/상단 바", "빈 계정@본인", "본인", state = "member-empty")
+        write("프로필/상단 바", "가입 전@타인", "타인", state = "member-empty")
+
+        val bar = Site.screens(Site.classify(Site.load(day))).single { it.feature == "프로필/상단 바" }
+        val main = bar.scenarios.filter { it.result.setup?.appState == "member" }
+        assertEquals(listOf("공유", "홈으로", "제목@본인", "제목@타인", "설정@본인", "알림@본인", "뒤로가기@타인", "차단@타인"),
+            Site.byMode(Site.lines(main), bar.modes, bar.scenarios).map { it[0].result.name })
+        assertEquals(main.map { it.result.name }, Site.byMode(Site.lines(main), emptyList()).map { it[0].result.name }, "a screen without modes is as it was")
+
+        SitePages.build(day, day)
+        val page = File(day, "프로필/_screen.html").readText()
+        val part = page.substringAfter("id=\"s:상단_바\"")
+        assertEquals(listOf("공유", "홈으로", "제목@본인", "제목@타인", "설정@본인", "알림@본인", "뒤로가기@타인", "차단@타인", "빈 계정@본인", "빈 계정@타인", "가입 전@타인"),
+            Regex("<details class=\"ft [^\"]*\" id=\"상단_바/([^\"]+)\"").findAll(part).map { it.groupValues[1] }.toList())
+        assertTrue("<details class=\"ft passed lead\" id=\"상단_바/제목@본인\" data-m=0>" in part && "<details class=\"ft passed cont\" id=\"상단_바/제목@타인\" data-m=1>" in part, "the files of one name still read as one")
+        // each kind under its heading, in that order: the files of one name count once, and another account's block has its own
+        assertEquals(listOf("공통 2", "모드마다 다르게 1", "본인만 2", "타인만 2", "모드마다 다르게 1", "타인만 1"),
+            Regex("<div class=gl>(.*?)<span class=gn>(\\d+)</span>").findAll(part).map { it.groupValues[1].replace(Regex("<[^>]+>"), "") + " " + it.groupValues[2] }.toList())
+        assertEquals(listOf(null to false, null to true, "본인" to false, "타인" to false),
+            Site.bunches(Site.lines(main), bar.modes, bar.scenarios).map { it.mode to it.differs })
+        // the table of what differs follows the same order — over the place's accounts together, which it does not tell apart
+        val table = page.substringAfter("<h3>모드별 차이</h3>").substringBefore("</table>")
+        assertEquals(listOf("빈 계정", "제목", "설정", "알림", "가입 전", "뒤로가기", "차단"),
+            table.substringAfter("<tbody>").split("<tr>").drop(1).map { it.substringAfter("class=dn").substringAfter(">").substringBefore("</a>") })
     }
 
     @Test
