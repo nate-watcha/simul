@@ -217,6 +217,36 @@ object Site {
     fun lines(rows: List<Row>): List<List<Row>> =
         rows.groupBy { if (it.ranIn != null) it.result.feature + "/" + it.result.name else it.id }.values.toList()
 
+    /**
+     * [lines] of one place in the order a screen with [modes] is read: what every mode does the same, then what each
+     * mode does its own way — the files of one name (`헤더@본인`, `헤더@타인`) next to each other, in the modes' order —
+     * then what only one mode has, a mode's after the one before it. Within each, the order they came in. Which names
+     * several modes have is asked of [among] — the place's scenarios, of which [lines] may be one account's.
+     */
+    fun byMode(lines: List<List<Row>>, modes: List<String>, among: List<Row> = lines.flatten()): List<List<Row>> =
+        bunches(lines, modes, among).flatMap { it.lines }
+
+    /**
+     * What [byMode] puts together, as the page names it: the lines every mode shares ([mode] null, not [differs]),
+     * the ones each mode does its own way ([differs]), and one mode's own ([mode]). [names] is how many checks it
+     * holds as they are read — the files of one name are one.
+     */
+    class Bunch(val mode: String?, val differs: Boolean, val lines: List<List<Row>>) {
+        val names: Int get() = if (differs) lines.map { it[0].base }.distinct().size else lines.size
+    }
+
+    /** [lines] in [byMode]'s order, a [Bunch] each kind: one of everything for a screen without modes. */
+    fun bunches(lines: List<List<Row>>, modes: List<String>, among: List<Row> = lines.flatten()): List<Bunch> {
+        if (modes.isEmpty()) return listOf(Bunch(null, false, lines))
+        fun at(g: List<Row>) = modes.indexOf(g[0].mode).let { if (it < 0) modes.size else it }
+        val written = among.filter { it.mode != null }.groupBy({ it.base }, { it.mode }).mapValues { it.value.distinct().size }
+        val (common, own) = lines.partition { it[0].mode == null }
+        val (differs, only) = own.partition { (written[it[0].base] ?: 1) > 1 }
+        val first = differs.map { it[0].base }.distinct()
+        return listOf(Bunch(null, false, common), Bunch(null, true, differs.sortedWith(compareBy({ first.indexOf(it[0].base) }, ::at)))).filter { it.lines.isNotEmpty() } +
+            only.sortedBy(::at).groupBy { it[0].mode }.map { (mode, its) -> Bunch(mode, false, its) }
+    }
+
     /** The rows of [screens] together. */
     fun rowsOf(screens: List<Screen>): List<Row> = screens.flatMap { it.rows }
 
