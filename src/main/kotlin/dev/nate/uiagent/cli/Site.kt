@@ -182,7 +182,9 @@ object Site {
          */
         val only: String? get() {
             if (modes.isEmpty()) return null
-            val all = rowsOf(subtree)
+            // a scenario the replay left no directory for (it was not run) says nothing of its mode: it does not make
+            // the place every mode's
+            val all = rowsOf(subtree).filter { it.result.setup != null }
             val mode = all.map { it.mode }.distinct().singleOrNull() ?: return null
             return mode.takeIf { ways.isNotEmpty() || all.any { Modes.of(it.result.name) == null } }
         }

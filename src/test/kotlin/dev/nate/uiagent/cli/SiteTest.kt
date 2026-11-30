@@ -709,6 +709,15 @@ class SiteTest {
         assertEquals(listOf("_entry@본인", "_entry@타인"), by.getValue("프로필").ways.map { it.result.name }, "a way in per mode, in the modes' order")
         assertEquals(mapOf("프로필" to null, "프로필/상단 바" to null, "프로필/프로필 헤더" to null, "프로필/홈" to null, "프로필/좋아요" to "본인", "프로필/취향 매칭" to "타인"),
             screens.filter { it.feature.startsWith("프로필") }.associate { it.feature to it.only }, "a place is one mode's by its way in, not by the files that happen to be in it")
+        // a scenario that was not run left no result to say its mode: the place it is in is still that one mode's
+        File(day, "run.json").let { summary ->
+            summary.writeText(RunSummaryJson.toJson(RunSummary("verify", "replay", "2026-11-20T02:10:00+09:00", 60_000L, "0.2.0", "6.5.0", "sdk", listOf(
+                ScenarioOutcome("카드", "프로필/좋아요/card.md", emptyList(), "SKIPPED", null, 0, null, false, 0, 0, 2, null, "not run — it starts after '좋아요 누르고 취소', which did not pass"),
+            ), app = "app")).toString())
+            val its = Site.screens(Site.classify(Site.load(day))).single { it.feature == "프로필/좋아요" }
+            assertEquals(listOf("_entry@본인", "card", "row") to "본인", its.rows.map { it.result.name } to its.only)
+            summary.delete()
+        }
 
         SitePages.build(day, day)
         val page = File(day, "프로필/_screen.html").readText()
