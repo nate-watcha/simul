@@ -645,13 +645,22 @@ object SitePages {
     private fun screenBody(sb: StringBuilder, screen: Site.Screen, u: String, pages: Map<String, String>, links: List<Site.Link>) {
         val here = Mentions.norm(screen.feature)
 
+        val incoming = links.filter { it.to == here && it.from !== screen }
+        val byState = screen.scenarios.groupBy { stateOf(it.result) }
+        val main = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byState } ?: byState.maxByOrNull { it.value.size }?.key
+        // what other screens' checks saw here, by the mode it was seen in. Where the place's own checks are read under
+        // headings by mode, these are read there too — a line seen as 본인 under 본인만 — not in a block of their own
+        // ahead of the headings, each line saying its mode again. A place under one only one mode has is read under
+        // no heading, whatever its own checks say of themselves
+        val looks = incoming.filter { it.look }.groupBy { l -> l.mode?.takeIf { it in screen.modes } }
+        val joins = generateSequence(screen) { it.parent }.none { it.only != null } && main != null && looks.isNotEmpty() &&
+            (looks.keys.any { it != null } || Site.bunches(Site.lines(byState.getValue(main)), screen.modes, screen.scenarios).any { it.differs || it.mode != null })
+
         // ---- how one gets here, and what other screens change that shows here
-        incomingBlocks(sb, links.filter { it.to == here && it.from !== screen }, here, u, pages) { screen.ways.forEach { entryRows(sb, screen, it, u) } }
+        incomingBlocks(sb, if (joins) incoming.filterNot { it.look } else incoming, here, u, pages) { screen.ways.forEach { entryRows(sb, screen, it, u) } }
 
         // ---- the screen's own scenarios: those of the account most of them run in, then each other account's
         fun ownScenarios() {
-            val byState = screen.scenarios.groupBy { stateOf(it.result) }
-            val main = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byState } ?: byState.maxByOrNull { it.value.size }?.key
             // a part is a panel with its name on the band: its own checks need no heading under it
             val own = when (screen.place) { Site.Place.TAB -> "이 탭에서"; Site.Place.PART -> null; else -> "이 화면에서" }
             for ((state, rows) in byState.entries.sortedBy { it.key != main }) {
@@ -661,7 +670,12 @@ object SitePages {
                 // which scatters them. Where a place has more than what its modes share, each of the three is under a
                 // small heading; a place of common checks only reads as it always did. In a place only one mode has,
                 // the place says the mode: neither a heading nor its lines say it again
-                val bunches = Site.bunches(Site.lines(rows), screen.modes, screen.scenarios)
+                val seen = if (joins && state == main) looks else emptyMap()
+                val bunches = Site.bunches(Site.lines(rows), screen.modes, screen.scenarios).let { own ->
+                    // a mode other screens saw this place in, that it has no check of its own for: a heading for those lines alone
+                    (own + seen.keys.filter { m -> own.none { !it.differs && it.mode == m } }.map { Site.Bunch(it, false, emptyList()) })
+                        .sortedBy { if (it.differs) 1 else if (it.mode == null) 0 else 2 + screen.modes.indexOf(it.mode) }
+                }
                 val headed = screen.only == null && bunches.any { it.differs || it.mode != null }
                 // a check written per mode (`헤더@본인`, `헤더@타인`) reads as one: its name once, a sentence a mode under it
                 fun pairs(a: List<Site.Row>?, b: List<Site.Row>?) = a != null && b != null && a.size == 1 && b.size == 1 &&
@@ -669,7 +683,7 @@ object SitePages {
                 for (bunch in bunches) {
                     if (headed) {
                         val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, "${bunch.mode}만"); bunch.differs -> "모드마다 다르게"; else -> "공통" }
-                        sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what<span class=gn>${bunch.names}</span></div>")
+                        sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what${if (bunch.names > 0) "<span class=gn>${bunch.names}</span>" else ""}</div>")
                     }
                     val lines = bunch.lines
                     lines.forEachIndexed { i, g ->
@@ -678,6 +692,8 @@ object SitePages {
                         else scenarioLine(sb, g[0], u, pages, chip = screen.only == null && !(headed && bunch.mode != null),
                             pair = (if (pairs(lines.getOrNull(i - 1), g)) " cont" else "") + (if (pairs(g, lines.getOrNull(i + 1))) " lead" else ""))
                     }
+                    // after the place's own: what other screens saw here in this mode — not counted with them
+                    if (!bunch.differs) seen[bunch.mode]?.forEach { lookLine(sb, it, u, pages, here) }
                     if (headed) sb.append("</div>")
                 }
                 sb.append("</div></section>")
@@ -807,6 +823,18 @@ object SitePages {
         // seen in one mode of this screen: marked with it, and gone when the page shows another
         val modes = tree[here]?.modes.orEmpty()
         sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>${modeChip(modes, l.mode)}${mentions(l.text, u, pages, here)}")
+        if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
+        sb.append("</span></div>")
+    }
+
+    /**
+     * A check of another screen that looked at this one, as a line among the place's own under the heading of the
+     * mode it was seen in: where it is written (a link to it) over what it says. The heading says the mode, the path
+     * that it is another screen's — it is not counted here.
+     */
+    private fun lookLine(sb: StringBuilder, l: Site.Link, u: String, pages: Map<String, String>, here: String) {
+        val path = listOfNotNull(pathName(l.from.feature), l.row.title, l.check?.title).joinToString(" › ") { esc(it) }
+        sb.append("<div class=\"lk ${cls(l.status)}\">${icon(l.status)}<a class=lp href=\"${attr(u + scenarioHref(l.row.result))}\" title=\"다른 화면의 확인 · 이 화면 집계에서 제외\">$path</a><span class=fs>${mentions(l.text, u, pages, here)}")
         if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
         sb.append("</span></div>")
     }
@@ -1609,7 +1637,9 @@ object SitePages {
         .doc[data-mode=all] details.ft.lead>summary{padding-bottom:5px}
         .gb+.gb{border-top:1px solid var(--line2)}.doc:not([data-mode=all]) .gb[data-m]:first-child+.gb{border-top:0}
         .gl{display:flex;align-items:center;gap:8px;padding-top:12px;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--faint)}.gl .mc{margin-right:0}.gl .gn{font-weight:400;letter-spacing:0}
-        .gl+details.ft,.gl+.grp{border-top:0}
+        .gl+details.ft,.gl+.grp,.gl+.lk{border-top:0}
+        .lk{display:grid;grid-template-columns:18px 160px minmax(0,1fr);gap:2px 12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.lk:first-child{border-top:0}
+        .lk .lp{grid-column:2/-1;min-width:0;font-size:12.5px;color:var(--faint);text-decoration:none}.lk a.lp:hover{text-decoration:underline}.lk .fs{grid-column:3}.lk.failed .lp{color:var(--failfg);font-weight:600}
         .legend{font-size:12.5px;color:var(--faint);max-width:72ch}.legend .mc{margin:0 4px 0 0}
         .ph .mc,.tabrow .mc,.tphead .mc,.gh .mc{margin-right:0}.in .ip .mc{margin-right:6px}
         .doc[data-mode="0"] [data-m]:not([data-m="0"]),.doc[data-mode="1"] [data-m]:not([data-m="1"]),.doc[data-mode="2"] [data-m]:not([data-m="2"]),.doc[data-mode="3"] [data-m]:not([data-m="3"]){display:none!important}
@@ -1622,7 +1652,7 @@ object SitePages {
         .dnote{margin:0;font-size:13px;color:var(--dim)}
         @media(max-width:900px){aside.replay{position:static}main.screen{grid-template-columns:minmax(0,1fr)}.snav{position:static;max-height:none}.frow{grid-template-columns:52px minmax(0,1fr)}.frow .side{grid-column:2;align-items:flex-start;text-align:left}.tools{margin-left:0}}
         @media(max-width:640px){main{padding:20px 16px 40px}.secgrid{padding-left:0}.secgrid::before{display:none}.secgrid .sec>summary .ord{position:static}.cols2{grid-template-columns:1fr}.in{grid-template-columns:18px minmax(0,1fr)}.in .it{grid-column:2}
-          details.ft>summary{grid-template-columns:18px minmax(0,1fr) auto}details.ft>summary>.fs{grid-column:2/-1;grid-row:2}.fb{padding-left:0}ol.st{margin-left:0}.grp>.spd,.grp>.prep,.grp>p,.grp>.fl,.grp>.fm{margin-left:0}
+          details.ft>summary{grid-template-columns:18px minmax(0,1fr) auto}details.ft>summary>.fs{grid-column:2/-1;grid-row:2}.lk{grid-template-columns:18px minmax(0,1fr)}.lk .fs{grid-column:2}.fb{padding-left:0}ol.st{margin-left:0}.grp>.spd,.grp>.prep,.grp>p,.grp>.fl,.grp>.fm{margin-left:0}
           .part{padding:0 12px 12px}.ph{margin:0 -12px;padding:10px 12px}.tabpart>.tabrow{margin:-14px -12px 0;padding:0 2px}}
     """.trimIndent()
 }

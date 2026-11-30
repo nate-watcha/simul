@@ -689,11 +689,13 @@ class SiteTest {
 
         // another screen's check that opens this one to look: by the first mode unless its entry names another
         File(day, "작품상세/rating").apply { mkdirs() }.let { dir ->
-            val steps = (1..3).map { n -> StepReport(n, "스텝 $n", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = n * 1000L) }
+            val steps = (1..5).map { n -> StepReport(n, "스텝 $n", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = n * 1000L) }
             ResultJson.write(ScenarioRunResult("평가", StepStatus.PASSED, steps, null, 5000, startedAtMs = 1_795_000_000_000L, reportDir = dir, sections = listOf(
                 SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
                 SectionReport("평가 뒤 홈", "@프로필/홈 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "프로필/홈"), mentions = listOf("프로필/홈")),
-                SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(screen = "프로필/홈@타인"), mentions = listOf("프로필/홈")))), "replay",
+                SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(screen = "프로필/홈@타인"), mentions = listOf("프로필/홈")),
+                SectionReport("평가 뒤 알림", "@프로필/상단 바 알림에 점이 붙는다.", StepStatus.PASSED, 4..4, open = Scenario.Open(screen = "프로필"), mentions = listOf("프로필/상단 바")),
+                SectionReport("평가 뒤 숫자", "@프로필/프로필 헤더 숫자가 는다.", StepStatus.PASSED, 5..5, open = Scenario.Open(deeplink = "app://users/1"), mentions = listOf("프로필/프로필 헤더")))), "replay",
                 ResultJson.Meta("작품상세", "rating", null, "작품상세/rating.md", "평가", null, "작품의 별점.", "2026-11-20", ResultJson.Env("6.5.0", "sdk", "1.1"),
                     setup = ResultJson.Setup("app://contents/1", false, "member")), dir)
         }
@@ -744,10 +746,20 @@ class SiteTest {
         assertTrue("<div role=tabpanel id=\"s:취향_매칭\" aria-labelledby=\"tab-s:취향_매칭\" data-m=1 hidden>" in page || "<div role=tabpanel id=\"s:취향_매칭\" aria-labelledby=\"tab-s:취향_매칭\" data-m=1>" in page)
         assertTrue("id=\"좋아요/row\" data-m=0><summary><i class=\"ic passed\">✓</i><b class=fn>행</b><span class=fs>누르면 인물로 간다." in page)
         assertTrue("id=\"상단_바\" data-m" !in page, "a part both modes have is not one mode's")
-        // what another screen changed that shows here was seen in one mode: the line is that mode's
-        val looks = page.substringAfter("<h3>다른 화면의 변경 반영").substringBefore("</section>")
-        assertTrue("<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/_screen.html#rating\">작품상세 › 평가 › 평가 뒤 홈</a><span class=it><i class=\"mc m0\">본인</i>" in looks, looks)
-        assertTrue("작품상세 › 평가 › 남이 보면</a><span class=it><i class=\"mc m1\">타인</i>" in looks && "<div class=\"in passed\" data-m=1>" in looks, "its entry names the other mode")
+        // what another screen changed that shows here was seen in one mode. Where the place is read under headings it is
+        // a line under that mode's, after the place's own and not counted with them — under a heading for it alone
+        // where the place has no check of that mode — and not in a block ahead of the headings
+        val seen = "title=\"다른 화면의 확인 · 이 화면 집계에서 제외\">작품상세 › 평가 › "
+        val home = page.substringAfter("id=\"s:홈\"").substringBefore("role=tabpanel")
+        assertTrue("<div class=gb data-m=0><div class=gl><i class=\"mc m0\">본인만</i></div><div class=\"lk passed\"><i class=\"ic passed\">✓</i><a class=lp href=\"../작품상세/_screen.html#rating\" ${seen}평가 뒤 홈</a><span class=fs>" in home, home)
+        assertTrue("<div class=gb data-m=1><div class=gl><i class=\"mc m1\">타인만</i></div><div class=\"lk passed\"><i class=\"ic passed\">✓</i><a class=lp href=\"../작품상세/_screen.html#rating\" ${seen}남이 보면</a>" in home, "its entry names the other mode")
+        assertTrue(home.indexOf("모드마다 다르게") < home.indexOf("${seen}평가 뒤 홈") && home.indexOf("${seen}평가 뒤 홈") < home.indexOf("${seen}남이 보면"), "after what the modes do their own way, in the modes' order")
+        val bar = page.substringAfter("id=\"s:상단_바\"").substringBefore("<section class=part")
+        assertTrue("<span class=gn>1</span></div><details class=\"ft passed\" id=\"상단_바/알림@본인\"" in bar && "</details><div class=\"lk passed\"><i class=\"ic passed\">✓</i><a class=lp href=\"../작품상세/_screen.html#rating\" ${seen}평가 뒤 알림</a>" in bar, bar)
+        assertTrue("다른 화면의 변경 반영" !in bar && "다른 화면의 변경 반영" !in home && "class=mc" !in home.substringAfter("${seen}평가 뒤 홈").substringBefore("</div>"), "neither a block of their own nor the mode on each line")
+        // a place of common checks only, seen in no one mode, has no headings to read it under: the block is as it was
+        val header = page.substringAfter("id=\"s:프로필_헤더\"").substringBefore("</section></section>")
+        assertTrue("<h3>다른 화면의 변경 반영 <span class=hn>이 화면 집계에서 제외</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/_screen.html#rating\">작품상세 › 평가 › 평가 뒤 숫자</a>" in header, header.take(900))
 
         // a screen without modes is as it was
         write("인물상세", "like", "좋아요", "누르면 좋아요가 된다.", null, null)
