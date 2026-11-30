@@ -820,9 +820,11 @@ object SitePages {
     /** A check of another screen that mentions this one, as a line here: where it is written (a link to it), and what it says. */
     private fun linkRow(sb: StringBuilder, l: Site.Link, u: String, pages: Map<String, String>, here: String) {
         val path = listOfNotNull(pathName(l.from.feature), l.row.title, l.check?.title).joinToString(" › ") { esc(it) }
-        // seen in one mode of this screen: marked with it, and gone when the page shows another
+        // seen in one mode of this screen: marked with it, and gone when the page shows another. In a place only one
+        // mode has, the place says the mode and the line does not say it again
         val modes = tree[here]?.modes.orEmpty()
-        sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>${modeChip(modes, l.mode)}${mentions(l.text, u, pages, here)}")
+        val mark = if (generateSequence(tree[here]) { it.parent }.any { it.only != null }) "" else modeChip(modes, l.mode)
+        sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>$mark${mentions(l.text, u, pages, here)}")
         if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
         sb.append("</span></div>")
     }
