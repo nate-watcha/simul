@@ -320,7 +320,7 @@ object SitePages {
             val tabsAt = s.slots.indexOfFirst { it.tabs.isNotEmpty() }
             s.slots.forEachIndexed { i, slot ->
                 if (i == tabsAt) own(s, path)
-                slot.part?.let { child(it, "부분") }
+                slot.part?.let { child(it, "") }
                 slot.tabs.forEach { child(it, "탭") }
             }
             if (tabsAt < 0) own(s, path)
@@ -350,21 +350,25 @@ object SitePages {
         sb.append("</span>")
     }
 
-    /** The table of what differs between the modes of [screen] ([diffs]), ahead of everything else on its page. */
+    /**
+     * The table of what differs between the modes of [screen] ([diffs]), ahead of everything else on its page — folded:
+     * one line that says how many places differ, opened on a click. It is a look-up, not what the page is read for,
+     * and opened it is a plain list under a rule so that it does not read as one of the screen's parts (a panel).
+     */
     private fun diffTable(sb: StringBuilder, screen: Site.Screen, u: String) {
         val modes = screen.modes
         val lines = diffs(screen, u)
         val common = Site.specs(Site.rowsOf(screen.onPage).filter { !it.isEntry && it.mode == null }).sumOf { it.own.size } +
             screen.onPage.sumOf { s -> s.seen.count { it.mode == null || it.mode !in modes } }
-        sb.append("<section class=blk><h3>모드별 차이</h3>")
-        if (lines.isEmpty()) { sb.append("<p class=dnote>모드마다 다른 확인이 없습니다.</p></section>"); return }
+        if (lines.isEmpty()) { sb.append("<section class=blk><h3>모드별 차이</h3><p class=dnote>모드마다 다른 확인이 없습니다.</p></section>"); return }
+        sb.append("<details class=mdf><summary><h3>모드별 차이</h3><span class=hn>${lines.size}곳</span></summary>")
         sb.append("<div class=dw><table class=diff><thead><tr><th>자리</th>${modes.joinToString("") { "<th>${modeChip(modes, it)}</th>" }}</tr></thead><tbody>")
         for (d in lines) {
             sb.append("<tr><td>${if (d.place.isNotEmpty()) "<span class=pl>${esc(d.place)}</span>" else ""}<a class=dn href=\"${attr(d.href)}\">${esc(d.name)}</a></td>")
             modes.forEachIndexed { i, m -> sb.append("<td class=\"dc dc$i\">${d.cells[m] ?: "<span class=no0>—</span>"}</td>") }
             sb.append("</tr>")
         }
-        sb.append("</tbody></table></div><p class=dnote>이 표에 없는 확인 ${common}개는 모드마다 같습니다.</p></section>")
+        sb.append("</tbody></table></div><p class=dnote>이 표에 없는 확인 ${common}개는 모드마다 같습니다.</p></details>")
     }
     /** `시나리오 3 · 확인 8 · 전부 통과` of what is read on [screens]: a failure is a scenario's there, or a check another screen's scenario came there to see. */
     private fun tally(screens: List<Site.Screen>): String {
@@ -411,19 +415,36 @@ object SitePages {
         }
 
     /**
-     * The Firebase events a scenario sent, beside it: each by the app's id for it (its name where the app sends none,
-     * [Site.Fired]), the name and how many times on hover. An id is a link to the first page's search for it — every
-     * scenario that sends that event; the search of the page it is on lights it up.
+     * The Firebase events a scenario sent, beside it — folded: how many, and on a click each by the app's id for it
+     * (its name where the app sends none, [Site.Fired]), the name and how many times on hover. The ids are not what a
+     * line is read for; which step sent which is on the scenario's own page. An id is a link to the first page's
+     * search for it — every scenario that sends that event; the search of the page it is on opens the fold and
+     * lights it up.
      */
     private fun eventChips(row: Site.Row, u: String): String {
         val events = row.events
         if (events.isEmpty()) return ""
-        return "<span class=evs><span class=evk>firebase</span>" + events.joinToString("") { e ->
+        return "<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>${events.size}</b></button><span class=evl hidden>" + events.joinToString("") { e ->
             val find = java.net.URLEncoder.encode(e.key, "UTF-8").replace("+", "%20")
             "<a class=evid href=\"${attr("${u}index.html#q=$find")}\" data-ev=\"${attr(e.key.lowercase())}\" data-name=\"${attr(e.name.lowercase())}\" " +
                 "title=\"${attr(e.name + if (e.count > 1) " ×${e.count}" else "")}\">${esc(e.key)}</a>"
-        } + "</span>"
+        } + "</span></span>"
     }
+    /**
+     * The fold of [eventChips], for both pages' scripts: a click on the count shows or hides the ids (and does not
+     * open the line it sits on), and `evFind(s)` — called by the page's search — lights the ids that match and opens
+     * the folds they are in, closing again what only the search had opened.
+     */
+    private val EV_JS = """
+          document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.evt');if(!b)return;e.preventDefault();
+            var open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',open);b.nextElementSibling.hidden=!open;b.removeAttribute('data-by')});
+          function evFind(s){[].slice.call(document.querySelectorAll('.evs')).forEach(function(g){
+            var b=g.querySelector('.evt'),l=g.querySelector('.evl'),hit=false;
+            [].slice.call(g.querySelectorAll('.evid')).forEach(function(a){var on=!!s&&(a.dataset.ev===s||a.dataset.name.indexOf(s)>=0);a.classList.toggle('on',on);hit=hit||on});
+            if(!b||!l)return;
+            if(hit&&l.hidden){l.hidden=false;b.setAttribute('aria-expanded',true);b.setAttribute('data-by','q')}
+            else if(!hit&&b.getAttribute('data-by')==='q'){l.hidden=true;b.setAttribute('aria-expanded',false);b.removeAttribute('data-by')}})}
+    """.trimEnd()
     /** What the search boxes say they find. */
     private const val FIND = "화면·시나리오·이벤트 id 찾기"
     /** What a search finds [rows] by among their events: an id typed whole (` 530 115 `, so `53` is not `530`). */
@@ -753,7 +774,7 @@ object SitePages {
             val part = slot.part
             if (part != null) {
                 val mark = part.only?.takeIf { screen.only == null }?.let { modeChip(part.modes, it, "${it}만") } ?: ""
-                sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><span class=pk>부분</span><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(part.onPage)}</span></div>")
+                sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(part.onPage)}</span></div>")
                 screenBody(sb, part, u, pages, links)
                 sb.append("</section>")
                 continue
@@ -1497,6 +1518,7 @@ object SitePages {
     private val HOME_JS = """
         (function(){
           var q=document.getElementById('q'),of=document.getElementById('onlyfail'),gs=[].slice.call(document.querySelectorAll('tbody.g'));
+$EV_JS
           gs.forEach(function(g){g.querySelector('tr.srow').addEventListener('click',function(e){if(e.target.closest('a'))return;g.classList.toggle('open')})});
           function run(){
             var s=q.value.trim().toLowerCase();
@@ -1505,10 +1527,10 @@ object SitePages {
               [].slice.call(g.querySelectorAll('tr.sub')).forEach(function(r){
                 var m=!!s&&(r.dataset.q.indexOf(s)>=0||r.dataset.ev.indexOf(' '+s+' ')>=0);
                 r.classList.toggle('m',m);some=some||m;
-                [].slice.call(r.querySelectorAll('.evid')).forEach(function(a){a.classList.toggle('on',!!s&&(a.dataset.ev===s||a.dataset.name.indexOf(s)>=0))});
               });
               g.hidden=!!s&&!whole&&!some;g.classList.toggle('hit',whole);g.classList.toggle('some',!whole&&some);
             });
+            evFind(s);
             try{history.replaceState(null,'',s?'#q='+encodeURIComponent(s):location.pathname+location.search)}catch(e){}
           }
           function fromHash(){var m=/^#q=(.*)${'$'}/.exec(location.hash);if(!m||!q)return;q.value=decodeURIComponent(m[1]);run();q.closest('section').scrollIntoView()}
@@ -1530,10 +1552,10 @@ object SitePages {
     private val SCREEN_JS = """
         (function(){
           var q=document.getElementById('q'),as=[].slice.call(document.querySelectorAll('.snav a'));
-          var evs=[].slice.call(document.querySelectorAll('.evid'));
+$EV_JS
           if(q)q.addEventListener('input',function(){var s=q.value.trim().toLowerCase();
             as.forEach(function(a){a.hidden=!!s&&a.dataset.q.indexOf(s)<0&&a.dataset.ev.indexOf(' '+s+' ')<0});
-            evs.forEach(function(a){a.classList.toggle('on',!!s&&(a.dataset.ev===s||a.dataset.name.indexOf(s)>=0))})});
+            evFind(s)});
           function pick(tab){
             [].slice.call(tab.parentNode.querySelectorAll('[role=tab]')).forEach(function(b){
               var on=b===tab;b.setAttribute('aria-selected',on);document.getElementById(b.getAttribute('aria-controls')).hidden=!on;
@@ -1651,8 +1673,10 @@ object SitePages {
         tr.sub{display:none}tbody.g.open tr.sub,tbody.g.hit tr.sub{display:table-row}tr.sub td{background:var(--bg)}tr.sub td:first-child{padding-left:30px}tr.sub td:first-child .dot{margin-right:8px}tr.sub a{text-decoration:none}tr.sub a:hover{text-decoration:underline}
         tbody.g.some tr.sub.m{display:table-row}tbody.g.some tr.sub:not(.m){display:none}tbody.g.some tr.srow td:first-child::before{content:'▾'}
         .onlyfail tbody.g:not(.failed){display:none}.onlyfail tbody.g.failed tr.sub{display:none}.onlyfail tbody.g.failed tr.sub.failed{display:table-row}.onlyfail tbody.g.some tr.sub:not(.m){display:none}
-        .evs{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;min-width:0}.cl+.evs{margin-top:7px;padding-left:26px}.fs .evs{margin-top:5px}.grp>.evs{margin-left:30px}
-        .evk{font-size:11px;color:var(--faint);margin-right:2px}.evid{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:17px;padding:0 6px;border-radius:4px;background:var(--chipbg);color:var(--ink2);text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+        .evs{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0}.evl{display:contents}.evl[hidden]{display:none}.cl+.evs{margin-top:7px;padding-left:26px}.fs .evs{margin-top:5px}.grp>.evs{margin-left:30px}
+        .evt{font:inherit;font-size:11.5px;line-height:17px;color:var(--faint);background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}.evt b{font-weight:500;font-variant-numeric:tabular-nums}
+        .evt::after{content:"›";display:inline-block;margin-left:4px;transition:transform .12s}.evt[aria-expanded=true]::after{transform:rotate(90deg)}.evt:hover{color:var(--ink2)}.evt:focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:3px}
+        .evid{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:17px;padding:0 6px;border-radius:4px;background:var(--chipbg);color:var(--ink2);text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
         .evid:hover{box-shadow:inset 0 0 0 1px var(--dim);color:var(--fg)}.evid.on{background:var(--infobg);color:var(--info);box-shadow:inset 0 0 0 1px var(--info);font-weight:500}
         .cl{display:flex;flex-direction:column;gap:5px}.cl>span{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px}.cl b{font-weight:600}.cl .failed b{color:var(--failfg)}.cl .skipped{color:var(--dim)}
         main.screen{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:start}.snav{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;display:flex;flex-direction:column;gap:2px}.snav input{width:100%;margin-bottom:8px}
@@ -1734,6 +1758,10 @@ object SitePages {
         .diff .dl{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start}.diff .dl+.dl{margin-top:6px}.diff .dk{font-size:12px;color:var(--faint);white-space:nowrap}.diff .no0{color:var(--faint)}
         .doc[data-mode="0"] .diff td.dc:not(.dc0),.doc[data-mode="1"] .diff td.dc:not(.dc1),.doc[data-mode="2"] .diff td.dc:not(.dc2),.doc[data-mode="3"] .diff td.dc:not(.dc3){opacity:.4}
         .dnote{margin:0;font-size:13px;color:var(--dim)}
+        .mdf{min-width:0}.mdf>summary{display:inline-flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none;padding:2px 0}.mdf>summary::-webkit-details-marker{display:none}
+        .mdf>summary h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.05em;color:var(--faint)}.mdf>summary .hn{font-size:12px;color:var(--faint)}.mdf>summary:hover h3,.mdf>summary:hover .hn{color:var(--ink2)}
+        .mdf>summary::after{content:"›";color:var(--faint);transition:transform .12s}.mdf[open]>summary::after{transform:rotate(90deg)}.mdf>summary:focus-visible{outline:2px solid var(--info);outline-offset:3px;border-radius:3px}
+        .mdf>.dw{margin-top:8px;border:0;border-left:2px solid var(--line2);border-radius:0;background:none}.mdf .diff th{background:none;padding:4px 14px 6px}.mdf .diff td{padding:7px 14px}.mdf>.dnote{margin:8px 0 0 16px;font-size:12.5px}
         @media(max-width:900px){aside.replay{position:static}main.screen{grid-template-columns:minmax(0,1fr)}.snav{position:static;max-height:none}.frow{grid-template-columns:52px minmax(0,1fr)}.frow .side{grid-column:2;align-items:flex-start;text-align:left}.tools{margin-left:0}}
         @media(max-width:640px){main{padding:20px 16px 40px}.secgrid{padding-left:0}.secgrid::before{display:none}.secgrid .sec>summary .ord{position:static}.cols2{grid-template-columns:1fr}.in,.blk.chg .in{grid-template-columns:18px minmax(0,1fr)}.in .it{grid-column:2}
           details.ft>summary{grid-template-columns:18px minmax(0,1fr) auto}details.ft>summary>.fs{grid-column:2/-1;grid-row:2}.awy{grid-template-columns:18px minmax(0,1fr)}.awl{grid-column:2}.fb{padding-left:0}ol.st{margin-left:0}.grp>.spd,.grp>.prep,.grp>p,.grp>.fl,.grp>.fm{margin-left:0}

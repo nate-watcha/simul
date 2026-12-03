@@ -518,7 +518,8 @@ class SiteTest {
         assertTrue(order.all { it > 0 } && order == order.sorted(), "$order")
         // the part, read as a screen is — with what another screen changed that shows on it
         val part = my.substringAfter("<section class=part id=\"s:프로필_헤더\">").substringBefore("<section class=\"part tabpart\">")
-        assertTrue("<span class=pk>부분</span><h2>프로필 헤더</h2><span class=dim>시나리오 1 · 확인 2 · 전부 통과</span>" in part && "다른 화면의 변경 반영" !in part, part.take(600))
+        assertTrue(part.startsWith("<div class=ph><h2>프로필 헤더</h2><span class=dim>시나리오 1 · 확인 2 · 전부 통과</span>") && "다른 화면의 변경 반영" !in part, part.take(600))
+        assertTrue("class=pk>부분" !in my, "a part's band is its name alone: the panel says it is one")
         assertTrue("이 부분에서" !in my, "a part's own checks carry no heading: the band of its panel names the part")
         assertTrue("</div><section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>" +
             "<a class=ip href=\"../나의 왓챠/프로필 수정/_screen.html#link\" title=\"이 변경을 하는 시나리오\">프로필 수정 › <b>저장</b></a>" +
@@ -597,7 +598,7 @@ class SiteTest {
         val order = listOf("<section class=part id=\"s:평가\">", "<section class=part id=\"s:재감상\">", "<h3>이 화면에서</h3>").map { page.indexOf(it) }
         assertTrue(order.all { it > 0 } && order == order.sorted(), "the components in the line's order, then the screen's own scenarios: $order")
         val rated = page.substringAfter("<section class=part id=\"s:평가\">").substringBefore("<section class=part id=\"s:재감상\">")
-        assertTrue("<span class=pk>부분</span><h2>평가</h2><span class=dim>시나리오 2 · 확인 3 · 전부 통과</span>" in rated, rated.take(300))
+        assertTrue(rated.startsWith("<div class=ph><h2>평가</h2><span class=dim>시나리오 2 · 확인 3 · 전부 통과</span>"), rated.take(300))
         // each thing one does with the component is a line of its own, by the name of its file
         assertTrue("id=\"평가/포스터\"><summary><i class=\"ic passed\">✓</i><b class=fn>포스터</b><span class=fs>누르면 그 작품의 상세로 간다.</span>" in rated &&
             "id=\"평가/헤더\"><summary><i class=\"ic passed\">✓</i><b class=fn>헤더</b>" in rated, rated.take(1200))
@@ -654,9 +655,11 @@ class SiteTest {
         SitePages.build(day, day)
         val home = File(day, "index.html").readText()
         val read = home.split("<tr class=\"sub").first { "알림을 읽는다</a>" in it }
-        // beside the scenario: the ids, each a link to the search for it; on the row, what the search finds it by
-        assertTrue("<span class=evs><span class=evk>firebase</span><a class=evid href=\"index.html#q=530\" data-ev=\"530\" data-name=\"w_view\" title=\"w_view ×2\">530</a>" +
-            "<a class=evid href=\"index.html#q=5301\" data-ev=\"5301\" data-name=\"w_click\" title=\"w_click\">5301</a></span>" in read, read)
+        // beside the scenario: how many it sent, and folded until asked for, the ids — each a link to the search for it; on the row, what the search finds it by
+        assertTrue("<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden>" +
+            "<a class=evid href=\"index.html#q=530\" data-ev=\"530\" data-name=\"w_view\" title=\"w_view ×2\">530</a>" +
+            "<a class=evid href=\"index.html#q=5301\" data-ev=\"5301\" data-name=\"w_click\" title=\"w_click\">5301</a></span></span>" in read, read)
+        assertTrue("function evFind(s)" in home && "evFind(s);" in home, "the search opens the fold an id it finds is in")
         assertTrue("data-ev=\" 530 5301 \"" in read && "w_view w_click\"" in read.substringBefore("data-ev"), "an id is found whole — 530 is not 5301 — a name by a part of it: " + read.take(300))
         assertTrue("screen_view" !in read && ">77<" !in read, "Firebase's own events are not the app's")
         assertTrue("data-ev=\"w_toggle\" data-name=\"w_toggle\" title=\"w_toggle\">w_toggle</a>" in home, "without an id, the name")
@@ -665,9 +668,11 @@ class SiteTest {
 
         // the screen's page: beside each scenario's line, leading to the first page's search; its list of screens is found by the events too
         val alarm = File(day, "알림/_screen.html").readText()
-        assertTrue("<span class=fs>설명.<span class=evs><span class=evk>firebase</span><a class=evid href=\"../index.html#q=530\"" in alarm, alarm.substringAfter("<section").take(600))
+        assertTrue("<span class=fs>설명.<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden><a class=evid href=\"../index.html#q=530\"" in alarm, alarm.substringAfter("<section").take(600))
+        assertTrue("function evFind(s)" in alarm, "and on this page too")
         val banner = File(day, "홈/_screen.html").readText().substringAfter("id=\"배너\">").substringBefore("<div class=fl>")
-        assertTrue("</div><span class=evs><span class=evk>firebase</span><a class=evid href=\"../index.html#q=115\" data-ev=\"115\" data-name=\"w_exposed_cell\" title=\"w_exposed_cell\">115</a>" in banner, "a scenario of several checks: under its heading — $banner")
+        assertTrue("</div><span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden>" +
+            "<a class=evid href=\"../index.html#q=115\" data-ev=\"115\" data-name=\"w_exposed_cell\" title=\"w_exposed_cell\">115</a>" in banner, "a scenario of several checks: under its heading — $banner")
         val nav = alarm.substringAfter("<nav class=snav").substringBefore("<div class=doc>")
         assertTrue("data-ev=\" w_toggle 530 5301 \"" in nav && "data-ev=\" 115 530 \"" in nav, nav)
     }
@@ -747,6 +752,7 @@ class SiteTest {
         // the table, ahead of the page and in its order: a check of one mode, a check written per mode, a place of one mode
         val table = page.substringAfter("<h3>모드별 차이</h3>").substringBefore("</table>")
         assertTrue(page.indexOf("<h3>모드별 차이</h3>") < page.indexOf("<h3>들어오는 길</h3>"), "it heads the page")
+        assertTrue("<details class=mdf><summary><h3>모드별 차이</h3><span class=hn>5곳</span></summary><div class=dw><table class=diff>" in page, "folded until asked for: one line that says how many places differ")
         val lines = table.substringAfter("<tbody>").split("<tr>").drop(1)
         assertEquals(listOf("상단 바|알림", "상단 바|차단", "탭|취향 매칭", "홈|헤더", "탭|좋아요"),
             lines.map { it.substringAfter("<span class=pl>").substringBefore("</span>") + "|" + it.substringAfter("class=dn").substringAfter(">").substringBefore("</a>") })
