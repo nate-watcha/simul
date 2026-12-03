@@ -22,6 +22,33 @@ private fun controller(device: Device) = DeviceController(device, settleInterval
 class DeviceControllerTest {
 
     @Test
+    fun `a tap is reported with the id it answers to and its place among the elements sharing that id`() {
+        val tag = "liked_collection_card"
+        fun card(y: Int) = el(resourceId = tag, interactions = listOf("clickable"), center = Point(360, y), parentId = 0)
+        val l = layout(
+            el(interactions = listOf("scrollable"), center = Point(360, 700)),
+            card(486), el("문화다양성 주간", kind = "label", center = Point(360, 563), parentId = 1),
+            card(1025), el("노동 테마 챌린지", kind = "label", center = Point(339, 1172), parentId = 3),
+            el("컬렉션 추가하기", interactions = listOf("clickable"), center = Point(360, 1230)),
+        )
+        val dev = FakeDevice(l)
+        val seen = mutableListOf<Among?>()
+        val c = DeviceController(dev, settleIntervalMs = 0, listener = object : ActionListener {
+            override fun after(tool: String, args: List<Pair<String, String>>, resolved: dev.nate.uiagent.LogicalElement?, result: String, among: Among?) {
+                seen += among
+            }
+        })
+        c.fullLayout()
+
+        c.tap("@x360y1025")        // the second card itself
+        c.tap("노동 테마 챌린지")     // its title: text with no interactions, the tap lands on the card
+        c.tap("문화다양성 주간")      // the first card's title
+        c.tap("컬렉션 추가하기")      // no id on it or around it
+
+        assertEquals(listOf(Among(tag, 1), Among(tag, 1), Among(tag, 0), null), seen)
+    }
+
+    @Test
     fun `tap resolves label to coordinates and reports the diff`() {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176))
         val before = layout(tab, el("구독"))
@@ -185,7 +212,7 @@ class DeviceControllerTest {
         var grounded: String? = null
         val c = DeviceController(dev, settleIntervalMs = 0, listener = object : ActionListener {
             override fun before(tool: String, args: List<Pair<String, String>>) {}
-            override fun after(tool: String, args: List<Pair<String, String>>, resolved: dev.nate.uiagent.LogicalElement?, result: String) {
+            override fun after(tool: String, args: List<Pair<String, String>>, resolved: dev.nate.uiagent.LogicalElement?, result: String, among: Among?) {
                 grounded = resolved?.resourceId
             }
         })

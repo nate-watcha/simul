@@ -3,6 +3,7 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Origin
 import dev.nate.uiagent.device.ActionListener
+import dev.nate.uiagent.device.Among
 
 /** Tools that mutate or observe device state as an *action* (screenshot + record worthy). */
 private val ACTION_TOOLS = setOf("tap", "type", "scroll", "scrollToFind", "back", "waitForChange")
@@ -41,7 +42,7 @@ class StepRecorder(
         shoot("step$stepIndex-${seq + 1}-$tool-before")
     }
 
-    override fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String) {
+    override fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String, among: Among?) {
         if (tool !in ACTION_TOOLS) return
         seq++
         shoot("step$stepIndex-$seq-$tool-after")
@@ -49,8 +50,8 @@ class StepRecorder(
         val m = args.toMap()
         marks += ActionMark(tool, markTarget(tool, resolved, m), pendingAt)
         actions += when (tool) {
-            "tap" -> TraceAction("tap", target = targetOf(resolved))
-            "type" -> TraceAction("type", target = targetOf(resolved), text = m["text"])
+            "tap" -> TraceAction("tap", target = targetOf(resolved, among))
+            "type" -> TraceAction("type", target = targetOf(resolved, among), text = m["text"])
             "scroll", "scrollToFind" ->
                 TraceAction(tool, args = args.associateTo(LinkedHashMap()) { it.first to it.second })
             else -> TraceAction(tool) // back, waitForChange
@@ -72,13 +73,25 @@ class StepRecorder(
      * the card name is whatever the account used last, so a trace holding the full label broke as
      * soon as another scenario paid with a different card). Replay resolves the anchor the same way
      * the model's tap did (exact, then substring).
+     *
+     * An element the step did not name is one of its kind — "the first card" of a list — and its label
+     * is whatever that card held when recorded. Its identity is then the id the tap answers to and its
+     * place [among] the elements sharing it: the element's own id, or the id of the card a tapped text
+     * sits in (stone 2026-12-03: every tap on a list cell was held by a title — 치이카와, 신민아 — and
+     * replay broke the day the account's list changed). A named element keeps the name; its place is
+     * not written, since the author asked for that one wherever it stands.
      */
-    private fun targetOf(resolved: LogicalElement?): TraceTarget = TraceTarget(
-        resolved?.resourceId,
-        resolved?.label?.let { label -> anchors.firstOrNull { resolved.matchesExact(it) || resolved.matchesLoose(it) } ?: label },
-        resolved?.center,
-        origin = if (resolved?.origin == Origin.WEB) "web" else null,
-    )
+    private fun targetOf(resolved: LogicalElement?, among: Among?): TraceTarget {
+        val anchor = resolved?.label?.let { anchors.firstOrNull { resolved.matchesExact(it) || resolved.matchesLoose(it) } }
+        val placed = among.takeIf { anchor == null }
+        return TraceTarget(
+            resolved?.resourceId ?: placed?.resourceId,
+            anchor ?: resolved?.label,
+            resolved?.center,
+            origin = if (resolved?.origin == Origin.WEB) "web" else null,
+            nth = placed?.nth,
+        )
+    }
 
     private fun shoot(name: String) {
         val path = screenshot?.invoke(name) ?: return
@@ -94,7 +107,7 @@ class SwitchableListener : ActionListener {
         delegate?.before(tool, args)
     }
 
-    override fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String) {
-        delegate?.after(tool, args, resolved, result)
+    override fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String, among: Among?) {
+        delegate?.after(tool, args, resolved, result, among)
     }
 }

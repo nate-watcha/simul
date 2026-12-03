@@ -35,6 +35,18 @@ class TraceFormatTest {
     }
 
     @Test
+    fun `a target's place among the elements sharing its id is written beside the id, and only when it has one`() {
+        assertFalse("\"nth\"" in TraceJson.render(sample), "a target without a place writes no key — old traces read back as they were")
+
+        val cell = TraceTarget("liked_collection_card", "문화다양성 주간", Point(172, 352), nth = 2)
+        val t = sample.copy(steps = listOf(TraceStep("첫 번째 컬렉션 카드를 누른다", listOf(TraceAction("tap", target = cell)), emptyList())))
+        val text = TraceJson.render(t)
+
+        assertTrue(text.indexOf("\"resourceId\"") < text.indexOf("\"nth\": 2") && text.indexOf("\"nth\": 2") < text.indexOf("\"label\""))
+        assertEquals(t, TraceJson.parse(text))
+    }
+
+    @Test
     fun `rendering is deterministic and diff-friendly`() {
         val a = TraceJson.render(sample)
         val b = TraceJson.render(sample)

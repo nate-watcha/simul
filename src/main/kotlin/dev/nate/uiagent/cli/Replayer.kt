@@ -8,8 +8,9 @@ import dev.nate.uiagent.device.syntheticHandle
 
 /**
  * LLM-free step replay. Each recorded action is re-grounded against the *current* screen:
- * resourceId first, then label (ambiguity broken by proximity to lastCoords), then — only for
- * targets that never had a label/id — the recorded coordinates. Step completion is judged by
+ * resourceId first (with its recorded place among the elements sharing it, for a list cell), then
+ * label (ambiguity broken by proximity to lastCoords), then — only for targets that never had a
+ * label/id — the recorded coordinates. Step completion is judged by
  * the recorded evidence labels being present. Anything that cannot be grounded or verified is
  * a [Broken] result, which the runner reports as a FAILED step (no LLM fallback — a broken
  * replay IS the test result; a human decides between re-recording and fixing the app).
@@ -105,7 +106,7 @@ class Replayer(
             "tap", "type" -> {
                 val target = action.target ?: return Broken(index, "trace action has no target")
                 val grounded = ground(target)?.let { steady(target, it) }
-                    ?: return Broken(index, "cannot re-ground target (resourceId=${target.resourceId}, label=${target.label})")
+                    ?: return Broken(index, "cannot re-ground target (${missed(target)})")
                 if (grounded.usedCoords) coordUpdates[index] = grounded.element.center
                 val handle = grounded.handle
                 val result = if (action.tool == "tap") controller.tap(handle)
@@ -161,9 +162,18 @@ class Replayer(
     }
 
     private fun ground(t: TraceTarget): Grounded? {
-        // 1. resourceId — the most stable identity.
+        // 1. resourceId — the most stable identity. A target recorded with its place among the
+        //    elements sharing the id (a list cell) is the one at that place, whatever it shows now;
+        //    fewer of them than that is a miss, not a reason to take another.
         t.resourceId?.let { id ->
-            (controller.resolve(id) as? Resolution.Match)?.let { return Grounded(it.element, usedCoords = false) }
+            val nth = t.nth
+            if (nth == null) {
+                (controller.resolve(id) as? Resolution.Match)?.let { return Grounded(it.element, usedCoords = false) }
+            } else {
+                val same = controller.sharing(id)
+                if (same.isNotEmpty()) return same.getOrNull(nth)?.let { Grounded(it, usedCoords = false) }
+                // the id is not on this screen at all: an app without it — the label below, as before
+            }
         }
         // 2. label; duplicates are disambiguated by proximity to the recorded coordinates.
         t.label?.let { label ->
@@ -187,4 +197,15 @@ class Replayer(
         }
         return null
     }
+
+    /** What could not be found, for the failure line: a list cell says which one and how many there are. */
+    private fun missed(t: TraceTarget): String {
+        val id = t.resourceId
+        val nth = t.nth
+        val same = if (id != null && nth != null) controller.sharing(id).size else 0
+        return if (same in 1..(nth ?: 0)) "resourceId=$id: no ${ordinal(nth!! + 1)} one on screen, $same there"
+        else "resourceId=$id, label=${t.label}"
+    }
+
+    private fun ordinal(n: Int) = "$n" + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }
 }
