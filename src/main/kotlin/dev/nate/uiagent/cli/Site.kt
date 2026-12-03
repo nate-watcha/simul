@@ -122,6 +122,14 @@ object Site {
      */
     class Fired(val key: String, val name: String, val count: Int)
 
+    /**
+     * Of what was [sent], the app's events, one per event ([Fired]) in the order each was first sent. Firebase's own
+     * (`auto`: screen_view, user_engagement) are not the app's.
+     */
+    fun fired(sent: List<ResultJson.Event>): List<Fired> =
+        sent.filter { it.origin == "app" }.groupBy { it.id ?: it.name }
+            .map { (key, of) -> Fired(key, of.map { it.name }.distinct().joinToString(" / "), of.size) }
+
     /** One way into a screen — a deeplink or `앱 실행` — with the account states its scenarios start from and how many each. */
     class Entry(val entry: String, val states: Map<String, Int>)
 
@@ -391,15 +399,11 @@ object Site {
          * ([failedAway]) did not fail here — it passed what it does here, or left what came after the failure not run.
          */
         val here: Kind get() = if (failedAway == null) kind else if (own.all { it.status == "PASSED" }) Kind.PASSED else Kind.SETUP
-        /**
-         * The Firebase events the app sent over this scenario — its launch and its steps — one per event ([Fired]), in
-         * the order each was first sent. Firebase's own (`auto`: screen_view, user_engagement) are not the app's.
-         */
-        val events: List<Fired> by lazy {
-            timeline.let { t -> t.setupEvents + t.steps.flatMap { it.events } }.filter { it.origin == "app" }
-                .groupBy { it.id ?: it.name }
-                .map { (key, sent) -> Fired(key, sent.map { it.name }.distinct().joinToString(" / "), sent.size) }
-        }
+        /** The Firebase events the app sent over this scenario — its launch and its steps ([fired]). */
+        val events: List<Fired> by lazy { fired(timeline.setupEvents + timeline.steps.flatMap { it.events }) }
+        /** The events the app sent over the steps of one of the scenario's checks — the first's with the launch's. */
+        fun eventsOf(c: Check): List<Fired> =
+            fired((if (c === checks.firstOrNull()) timeline.setupEvents else emptyList()) + c.steps.flatMap { it.events })
         /** The replay never ran this scenario (no trace, no steps) — there is nothing of it but the summary line. */
         val replayed get() = result.steps.isNotEmpty()
         /** The LLM could not re-record this scenario tonight (the replay then ran the committed trace, if any). */

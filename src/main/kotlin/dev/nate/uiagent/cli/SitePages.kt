@@ -415,35 +415,44 @@ object SitePages {
         }
 
     /**
-     * The Firebase events a scenario sent, beside it — folded: how many, and on a click each by the app's id for it
-     * (its name where the app sends none, [Site.Fired]), the name and how many times on hover. The ids are not what a
-     * line is read for; which step sent which is on the scenario's own page. An id is a link to the first page's
-     * search for it — every scenario that sends that event; the search of the page it is on opens the fold and
-     * lights it up.
+     * Firebase events, each by the app's id for it (its name where the app sends none, [Site.Fired]), the name and
+     * how many times on hover. An id is a link to the first page's search for it — every scenario that sends that
+     * event.
      */
-    private fun eventChips(row: Site.Row, u: String): String {
-        val events = row.events
-        if (events.isEmpty()) return ""
-        return "<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>${events.size}</b></button><span class=evl hidden>" + events.joinToString("") { e ->
-            val find = java.net.URLEncoder.encode(e.key, "UTF-8").replace("+", "%20")
-            "<a class=evid href=\"${attr("${u}index.html#q=$find")}\" data-ev=\"${attr(e.key.lowercase())}\" data-name=\"${attr(e.name.lowercase())}\" " +
-                "title=\"${attr(e.name + if (e.count > 1) " ×${e.count}" else "")}\">${esc(e.key)}</a>"
-        } + "</span></span>"
+    private fun eventIds(events: List<Site.Fired>, u: String) = events.joinToString("") { e ->
+        val find = java.net.URLEncoder.encode(e.key, "UTF-8").replace("+", "%20")
+        "<a class=evid href=\"${attr("${u}index.html#q=$find")}\" data-ev=\"${attr(e.key.lowercase())}\" data-name=\"${attr(e.name.lowercase())}\" " +
+            "title=\"${attr(e.name + if (e.count > 1) " ×${e.count}" else "")}\">${esc(e.key)}</a>"
     }
+
     /**
-     * The fold of [eventChips], for both pages' scripts: a click on the count shows or hides the ids (and does not
-     * open the line it sits on), and `evFind(s)` — called by the page's search — lights the ids that match and opens
-     * the folds they are in, closing again what only the search had opened.
+     * What the steps a line opens to sent, under them: the events are read where the steps are. On the line itself
+     * they made every line taller than its sentence. The page's search opens the line an id it finds is in.
+     */
+    private fun eventLine(events: List<Site.Fired>, u: String) =
+        if (events.isEmpty()) "" else "<span class=evs><span class=evk>firebase</span>${eventIds(events, u)}</span>"
+
+    /**
+     * The first page's rows do not open — a scenario's steps, and what each sent, are a click away on its own page —
+     * so a row says nothing of its events until the search finds it by one: then that one, lit.
+     */
+    private fun foundEvents(row: Site.Row) =
+        if (row.events.isEmpty()) "" else "<span class=\"evs fnd\" hidden><span class=evk>firebase</span>${eventIds(row.events, "")}</span>"
+
+    /**
+     * What a page's search does with the events, for both pages' scripts: `evFind(s)` lights the ids that match, shows
+     * them on the first page's rows ([foundEvents]) and opens the lines they are under ([eventLine]) — closing again
+     * what only the search had opened.
      */
     private val EV_JS = """
-          document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.evt');if(!b)return;e.preventDefault();
-            var open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',open);b.nextElementSibling.hidden=!open;b.removeAttribute('data-by')});
-          function evFind(s){[].slice.call(document.querySelectorAll('.evs')).forEach(function(g){
-            var b=g.querySelector('.evt'),l=g.querySelector('.evl'),hit=false;
-            [].slice.call(g.querySelectorAll('.evid')).forEach(function(a){var on=!!s&&(a.dataset.ev===s||a.dataset.name.indexOf(s)>=0);a.classList.toggle('on',on);hit=hit||on});
-            if(!b||!l)return;
-            if(hit&&l.hidden){l.hidden=false;b.setAttribute('aria-expanded',true);b.setAttribute('data-by','q')}
-            else if(!hit&&b.getAttribute('data-by')==='q'){l.hidden=true;b.setAttribute('aria-expanded',false);b.removeAttribute('data-by')}})}
+          document.addEventListener('click',function(e){var m=e.target.closest&&e.target.closest('details.ft>summary');if(m)m.parentNode.removeAttribute('data-by')});
+          function evFind(s){
+            [].slice.call(document.querySelectorAll('.evs')).forEach(function(g){var hit=false;
+              [].slice.call(g.querySelectorAll('.evid')).forEach(function(a){var on=!!s&&(a.dataset.ev===s||a.dataset.name.indexOf(s)>=0);a.classList.toggle('on',on);hit=hit||on});
+              if(g.classList.contains('fnd'))g.hidden=!hit});
+            [].slice.call(document.querySelectorAll('details.ft')).forEach(function(d){var hit=!!d.querySelector('.evid.on');
+              if(hit&&!d.open){d.open=true;d.setAttribute('data-by','q')}
+              else if(!hit&&d.getAttribute('data-by')==='q'){d.open=false;d.removeAttribute('data-by')}})}
     """.trimEnd()
     /** What the search boxes say they find. */
     private const val FIND = "화면·시나리오·이벤트 id 찾기"
@@ -610,7 +619,7 @@ object SitePages {
             sb.append("</span></span>")
         }
         row.failedAway?.let { sb.append("<span class=skipped>${icon("NONE")}<span class=dim>${stoppedElsewhere(row, it, "")}</span></span>") }
-        sb.append("</span>${eventChips(row, "")}</td><td class=\"r dim\">${esc(humanDuration(row.timeline.durationMs))}</td></tr>")
+        sb.append("</span>${foundEvents(row)}</td><td class=\"r dim\">${esc(humanDuration(row.timeline.durationMs))}</td></tr>")
     }
 
     /** What a scenario whose failure is a check read on another screen ([Site.Row.failedAway]) says on its own: where — and that what came after did not run, when it did not. */
@@ -952,7 +961,7 @@ object SitePages {
             sb.append("<details class=\"ft ${cls(c.status)}\"${if (c.status == "FAILED") " open" else ""}><summary>${icon(c.status)}<b class=fn><span class=no>${i + 1}</span>${esc(c.name ?: row.title)}</b>")
             sb.append("<span class=fs>${mentions(c.description, u, pages)}$at$why</span><span class=ckn>${if (c.steps.isEmpty()) "" else "${c.steps.size}스텝"}</span></summary><div class=fb>")
             if (c.steps.isNotEmpty()) stepList(sb, c.steps)
-            sb.append("</div></details>")
+            sb.append("${eventLine(row.eventsOf(c), u)}</div></details>")
         }
         sb.append("</div>")
     }
@@ -988,7 +997,7 @@ object SitePages {
         }
         val open = row.here != Site.Kind.PASSED || row.away.any { it.status == "FAILED" }
         sb.append("<details class=\"ft chg ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}${if (open) " open" else ""}><summary>${icon(status)}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}<span class=flw>$flow</span>$mark${eventChips(row, u)}</span><span class=ckn>확인 ${row.own.size}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}<span class=flw>$flow</span>$mark</span><span class=ckn>확인 ${row.own.size}</span></summary><div class=fb>")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("${scenarioMeta(row, u)}</div></details>")
@@ -1013,7 +1022,7 @@ object SitePages {
         val modes = modesOf(row)
         val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
         val mark = if (row.recordFailed && row.failedAway == null) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
-        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}><div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b>${if (chip) modeChip(modes, row.mode) else ""}<span class=gt>${checkTally(row)}</span>$mark</div>${eventChips(row, u)}")
+        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}><div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b>${if (chip) modeChip(modes, row.mode) else ""}<span class=gt>${checkTally(row)}</span>$mark</div>")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("${scenarioMeta(row, u)}</div>")
@@ -1033,9 +1042,10 @@ object SitePages {
         val status = when (row.kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
         val mark = if (row.recordFailed) chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
         sb.append("<details class=\"ft ${row.kind.cls}$pair\" id=\"${attr(anchorOf(r))}\"${modeAttr(modes, row.mode)}${if (row.kind != Site.Kind.PASSED) " open" else ""}><summary>${icon(status)}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}${mentions(c.description, u, pages)}$mark${eventChips(row, u)}</span><span class=ckn>${if (c.steps.isEmpty()) "" else "${c.steps.size}스텝"}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}${mentions(c.description, u, pages)}$mark</span><span class=ckn>${if (c.steps.isEmpty()) "" else "${c.steps.size}스텝"}</span></summary><div class=fb>")
         scenarioNotes(sb, row, u, pages)
         if (c.steps.isNotEmpty()) stepList(sb, c.steps)
+        sb.append(eventLine(row.events, u))
         sb.append("${scenarioMeta(row, u)}</div></details>")
     }
 
@@ -1074,12 +1084,12 @@ object SitePages {
         val mark = if (g.any { it.recordFailed }) chip(Site.Kind.FAILED, "녹화 실패") else if (kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
         val steps = g.maxOf { it.checks[0].steps.size }
         sb.append("<details class=\"ft ${kind.cls}\" id=\"${attr(anchorOf(row.result))}\"${if (kind != Site.Kind.PASSED) " open" else ""}><summary>${icon(statusOf(g))}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${anchors(g)}${mentions(c.description, u, pages)}$mark${eventChips(row, u)}${ranLine(g)}</span><span class=ckn>${if (steps == 0) "" else "${steps}스텝"}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${anchors(g)}${mentions(c.description, u, pages)}$mark${ranLine(g)}</span><span class=ckn>${if (steps == 0) "" else "${steps}스텝"}</span></summary><div class=fb>")
         for (r in g) {
             sb.append("<div class=run${modeAttr(modes, r.ranIn)}><span class=rv>${esc(r.runLabel ?: "")}</span>")
             scenarioNotes(sb, r, u, pages)
             r.checks[0].steps.takeIf { it.isNotEmpty() }?.let { stepList(sb, it) }
-            sb.append("${scenarioMeta(r, u)}</div>")
+            sb.append("${eventLine(r.events, u)}${scenarioMeta(r, u)}</div>")
         }
         sb.append("</div></details>")
     }
@@ -1090,7 +1100,7 @@ object SitePages {
         val row = g.minBy { it.kind }
         val mark = if (g.any { it.recordFailed && it.failedAway == null }) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
         val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(g[0].result))}\">${anchors(g)}<div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b><span class=gt>${checkTally(row)}</span>$mark</div>${ranLine(g)}${eventChips(row, u)}")
+        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(g[0].result))}\">${anchors(g)}<div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b><span class=gt>${checkTally(row)}</span>$mark</div>${ranLine(g)}")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("<span class=fm>" + g.joinToString(" · ") { r -> "<span${modeAttr(modes, r.ranIn)}>${esc(r.runLabel ?: "")} <a class=more href=\"${attr(u + pageOf(r.result))}\">스텝·영상 ›</a></span>" } + "</span></div>")
@@ -1512,8 +1522,8 @@ object SitePages {
     /**
      * The home's table: a screen's row opens its scenarios, `실패만` keeps the failures, and the search narrows it — to
      * the screens whose name it is in, whole, and to the scenarios it finds by name or by a Firebase event they send:
-     * the event's id typed whole, or a part of its name. An event's id beside a scenario searches for it (again: clears
-     * it). The address keeps what is searched (`#q=530`), so the other pages' ids — and a link passed on — open it.
+     * the event's id typed whole, or a part of its name. The event found shows beside the scenario, lit (a click on it
+     * clears the search). The address keeps what is searched (`#q=530`), so the other pages' ids — and a link passed on — open it.
      */
     private val HOME_JS = """
         (function(){
@@ -1545,7 +1555,7 @@ $EV_JS
 
     /**
      * A screen page's list of screens, narrowed by the search — by name, or to the screens a scenario of which sends
-     * the Firebase event searched for (its id typed whole, a part of its name), whose ids on this page light up — and its tabs: a click opens a tab's panel, the arrow
+     * the Firebase event searched for (its id typed whole, a part of its name), whose ids on this page light up, the lines they are under opened — and its tabs: a click opens a tab's panel, the arrow
      * keys move along the row, and a link to something inside a panel (`#s:활동`, a scenario's line) opens the panel
      * it is in before the page goes there.
      */
@@ -1673,9 +1683,8 @@ $EV_JS
         tr.sub{display:none}tbody.g.open tr.sub,tbody.g.hit tr.sub{display:table-row}tr.sub td{background:var(--bg)}tr.sub td:first-child{padding-left:30px}tr.sub td:first-child .dot{margin-right:8px}tr.sub a{text-decoration:none}tr.sub a:hover{text-decoration:underline}
         tbody.g.some tr.sub.m{display:table-row}tbody.g.some tr.sub:not(.m){display:none}tbody.g.some tr.srow td:first-child::before{content:'▾'}
         .onlyfail tbody.g:not(.failed){display:none}.onlyfail tbody.g.failed tr.sub{display:none}.onlyfail tbody.g.failed tr.sub.failed{display:table-row}.onlyfail tbody.g.some tr.sub:not(.m){display:none}
-        .evs{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0}.evl{display:contents}.evl[hidden]{display:none}.cl+.evs{margin-top:7px;padding-left:26px}.fs .evs{margin-top:5px}.grp>.evs{margin-left:30px}
-        .evt{font:inherit;font-size:11.5px;line-height:17px;color:var(--faint);background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}.evt b{font-weight:500;font-variant-numeric:tabular-nums}
-        .evt::after{content:"›";display:inline-block;margin-left:4px;transition:transform .12s}.evt[aria-expanded=true]::after{transform:rotate(90deg)}.evt:hover{color:var(--ink2)}.evt:focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:3px}
+        .evs{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0}.evs[hidden]{display:none}.cl+.evs{margin-top:7px;padding-left:26px}.fb .evs{margin-top:4px}.fnd .evid:not(.on){display:none}
+        .evk{font-size:11.5px;line-height:17px;color:var(--faint);white-space:nowrap}
         .evid{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:17px;padding:0 6px;border-radius:4px;background:var(--chipbg);color:var(--ink2);text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
         .evid:hover{box-shadow:inset 0 0 0 1px var(--dim);color:var(--fg)}.evid.on{background:var(--infobg);color:var(--info);box-shadow:inset 0 0 0 1px var(--info);font-weight:500}
         .cl{display:flex;flex-direction:column;gap:5px}.cl>span{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px}.cl b{font-weight:600}.cl .failed b{color:var(--failfg)}.cl .skipped{color:var(--dim)}
