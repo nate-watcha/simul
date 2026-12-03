@@ -655,24 +655,32 @@ class SiteTest {
         SitePages.build(day, day)
         val home = File(day, "index.html").readText()
         val read = home.split("<tr class=\"sub").first { "알림을 읽는다</a>" in it }
-        // beside the scenario: how many it sent, and folded until asked for, the ids — each a link to the search for it; on the row, what the search finds it by
-        assertTrue("<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden>" +
+        // a row of the first page does not open, and says nothing of its events until the search finds it by one — the ids are there for that, each a link to the search for it; on the row, what the search finds it by
+        assertTrue("<span class=\"evs fnd\" hidden><span class=evk>firebase</span>" +
             "<a class=evid href=\"index.html#q=530\" data-ev=\"530\" data-name=\"w_view\" title=\"w_view ×2\">530</a>" +
-            "<a class=evid href=\"index.html#q=5301\" data-ev=\"5301\" data-name=\"w_click\" title=\"w_click\">5301</a></span></span>" in read, read)
-        assertTrue("function evFind(s)" in home && "evFind(s);" in home, "the search opens the fold an id it finds is in")
+            "<a class=evid href=\"index.html#q=5301\" data-ev=\"5301\" data-name=\"w_click\" title=\"w_click\">5301</a></span>" in read, read)
+        assertTrue("function evFind(s)" in home && "evFind(s);" in home && ".fnd .evid:not(.on){display:none}" in home, "the search shows the id it found, and that one alone")
+        assertTrue("firebase <b>" !in home && "class=evt" !in home, "no count to click on a row")
         assertTrue("data-ev=\" 530 5301 \"" in read && "w_view w_click\"" in read.substringBefore("data-ev"), "an id is found whole — 530 is not 5301 — a name by a part of it: " + read.take(300))
         assertTrue("screen_view" !in read && ">77<" !in read, "Firebase's own events are not the app's")
         assertTrue("data-ev=\"w_toggle\" data-name=\"w_toggle\" title=\"w_toggle\">w_toggle</a>" in home, "without an id, the name")
         assertTrue("class=evs" !in home.split("<tr class=\"sub").first { "빈 홈</a>" in it }, "nothing sent, nothing beside it")
         assertTrue("placeholder=\"화면·시나리오·이벤트 id 찾기\"" in home && "location.hash" in home, "the search says so, and opens from the address the other pages link to")
 
-        // the screen's page: beside each scenario's line, leading to the first page's search; its list of screens is found by the events too
+        // the screen's page: a scenario's line is its sentence alone — what it sent is read where its steps are, under them once the line is opened, leading to the first page's search; its list of screens is found by the events too
         val alarm = File(day, "알림/_screen.html").readText()
-        assertTrue("<span class=fs>설명.<span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden><a class=evid href=\"../index.html#q=530\"" in alarm, alarm.substringAfter("<section").take(600))
-        assertTrue("function evFind(s)" in alarm, "and on this page too")
-        val banner = File(day, "홈/_screen.html").readText().substringAfter("id=\"배너\">").substringBefore("<div class=fl>")
-        assertTrue("</div><span class=evs><button type=button class=evt aria-expanded=false>firebase <b>2</b></button><span class=evl hidden>" +
-            "<a class=evid href=\"../index.html#q=115\" data-ev=\"115\" data-name=\"w_exposed_cell\" title=\"w_exposed_cell\">115</a>" in banner, "a scenario of several checks: under its heading — $banner")
+        val line = alarm.substringAfter("id=\"읽기\"").substringBefore("</details>")
+        assertTrue("<span class=fs>설명.</span>" in line && "class=evs" !in line.substringBefore("</summary>"), "the line: ${line.take(400)}")
+        assertTrue("</ol><span class=evs><span class=evk>firebase</span><a class=evid href=\"../index.html#q=530\" data-ev=\"530\" data-name=\"w_view\" title=\"w_view ×2\">530</a>" +
+            "<a class=evid href=\"../index.html#q=5301\"" in line, "opened, under its steps — the launch's among them: $line")
+        assertTrue("function evFind(s)" in alarm && "d.open=true" in alarm, "and the search opens the line an id it finds is under")
+        // a scenario of several checks: nothing under its heading — each check's steps with what they sent
+        val banner = File(day, "홈/_screen.html").readText().substringAfter("id=\"배너\">").substringBefore("<span class=fm>")
+        assertTrue("class=evs" !in banner.substringBefore("<div class=fl>"), "nothing under the heading: $banner")
+        val (pressed, back) = banner.substringAfter("<div class=fl>").split("</details>").let { it[0] to it[1] }
+        assertTrue("</ol><span class=evs><span class=evk>firebase</span><a class=evid href=\"../index.html#q=115\" data-ev=\"115\" data-name=\"w_exposed_cell\" title=\"w_exposed_cell\">115</a></span></div>" in pressed &&
+            "q=530" !in pressed, "누르기 sent 115: $pressed")
+        assertTrue("</ol><span class=evs><span class=evk>firebase</span><a class=evid href=\"../index.html#q=530\"" in back && "q=115" !in back, "돌아오기 sent 530: $back")
         val nav = alarm.substringAfter("<nav class=snav").substringBefore("<div class=doc>")
         assertTrue("data-ev=\" w_toggle 530 5301 \"" in nav && "data-ev=\" 115 530 \"" in nav, nav)
     }
