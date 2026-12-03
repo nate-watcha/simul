@@ -921,4 +921,58 @@ class SiteTest {
         // where rows are listed one by one, a run says what it ran on
         assertTrue("팔로워 목록 <span class=rl>WATCHA</span>" in File(day, "index.html").readText())
     }
+
+    @Test
+    fun `with somewhere to send a new scenario, every place on a screen's page has a + that knows where the file goes and how it starts`() {
+        val day = File(runs, "2026-12-04")
+        val layout = ScreenLayout(listOf(ScreenLayout.Slot(part = "상단 바"), ScreenLayout.Slot(tabs = listOf("홈", "좋아요"))), modes = listOf("본인", "타인"))
+        fun write(feature: String, name: String, prose: String, setup: ResultJson.Setup, mode: String? = null) {
+            val dir = File(day, "$feature/$name").apply { mkdirs() }
+            val steps = listOf(StepReport(1, "스텝", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = 1000L))
+            ResultJson.write(ScenarioRunResult(name, StepStatus.PASSED, steps, null, 5000, startedAtMs = 1_796_000_000_000L, reportDir = dir), "replay",
+                ResultJson.Meta(feature, name, null, "$feature/$name.md", name, null, prose, "2026-12-04", ResultJson.Env("6.5.0", "sdk", "1.1"),
+                    setup = setup, screens = if (feature.startsWith("프로필")) mapOf("프로필" to layout) else emptyMap(), screenMode = mode), dir)
+        }
+        // a screen with a way in per mode; a part and a tab both modes have start from it, a tab one mode alone has from its own
+        write("프로필", "_entry@본인", "나의 왓챠 주소로 바로 열린다.", ResultJson.Setup("app://my", false, "member"), "본인")
+        write("프로필", "_entry@타인", "유저 주소로 바로 열린다.", ResultJson.Setup("app://users/1", false, "member"), "타인")
+        write("프로필/상단 바", "알림@본인", "누르면 알림 화면으로 간다.", ResultJson.Setup("app://my", false, "member", via = "프로필@본인", mode = "본인"), "본인")
+        write("프로필/상단 바", "차단@타인", "더보기에서 차단한다.", ResultJson.Setup("app://users/1", false, "member", via = "프로필@타인", mode = "타인"), "타인")
+        write("프로필/홈", "card", "누르면 상세로 간다.", ResultJson.Setup("app://my", false, "member", via = "프로필@본인", mode = "본인"))
+        write("프로필/좋아요", "_entry@본인", "\"좋아요\" 탭을 누르면 열린다.", ResultJson.Setup("app://my", false, "member"), "본인")
+        write("프로필/좋아요", "row", "누르면 인물로 간다.", ResultJson.Setup("app://my", false, "member", via = "프로필/좋아요@본인", mode = "본인"), "본인")
+        // a screen without a way in: its scenarios open the app themselves
+        write("작품상세", "rating", "별을 누르면 저장된다.", ResultJson.Setup("app://contents/1", false, "guest"))
+        write("작품상세", "wish", "누르면 보고싶어요에 담긴다.", ResultJson.Setup("app://contents/1", false, "guest"))
+
+        SitePages.build(day, day)
+        File(day, "프로필/_screen.html").readText().let { assertTrue("data-add" !in it && "<dialog" !in it && "ADD=" !in it, "nowhere to send to: no +, no form") }
+
+        SitePages.build(day, day, SitePages.Options(add = SitePages.Add("https://bot.example/scenarios", listOf("guest", "member"))))
+        fun adds(html: String) = Regex("data-add=\"([^\"]*)\"[^>]*>([^<]*)<").findAll(html).associate { m ->
+            val json = kotlinx.serialization.json.Json.parseToJsonElement(m.groupValues[1].replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")) as kotlinx.serialization.json.JsonObject
+            (json.getValue("at") as kotlinx.serialization.json.JsonPrimitive).content to (m.groupValues[2] to kotlinx.serialization.json.JsonObject(json.filterKeys { it != "at" }).toString())
+        }
+        val my = File(day, "프로필/_screen.html").readText()
+        val both = """"ways":[{"mode":"본인","account":"member","how":"나의 왓챠 주소로 바로 열린다."},{"mode":"타인","account":"member","how":"유저 주소로 바로 열린다."}],"modes":["본인","타인"]"""
+        assertEquals(mapOf(
+            // the screen: its way in of each mode, and a choice of mode; the name of a way in is taken
+            "프로필" to ("+ 시나리오" to """{"via":"프로필",$both,"taken":["_entry@본인","_entry@타인"]}"""),
+            // a part has no way in of its own: the screen's
+            "프로필/상단 바" to ("+" to """{"via":"프로필",$both,"taken":["알림@본인","차단@타인"]}"""),
+            "프로필/홈" to ("+" to """{"via":"프로필",$both,"taken":["card"]}"""),
+            // a tab one mode alone has: its own way in, and no mode to choose — the place says it
+            "프로필/좋아요" to ("+" to """{"via":"프로필/좋아요","ways":[{"mode":"본인","account":"member","how":"\"좋아요\" 탭을 누르면 열린다."}],"modes":[],"only":"본인","taken":["_entry@본인","row"]}"""),
+        ), adds(my))
+        // the + sits at the head of its place: the screen's under its heading, a part's on its band, a tab's on its panel
+        assertTrue(Regex("<section class=part id=\"s:상단_바\"><div class=ph><h2>상단 바</h2><span class=dim>[^<]*</span><button type=button class=addb data-add=\"[^\"]*\" title=\"프로필 › 상단 바에 시나리오 추가\" aria-label=\"프로필 › 상단 바에 시나리오 추가\">\\+</button></div>").containsMatchIn(my), my.substringAfter("id=\"s:상단_바\"").take(500))
+        assertTrue(Regex("<div class=tphead><b>홈</b><span class=dim>[^<]*</span><button type=button class=addb ").containsMatchIn(my) && Regex("\\+ 시나리오</button></div></header>").containsMatchIn(my))
+        assertTrue("<dialog id=addd class=addd aria-labelledby=addt><form id=addf novalidate>" in my && my.indexOf("<dialog") == my.lastIndexOf("<dialog"), "one form a page")
+        assertTrue("""<script>var ADD={"url":"https://bot.example/scenarios","app":"","states":["guest","member"]};(function(){""" in my, my.substringAfter("var ADD=").take(200))
+        // without a way in, a new scenario starts as most of the place's do — and its file will have to say so
+        assertEquals(mapOf("작품상세" to ("+ 시나리오" to """{"setup":{"deeplink":"app://contents/1","account":"guest"},"modes":[],"taken":["rating","wish"]}""")),
+            adds(File(day, "작품상세/_screen.html").readText()))
+        // the first page and a scenario's own page are not where one is added
+        assertTrue("data-add" !in File(day, "index.html").readText() && "data-add" !in File(day, "작품상세/rating.html").readText())
+    }
 }
