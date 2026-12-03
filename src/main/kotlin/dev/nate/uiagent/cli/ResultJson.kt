@@ -192,6 +192,9 @@ object ResultJson {
                         put("description", ModeData.plain(fillValues(sec.description, r.values), meta.modeData.keys))
                         if (sec.preparation) put("preparation", true)
                         if (sec.mentions.isNotEmpty()) put("mentions", buildJsonArray { sec.mentions.forEach { add(JsonPrimitive(it)) } })
+                        // what a check of another screen was handed by the section before it
+                        sec.from?.let { put("file", it) }
+                        if (sec.given.isNotEmpty()) put("given", buildJsonObject { sec.given.forEach { (k, v) -> put(k, fillValues(v, r.values)) } })
                         // the section's own `setup:` — where and as whom it started when that was not as the scenario does
                         sec.open?.deeplink?.let { put("deeplink", it) }
                         sec.open?.screen?.let { put("entry", it) }
@@ -319,7 +322,14 @@ object ResultJson {
         val appState: String? = null,
         /** The screens its sentence mentions (`@화면`). */
         val mentions: List<String> = emptyList(),
+        /** What the section was handed, when it is a check of another screen that the section before it handed over to. */
+        val given: Map<String, String> = emptyMap(),
+        /** The file that check is written in, under the scenarios directory — the section is called by it; null for a section of the scenario's own file. */
+        val file: String? = null,
     ) {
+        /** What the section is called where it is read: a check of another screen by the path of its file, as a screen is (`프로필 › 활동 › 평가 › 새 평가`). */
+        val name: String get() = if (file != null) title.replace("/", " › ") else title
+
         /** The section started somewhere of its own: it went to look at another place rather than walk there. */
         val opened: Boolean get() = deeplink != null || entry != null
     }
@@ -443,7 +453,8 @@ object ResultJson {
             sections = o.arr("sections")?.mapNotNull { el ->
                 val sec = el as? JsonObject ?: return@mapNotNull null
                 Section(sec.str("title") ?: return@mapNotNull null, sec.str("description") ?: "", sec.bool("preparation") == true,
-                    sec.str("status") ?: "SKIPPED", sec.int("from") ?: 0, sec.int("to") ?: 0, sec.str("deeplink"), sec.str("entry"), sec.str("app_state"), sec.strList("mentions"))
+                    sec.str("status") ?: "SKIPPED", sec.int("from") ?: 0, sec.int("to") ?: 0, sec.str("deeplink"), sec.str("entry"), sec.str("app_state"), sec.strList("mentions"),
+                    sec.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(), sec.str("file"))
             } ?: emptyList(),
         )
     }

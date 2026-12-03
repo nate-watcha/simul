@@ -91,13 +91,18 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             val ofTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
             val md = ofTrace?.first ?: file
             if (!md.isFile) return err("$p: no scenario beside this trace (${md.name})")
-            val variants = try { project.load(md).variants() } catch (e: IllegalArgumentException) {
+            val loaded = try { project.load(md) } catch (e: IllegalArgumentException) {
                 return err("${md.relativeToOrSelf(cwd)}: ${e.message}")
             }
+            // a check another scenario hands over to is run inside that scenario's run: asked for, those scenarios are what runs
+            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { File(project.scenariosDir, it) }.flatMap { host ->
+                try { project.load(host).variants().map { host to it } } catch (e: IllegalArgumentException) { return err("${host.relativeToOrSelf(cwd)}: ${e.message}") }
+            }
+            val variants = loaded.variants()
             val named = if (ofTrace == null) variants else variants.filter { it.run == ofTrace.second }
                 .ifEmpty { return err("$p: ${md.name} has no such run (its traces: ${variants.joinToString { project.traceFileFor(md, it).name }})") }
             named.filter { stateFilter == null || it.precondition == stateFilter }.map { md to it }
-        }
+        }.distinctBy { (md, sc) -> md.absolutePath to sc.name }
         all || tags.isNotEmpty() || stateFilter != null -> {
             var broken = false
             val found = project.scenarioVariants { md, why ->
@@ -145,12 +150,13 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
                 val trace = project.traceFileFor(md, scenario)
                 val planned = if (mode == RunMode.AUTO) (if (trace.isFile) "replay" else "skip (no trace)") else mode.name.lowercase()
                 println("${scenario.name} (${scenarioPath(project, md, scenario)})")
-                println("  mode: $planned  trace: ${TraceState.of(md, trace).name.lowercase()}  tags: ${scenario.tags}" +
+                println("  mode: $planned  trace: ${project.traceState(md, scenario).name.lowercase()}  tags: ${scenario.tags}" +
                     (scenario.state?.let { "  state: $it" } ?: "") + (if (scenario.data.isEmpty()) "" else "  with: " + scenario.data.entries.joinToString(", ") { (k, v) -> "$k=$v" }))
                 scenario.via?.let { println("  starts from the way in to '$it' (${project.entryOf(it)?.file ?: SimulProject.ENTRY_FILE})") }
                 scenario.steps.forEachIndexed { idx, s ->
                     scenario.sections.firstOrNull { it.first == idx }?.let { sec ->
-                        println((if (sec.preparation) "  setup — asked of the model in every mode; `by` is done only when the state does not hold" else "  ## ${sec.title}") +
+                        println((if (sec.preparation) "  setup — asked of the model in every mode; `by` is done only when the state does not hold"
+                                 else sec.from?.let { "  then the check ${it.removeSuffix(".md")}" + sec.given.entries.joinToString(", ", " (", ")") { (k, v) -> "$k: $v" }.takeIf { sec.given.isNotEmpty() }.orEmpty() } ?: "  ## ${sec.title}") +
                             (sec.open?.let { o ->
                                 " — starts" + (o.appState?.let { " as '$it'" } ?: "") +
                                     (if (o.elsewhere) " at ${o.deeplink ?: "the way in to '${o.screen}'"}" else "")
