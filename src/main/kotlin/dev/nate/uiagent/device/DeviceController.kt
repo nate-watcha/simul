@@ -173,6 +173,13 @@ class DeviceController(
         }
     }
 
+    /** The card a tap on [e] lands on when [e] is no control itself: its nearest clickable or checkable ancestor. */
+    private fun hostOf(e: LogicalElement, all: List<LogicalElement>): LogicalElement? {
+        val byId = all.associateBy { it.id }
+        return generateSequence(e.parentId?.let(byId::get)) { it.parentId?.let(byId::get) }
+            .firstOrNull { p -> p.interactions.any { it == "clickable" || it == "checkable" } }
+    }
+
     private fun notFoundMsg(target: String): String {
         val webHint = if (grounding?.hasWeb == true)
             " If it is web content, it may be inside a cross-origin iframe (not observable)." else ""
@@ -209,6 +216,7 @@ class DeviceController(
             is Resolution.Match -> {
                 if (!fastObserve) plainTextGuard(r.element)?.let { return@traced it }
                 lastResolved = r.element
+                lastAmong = amongOf(r.element)
                 userTap(r.element)
                 "Tapped '${handleOf(r.element)}'.\n" + settleAndDiff("tap $target")
             }
@@ -284,6 +292,7 @@ class DeviceController(
             }
         }
         lastResolved = field
+        lastAmong = amongOf(field)
         userTap(field)
         pause(300)
         try {
@@ -558,19 +567,49 @@ class DeviceController(
         trace.event("toolCall") { it["tool"] = tool; it["args"] = args.joinToString("|") { p -> p.second } }
         listener?.before(tool, args.toList())
         lastResolved = null
+        lastAmong = null
         val result = body()
         trace.event("toolResult") { it["tool"] = tool; it["result"] = result.take(2000) }
-        listener?.after(tool, args.toList(), lastResolved, result)
+        listener?.after(tool, args.toList(), lastResolved, result, lastAmong)
         return result
     }
+
+    private var lastAmong: Among? = null
+
+    /**
+     * The id a tap on [e] answers to and which of the elements carrying it that one is, on the screen
+     * the tap was grounded against: [e]'s own id, or — for text with no interactions, whose tap lands
+     * on the card it sits in ([plainTextGuard]) — that card's. Null when neither has an id.
+     */
+    private fun amongOf(e: LogicalElement): Among? {
+        val all = grounding?.elements ?: return null
+        val carrier = when {
+            e.resourceId != null -> e
+            e.interactions.isNotEmpty() -> return null
+            else -> hostOf(e, all)?.takeIf { it.resourceId != null } ?: return null
+        }
+        return Among(carrier.resourceId!!, sharing(carrier.resourceId).indexOfFirst { it.id == carrier.id })
+    }
+
+    /** The elements on screen carrying [resourceId], in screen order — what [Among.nth] counts. */
+    fun sharing(resourceId: String): List<LogicalElement> =
+        currentElements.filter { it.resourceId.equals(resourceId, ignoreCase = true) }
 }
+
+/**
+ * Where a tapped element stands among its kind: the [resourceId] the tap answers to and which of
+ * the elements on screen carrying it this was, in screen order (0 = the first). The cells of a list
+ * share one id, so this — not what a cell shows — is what says which one was tapped.
+ */
+data class Among(val resourceId: String, val nth: Int)
 
 /**
  * Harness-side observer of tool executions (record & replay, screenshots). Sees every tool
  * call the controller executes with its structured args; [after] additionally gets the element
- * that tap/type grounded to (null for other tools, guard errors, and ambiguity).
+ * that tap/type grounded to (null for other tools, guard errors, and ambiguity) and where it stood
+ * [among] the elements sharing its id on the screen it was grounded against.
  */
 interface ActionListener {
     fun before(tool: String, args: List<Pair<String, String>>) {}
-    fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String) {}
+    fun after(tool: String, args: List<Pair<String, String>>, resolved: LogicalElement?, result: String, among: Among? = null) {}
 }

@@ -6,6 +6,7 @@ import dev.nate.uiagent.el
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.LogicalLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -54,6 +55,89 @@ class ReplayerTest {
 
         assertNull(r.broken)
         assertEquals(listOf("tap 200 400"), dev.gestures)
+    }
+
+    // ---------------------------------------------------------------- list cells
+
+    private val tag = "liked_collection_card"
+
+    /** A list as the adapter hands it: cards sharing one id, each holding its title as text. */
+    private fun cards(vararg titles: String, top: Int = 486, tagged: Boolean = true): LogicalLayout = layout(
+        el(interactions = listOf("scrollable"), center = Point(360, 700)),
+        *titles.flatMapIndexed { i, t ->
+            listOf(
+                el(resourceId = tag.takeIf { tagged }, interactions = listOf("clickable"), center = Point(360, top + i * 540), parentId = 0),
+                el(t, kind = "label", center = Point(360, top + 77 + i * 540), parentId = 1 + i * 2),
+            )
+        }.toTypedArray(),
+    )
+
+    private fun tapOf(target: TraceTarget) = TraceStep("첫 번째 컬렉션 카드를 누른다", listOf(TraceAction("tap", target = target)), evidence = emptyList())
+
+    @Test
+    fun `the first card recorded on one day's list is the first card of another day's, whatever it shows`() {
+        // recorded: the model tapped the first card's title, and the step names nothing
+        val then = cards("문화다양성 주간", "노동 테마 챌린지")
+        val recorder = StepRecorder(1, anchors = quotedLabels("첫 번째 컬렉션 카드를 누른다"))
+        val rec = DeviceController(FakeDevice(then), settleIntervalMs = 0, listener = recorder)
+        rec.fullLayout()
+        rec.tap("문화다양성 주간")
+        val target = recorder.actions.single().target!!
+        assertEquals(TraceTarget(tag, "문화다양성 주간", Point(360, 563), nth = 0), target)
+
+        // replayed: another collection was liked since, the old first one is second now and the list sits lower
+        val now = cards("새로 좋아한 컬렉션", "문화다양성 주간", "노동 테마 챌린지", top = 520)
+        val dev = FakeDevice(now)
+        val c = controller(dev)
+        c.fullLayout()
+        val r = Replayer(c).replayStep(tapOf(target))
+
+        assertNull(r.broken)
+        assertEquals(listOf("tap 360 520"), dev.gestures, "the first card, not the one holding the recorded title")
+        assertTrue(r.coordUpdates.isEmpty())
+    }
+
+    @Test
+    fun `a cell's place counts the cells, and fewer cells than that is broken with their number`() {
+        val l = cards("가", "나")
+        val dev = FakeDevice(l)
+        val c = controller(dev)
+        c.fullLayout()
+
+        assertNull(Replayer(c).replayStep(tapOf(TraceTarget(tag, "옛 제목", Point(360, 1026), nth = 1))).broken)
+        assertEquals(listOf("tap 360 1026"), dev.gestures)
+
+        val r = Replayer(c).replayStep(tapOf(TraceTarget(tag, "나", Point(360, 1566), nth = 2)))
+        assertEquals("cannot re-ground target (resourceId=$tag: no 3rd one on screen, 2 there)", r.broken?.why)
+        assertEquals(1, dev.gestures.size, "the card that still holds the recorded title is not taken in its place")
+    }
+
+    @Test
+    fun `a cell recorded with its place on an app that no longer has the id is found by its label, as before`() {
+        val l = cards("문화다양성 주간", "노동 테마 챌린지", tagged = false)
+        val dev = FakeDevice(l)
+        val c = controller(dev)
+        c.fullLayout()
+
+        val r = Replayer(c).replayStep(tapOf(TraceTarget(tag, "노동 테마 챌린지", Point(360, 1103), nth = 1)))
+
+        assertNull(r.broken)
+        assertEquals(listOf("tap 360 1103"), dev.gestures)
+    }
+
+    @Test
+    fun `a cell the step named is found by the name among the cells sharing its id`() {
+        fun poster(title: String, x: Int) = el(title, resourceId = "activity_poster", interactions = listOf("clickable"), center = Point(x, 640))
+        val l = layout(poster("재혼 황후", 120), poster("치이카와", 360), poster("애프터 썬셋", 600))
+        val dev = FakeDevice(l)
+        val c = controller(dev)
+        c.fullLayout()
+
+        // recorded when 치이카와 was the first poster: no place was written, so the name decides
+        val r = Replayer(c).replayStep(tapOf(TraceTarget("activity_poster", "치이카와", Point(120, 640))))
+
+        assertNull(r.broken)
+        assertEquals(listOf("tap 360 640"), dev.gestures)
     }
 
     @Test

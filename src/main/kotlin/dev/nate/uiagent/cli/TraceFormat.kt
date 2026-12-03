@@ -77,12 +77,19 @@ data class TraceAction(
 /**
  * [origin] is "web" for elements grounded inside a WebView (resourceId then holds the DOM id
  * attribute); null — and omitted from JSON — for native elements, keeping old traces compatible.
+ *
+ * [nth] is which of the elements carrying [resourceId] this was, in screen order (0 = the first): the
+ * cells of a list share one id and differ only in what they show, so "the first card" is the id and
+ * its place, never the title it happened to hold when recorded. Written when the step did not name
+ * the element by a quoted label — then [label] is content, kept for the report and as the way back
+ * for a screen that no longer has the id. Null, and omitted from JSON, when the step named it.
  */
 data class TraceTarget(
     val resourceId: String?,
     val label: String?,
     val lastCoords: Point?,
     val origin: String? = null,
+    val nth: Int? = null,
 )
 
 object TraceJson {
@@ -129,6 +136,7 @@ object TraceJson {
         a.target?.let { t ->
             put("target", buildJsonObject {
                 put("resourceId", t.resourceId?.let(::JsonPrimitive) ?: JsonNull)
+                t.nth?.let { put("nth", it) }
                 put("label", t.label?.let(::JsonPrimitive) ?: JsonNull)
                 put("lastCoords", t.lastCoords?.let { c ->
                     buildJsonArray { add(JsonPrimitive(c.x)); add(JsonPrimitive(c.y)) }
@@ -182,6 +190,7 @@ object TraceJson {
                 lastCoords = t.arr("lastCoords")?.takeIf { it.size >= 2 }
                     ?.let { Point(it[0].jsonPrimitive.int, it[1].jsonPrimitive.int) },
                 origin = t.str("origin"),
+                nth = (t["nth"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toIntOrNull(),
             )
         }
         return TraceAction(

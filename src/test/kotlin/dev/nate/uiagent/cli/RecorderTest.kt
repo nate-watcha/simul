@@ -2,6 +2,7 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.el
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.device.Among
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -34,6 +35,36 @@ class RecorderTest {
         val plain = StepRecorder(1, anchors = listOf("Subscribe"))
         plain.after("tap", listOf("target" to "x"), row, "Tapped")
         assertEquals("Test card, always declines. Change payment method", plain.actions.single().target?.label)
+    }
+
+    @Test
+    fun `an element the step did not name is recorded by the id its tap answers to and its place among those sharing it`() {
+        val tag = "liked_collection_card"
+        // the card itself, holding whatever title it had that day
+        val card = el("문화다양성 주간", resourceId = tag, interactions = listOf("clickable"), center = Point(360, 486))
+        val r = StepRecorder(1)
+        r.after("tap", listOf("target" to "@x360y486"), card, "Tapped", Among(tag, 0))
+        assertEquals(TraceTarget(tag, "문화다양성 주간", Point(360, 486), nth = 0), r.actions.single().target)
+
+        // a title inside the second card: the tap lands on the card, so the card's id and place are the target
+        val title = el("노동 테마 챌린지", kind = "label", center = Point(339, 1172))
+        val inside = StepRecorder(1)
+        inside.after("tap", listOf("target" to "노동 테마 챌린지"), title, "Tapped", Among(tag, 1))
+        assertEquals(TraceTarget(tag, "노동 테마 챌린지", Point(339, 1172), nth = 1), inside.actions.single().target)
+    }
+
+    @Test
+    fun `an element the step named keeps the name — its place is not written, and a card's id is not lent to it`() {
+        val tag = "activity_poster"
+        val poster = el("치이카와", resourceId = tag, interactions = listOf("clickable"), center = Point(120, 640))
+        val r = StepRecorder(1, anchors = listOf("치이카와"))
+        r.after("tap", listOf("target" to "치이카와"), poster, "Tapped", Among(tag, 2))
+        assertEquals(TraceTarget(tag, "치이카와", Point(120, 640)), r.actions.single().target)
+
+        val title = el("치이카와", kind = "label", center = Point(120, 700))
+        val inside = StepRecorder(1, anchors = listOf("치이카와"))
+        inside.after("tap", listOf("target" to "치이카와"), title, "Tapped", Among(tag, 2))
+        assertEquals(TraceTarget(null, "치이카와", Point(120, 700)), inside.actions.single().target)
     }
 
     @Test
