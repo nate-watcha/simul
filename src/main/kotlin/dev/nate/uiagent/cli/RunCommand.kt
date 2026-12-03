@@ -220,7 +220,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             RunSummaryJson.write(summary, File(dir, "run.json"))
             println("runs: ${shown(dir)} $passedLine")
             // a recording is half of a report (`simul report` lays it under <stamp>/record/); the replay that follows builds the pages for both
-            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir) }
+            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir, SitePages.Options(add = SitePages.Add.of(project.config))) }
                 .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
                 .onFailure { println("warning: report not written: ${it.message}") }
         }

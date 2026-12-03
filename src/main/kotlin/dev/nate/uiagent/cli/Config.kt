@@ -82,6 +82,11 @@ data class SimulConfig(
     val context: String? = null,
     /** `states:` — one line per `.simul/states/<name>` describing who that account is; a scenario's session gets its own state's line (none → nothing is sent). */
     val states: Map<String, String> = emptyMap(),
+    /**
+     * `report.add` — where the report's `+` sends a scenario written on a screen's page (see [SitePages.Add]): the
+     * address of whatever takes it from there to a run and a pull request. Without it the pages have no `+`.
+     */
+    val reportAdd: String? = null,
 ) {
     /**
      * The ACCOUNT STATE line for [scenario]'s session: `<state> — <description>` from `states:`,
@@ -112,6 +117,7 @@ data class SimulConfig(
                 states = (y["states"] as? Map<*, *>)?.entries
                     ?.mapNotNull { (k, v) -> (v as? String)?.let { (k as String) to it.trim() } }
                     ?.toMap() ?: emptyMap(),
+                reportAdd = MiniYaml.string(y, "report", "add")?.trim()?.ifEmpty { null },
             )
         }
     }
