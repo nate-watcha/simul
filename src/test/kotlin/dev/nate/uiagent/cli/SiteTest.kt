@@ -415,11 +415,17 @@ class SiteTest {
         assertTrue("<h3>들어오는 길</h3>" in activity && "<span class=ip>딥링크</span><span class=it>없음</span>" in activity, "a way in with a step that moves: the screen has no address of its own")
         assertTrue("<span class=ip>진입</span><span class=it><code class=e>app://my</code> 를 열고 <span class=q>&quot;활동&quot;</span> 탭을 누른다<span class=st2>이 화면의 시나리오 1개가 여기서 시작한다</span>" in activity,
             activity.substringAfter("들어오는 길").take(900))
-        assertTrue("<h3>다른 화면의 변경 반영 <span class=hn><b class=bad>실패 1</b> · 이 화면 집계에서 제외</span></h3>" in activity)
-        assertTrue("href=\"../작품 상세/_screen.html#comment\">작품 상세 › 코멘트 추가와 삭제 › 추가 뒤 활동 탭</a><span class=it><b class=\"mn here\">나의왓챠-활동</b> 코멘트 영역 맨 앞에 나온다." +
-            "<br><span class=reason>녹화 때 있던 것이 화면에 없음: 방금 쓴 코멘트</span>" in activity, activity.substringAfter("다른 화면의 변경 반영").take(900))
-        assertTrue("시나리오 1 · 확인 2 · 전부 통과" in activity, "the failure is counted where it is written")
+        // the section that opened this screen to see the comment is this screen's check, counted here: a line of its
+        // 변경 확인 — ahead of its own scenarios, by the screen and what was done there
+        val seen = activity.substringAfter("<section class=\"blk chg\">").substringBefore("</section>")
+        assertTrue("다른 화면의 변경 반영" !in activity && activity.indexOf("<section class=\"blk chg\">") in 0 until activity.indexOf("<h3>이 화면에서</h3>"), "ahead of the screen's own")
+        assertTrue("<h3><span class=cgt>변경 확인</span><span class=hn>1 · <b class=bad>실패 1</b></span></h3>" in seen &&
+            "<div class=\"in failed\"><i class=\"ic failed\">✕</i><a class=ip href=\"../작품 상세/_screen.html#comment\" title=\"이 변경을 하는 시나리오\">작품 상세 › <b>추가</b></a>" +
+            "<span class=it><b class=\"mn here\">나의왓챠-활동</b> 코멘트 영역 맨 앞에 나온다. <span class=to>member-empty 계정으로</span>" +
+            "<br><span class=reason>녹화 때 있던 것이 화면에 없음: 방금 쓴 코멘트</span>" in seen, seen)
         val own = activity.substringAfter("<h3>이 화면에서</h3>")
+        assertTrue("class=\"in failed\"" !in own && "코멘트 영역 맨 앞에" !in own, "and not among its own lines")
+        assertTrue("시나리오 1 · 확인 3 · <b class=bad>실패 1</b>" in activity, "the failure is this screen's: what was changed did not show here")
         assertTrue("<b class=fn>포스터</b><span class=fs>포스터를 누르면 그 작품의 <a class=mn href=\"../작품 상세/_screen.html\">작품 상세</a>로 간다.</span><span class=ckn>1스텝</span>" in own, own.take(600))
         assertTrue("진입" !in own.substringBefore("<script>"), "the way in is not among the screen's scenarios")
 
@@ -427,9 +433,15 @@ class SiteTest {
         assertTrue("<span class=ip>딥링크</span><span class=it><code class=e>app://contents/1</code><span class=st2>이 주소가 바로 연다</span><span class=st2>이 화면의 시나리오 1개가 여기서 시작한다</span>" in content,
             content.substringAfter("들어오는 길").take(600))
         assertTrue(">나의왓챠-활동 › 포스터</a>" in content && "다른 화면의 변경 반영" !in content, "a check that walked here is a way in")
-        assertTrue("<b class=fn>코멘트 추가와 삭제</b><span class=gt>확인 3 · <b class=bad>실패 1</b></span><span class=to>→ 나의왓챠-활동</span></div>" in content, content.substringAfter("이 화면에서").take(700))
-        assertTrue("<details class=\"ft failed\" open><summary><i class=\"ic failed\">✕</i><b class=fn><span class=no>2</span>추가 뒤 활동 탭</b><span class=fs>" in content &&
-            "<span class=to>나의왓챠-활동의 진입으로 연다</span> <span class=to>member-empty 계정으로</span>" in content, "a check's own setup: where it started and as whom")
+        // where the scenario is written it is one line: what happens on that screen, in order, with the looks elsewhere as a
+        // count between them — open, since a look failed
+        assertTrue("<details class=\"ft chg passed\" id=\"comment\" open><summary><i class=\"ic passed\">✓</i><b class=fn>코멘트 추가와 삭제</b><span class=fs><span class=flw>" +
+            "<span class=\"fla passed\">추가</span><i class=flr aria-hidden=true>→</i><span class=\"flm failed\">변경 확인 <b>1</b> · 실패 1</span><i class=flr aria-hidden=true>→</i><span class=\"fla passed\">삭제</span></span></span>" +
+            "<span class=ckn>확인 2</span></summary>" in content, content.substringAfter("이 화면에서").take(700))
+        assertTrue("추가 뒤 활동 탭" !in content && "<span class=no>1</span>추가</b>" in content && "<span class=no>2</span>삭제</b>" in content, "the look is read on the screen it looked at, and nowhere here")
+        assertTrue("</details><div class=\"awy\"><span class=\"flm failed\">변경 확인 <b>1</b> · 실패 1</span><span class=awl><span class=\"failed\"><i class=\"ic failed\">✕</i><span><a href=\"../나의왓챠-활동/_screen.html\">나의왓챠-활동</a></span></span></span></div><details class=\"ft passed\">" in content,
+            "opened: between its own two checks, where the look went — the failure is read there")
+        assertTrue("시나리오 1 · 확인 3 · 전부 통과" in content, "its own checks: the way in and the two sections")
 
         val search = File(day, "검색/_screen.html").readText()
         assertTrue("시나리오 1개를 돌리지 못했다" in search && "<span class=ip>진입</span>" in search, search.substringAfter("들어오는 길").take(600))
@@ -440,6 +452,8 @@ class SiteTest {
         assertTrue("<span>추가 뒤 활동 탭</span><span class=to>→ 나의왓챠-활동</span>" in home)
         val line = home.split("<tbody").first { "나의왓챠-활동/_screen.html" in it }
         assertTrue("<code class=e>app://my</code> <span class=dim>→ 진입</span>" in line && "<td class=r>1 <b class=bad>· 실패 1</b></td><td class=r>1</td>" in line, line.take(900))
+        assertTrue(line.startsWith(" class=\"g failed") && "<b class=\"bad\">2/3</b>" in line && "<tr class=\"sub failed\"" in line &&
+            "<a href=\"작품 상세/comment.html\">작품 상세 › 코멘트 추가와 삭제 › 추가 뒤 활동 탭</a>" in line, "the first page counts and lists the look under the screen it looked at: " + line.take(300))
         val steps = File(day, "작품 상세/comment.html").readText()
         assertTrue("@나의왓챠-활동" !in home && "@나의왓챠-활동" !in content && "@나의왓챠-활동" !in steps, "a mention reads as the screen's name wherever it is not a link")
         assertTrue("나의왓챠-활동 코멘트 영역 맨 앞에 나온다." in steps)
@@ -497,16 +511,18 @@ class SiteTest {
         assertTrue(File(day, "나의 왓챠/프로필 수정/_screen.html").isFile && !File(day, "나의 왓챠/활동/_screen.html").exists() && !File(day, "나의 왓챠/프로필 헤더/_screen.html").exists(),
             "a part and a tab are read on the screen's page")
         val my = File(day, "나의 왓챠/_screen.html").readText()
-        assertTrue("시나리오 5 · 확인 7 · <b class=bad>실패 1</b>" in my && " · 부분 2 · 탭 2 · 여기서 열리는 화면 2</span>" in my, my.substringAfter("<h1>").take(400))
+        assertTrue("시나리오 5 · 확인 8 · <b class=bad>실패 1</b>" in my && " · 부분 2 · 탭 2 · 여기서 열리는 화면 2</span>" in my, my.substringAfter("<h1>").take(400))
         assertTrue("이 화면의 시나리오 5개가 여기서 시작한다" in my, "the parts', the first tab's and the unnamed screen's scenarios start from the screen's way in too")
         // drawn in the order the line gives: the part, the screen's own scenarios right above the tabs, the tabs, the part under them
         val order = listOf("id=\"s:프로필_헤더\"", "<h3>이 화면에서</h3>", "<section class=\"part tabpart\">", "id=\"s:하단_바\"", "<h3>여기서 열리는 화면</h3>").map { my.indexOf(it) }
         assertTrue(order.all { it > 0 } && order == order.sorted(), "$order")
         // the part, read as a screen is — with what another screen changed that shows on it
         val part = my.substringAfter("<section class=part id=\"s:프로필_헤더\">").substringBefore("<section class=\"part tabpart\">")
-        assertTrue("<span class=pk>부분</span><h2>프로필 헤더</h2>" in part && "<h3>다른 화면의 변경 반영" in part, part.take(600))
+        assertTrue("<span class=pk>부분</span><h2>프로필 헤더</h2><span class=dim>시나리오 1 · 확인 2 · 전부 통과</span>" in part && "다른 화면의 변경 반영" !in part, part.take(600))
         assertTrue("이 부분에서" !in my, "a part's own checks carry no heading: the band of its panel names the part")
-        assertTrue("href=\"../나의 왓챠/프로필 수정/_screen.html#link\">나의 왓챠 › 프로필 수정 › 링크 › 다시 들어와도 유지</a><span class=it><b class=\"mn here\">프로필 헤더</b>의 링크가 바뀌어 있다." in part, part.take(900))
+        assertTrue("</div><section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>" +
+            "<a class=ip href=\"../나의 왓챠/프로필 수정/_screen.html#link\" title=\"이 변경을 하는 시나리오\">프로필 수정 › <b>저장</b></a>" +
+            "<span class=it><b class=\"mn here\">프로필 헤더</b>의 링크가 바뀌어 있다.</span></div></div></section><section class=blk><div class=fl><details" in part, "at the head of the part, ahead of its own: " + part.take(900))
         // the screen's own scenarios sit between its parts and its tabs; a mention of a tab goes to the tab
         val own = my.substringAfter("<h3>이 화면에서</h3>").substringBefore("<section class=\"part tabpart\">")
         assertTrue("<b class=fn>탭 이동</b><span class=fs>누르면 그 탭(<a class=mn href=\"../나의 왓챠/_screen.html#s:활동\">활동</a>)으로 바뀐다.</span>" in own, own.take(600))
@@ -519,7 +535,7 @@ class SiteTest {
         assertTrue("id=\"홈/empty\"" in tabs && "id=\"활동/empty\"" in tabs && "<h3>이 탭에서</h3>" in tabs, "two scenarios from files of one name are two places on the page")
         assertTrue("나의 왓챠 › 탭 이동</a><span class=it>누르면 그 탭(<b class=\"mn here\">활동</b>)으로 바뀐다." in tabs.substringAfter("id=\"s:활동\""), "the walk to a tab is one of the tab's ways in")
         // the screen that opens from it: a card here, a page there
-        assertTrue("<a class=\"oc passed\" href=\"../나의 왓챠/프로필 수정/_screen.html\"><i class=\"ic passed\">✓</i><b>프로필 수정</b><span class=\"c\">3/3</span>" +
+        assertTrue("<a class=\"oc passed\" href=\"../나의 왓챠/프로필 수정/_screen.html\"><i class=\"ic passed\">✓</i><b>프로필 수정</b><span class=\"c\">2/2</span>" +
             "<span class=oh>프로필 헤더의 &quot;프로필 수정&quot;을 누르면 열린다.</span><span class=on>링크</span></a>" in my.substringAfter("<h3>여기서 열리는 화면</h3>"), my.substringAfter("여기서 열리는 화면").take(700))
         // the list of screens: the roots, and under this one what is nested in it
         val nav = my.substringAfter("<nav class=snav").substringBefore("</nav>")
@@ -531,13 +547,13 @@ class SiteTest {
         val edit = File(day, "나의 왓챠/프로필 수정/_screen.html").readText()
         assertTrue("<a href=\"../../나의 왓챠/_screen.html\">나의 왓챠</a><span>/</span><b>프로필 수정</b></nav>" in edit, "the screens above it lead back")
         assertTrue("<a class=\"k open cur\" href=\"../../나의 왓챠/프로필 수정/_screen.html\"" in edit && "<h1>프로필 수정</h1>" in edit)
-        assertTrue("<span class=to>프로필 헤더의 진입으로 연다</span>" in edit && "<span class=to>→ 프로필 헤더</span>" in edit)
+        assertTrue("다시 들어와도 유지" !in edit && "<span class=\"fla passed\">저장</span><i class=flr aria-hidden=true>→</i><span class=\"flm\">변경 확인 <b>1</b></span></span></span><span class=ckn>확인 1</span>" in edit, "the look at the part is read on the part")
 
         val home = File(day, "index.html").readText()
         assertTrue("화면 4 · 총 소요" in home, "a page is a screen: the root with its parts and tabs, and the one that opens from it")
         assertTrue("<a href=\"나의 왓챠/_screen.html#활동/empty\">나의 왓챠 › 활동</a><span>›</span><a class=title href=\"나의 왓챠/활동/empty.html\">빈 계정</a>" in home, home.substringAfter("봐야 할 것").take(900))
         val line = home.split("<tbody").first { "\"나의 왓챠/_screen.html\"" in it }
-        assertTrue("<td class=r>5</td><td class=r><b class=\"bad\">6/7</b></td>" in line && "<span class=dim>활동 › </span><a href=\"나의 왓챠/활동/empty.html\">빈 계정</a>" in line, line.take(900))
+        assertTrue("<td class=r>5</td><td class=r><b class=\"bad\">7/8</b></td>" in line && "<span class=dim>활동 › </span><a href=\"나의 왓챠/활동/empty.html\">빈 계정</a>" in line, line.take(900))
         assertTrue("<td class=r>1</td><td class=r><span class=dim>–</span></td>" in line, "the look from the screen it opens is another page's; the walk between its own tabs is not counted as leaving")
         assertTrue("<span class=sub2>↳</span><a href=\"나의 왓챠/프로필 수정/_screen.html\">나의 왓챠 › 프로필 수정</a>" in home)
         val steps = File(day, "나의 왓챠/활동/empty.html").readText()
@@ -577,23 +593,24 @@ class SiteTest {
         SitePages.build(day, day)
         assertTrue(!File(day, "활동/평가/_screen.html").exists(), "a part is read on its screen's page")
         val page = File(day, "활동/_screen.html").readText()
-        assertTrue("시나리오 5 · 확인 5 · <b class=bad>실패 1</b>" in page && " · 부분 2</span>" in page, page.substringAfter("<h1>").take(300))
+        assertTrue("시나리오 5 · 확인 6 · <b class=bad>실패 1</b>" in page && " · 부분 2</span>" in page, page.substringAfter("<h1>").take(300))
         val order = listOf("<section class=part id=\"s:평가\">", "<section class=part id=\"s:재감상\">", "<h3>이 화면에서</h3>").map { page.indexOf(it) }
         assertTrue(order.all { it > 0 } && order == order.sorted(), "the components in the line's order, then the screen's own scenarios: $order")
         val rated = page.substringAfter("<section class=part id=\"s:평가\">").substringBefore("<section class=part id=\"s:재감상\">")
-        assertTrue("<span class=pk>부분</span><h2>평가</h2><span class=dim>시나리오 2 · 확인 2 · 전부 통과</span>" in rated, rated.take(300))
+        assertTrue("<span class=pk>부분</span><h2>평가</h2><span class=dim>시나리오 2 · 확인 3 · 전부 통과</span>" in rated, rated.take(300))
         // each thing one does with the component is a line of its own, by the name of its file
         assertTrue("id=\"평가/포스터\"><summary><i class=\"ic passed\">✓</i><b class=fn>포스터</b><span class=fs>누르면 그 작품의 상세로 간다.</span>" in rated &&
             "id=\"평가/헤더\"><summary><i class=\"ic passed\">✓</i><b class=fn>헤더</b>" in rated, rated.take(1200))
-        // the look from the other screen is under the component it names, not at the top of the screen
-        assertTrue("<h3>다른 화면의 변경 반영 <span class=hn>이 화면 집계에서 제외</span></h3>" in rated &&
-            "href=\"../작품상세/_screen.html#rating\">작품상세 › 평가하고 지우기 › 평가 뒤 활동 탭</a><span class=it><b class=\"mn here\">평가</b> 맨 앞에 나온다." in rated, rated.take(900))
-        assertTrue("다른 화면의 변경 반영" !in page.substringBefore("<section class=part id=\"s:평가\">") && "다른 화면의 변경 반영" !in page.substringAfter("<section class=part id=\"s:재감상\">"), "nowhere else on the page")
+        // the look from the other screen is the component's check: a line of 변경 확인 at the head of the component it names
+        assertTrue("<span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a>" +
+            "<span class=it><b class=\"mn here\">평가</b> 맨 앞에 나온다.</span></div></div></section><section class=blk><div class=fl><details class=\"ft passed\" id=\"평가/포스터\">" in rated, rated.take(1500))
+        assertTrue("blk chg" !in page.substringBefore("<section class=part id=\"s:평가\">").substringAfter("</nav>") && "blk chg" !in page.substringAfter("<section class=part id=\"s:재감상\">") && "평가 뒤 활동 탭" !in page.substringAfter("</nav>"),
+            "nowhere else on the page, and by what was done rather than the name of the section that looked")
         val failed = page.substringAfter("<section class=part id=\"s:재감상\">")
         assertTrue("<details class=\"ft failed\" id=\"재감상/헤더\" open>" in failed && "녹화 때 있던 것이 화면에 없음: 여러 번 본 작품" in failed)
         assertTrue("<b class=fn>돌아오면 탭 유지</b>" in page.substringAfter("<h3>이 화면에서</h3>"))
         val content = File(day, "작품상세/_screen.html").readText()
-        assertTrue("<a class=mn href=\"../활동/_screen.html#s:평가\">평가</a> 맨 앞에 나온다." in content && "<span class=to>→ 평가</span>" in content, "from where it is written, the mention leads to the component")
+        assertTrue("맨 앞에 나온다." !in content && "<details class=\"ft chg passed\" id=\"rating\"><summary>" in content && "<span class=\"fla passed\">평가</span><i class=flr aria-hidden=true>→</i><span class=\"flm\">변경 확인 <b>1</b></span></span>" in content, "where it is written, only the rating")
         val nav = page.substringAfter("<nav class=snav").substringBefore("<div class=doc>")
         assertTrue("<div class=kids><a class=\"k\" href=\"../활동/_screen.html#s:평가\"" in nav && nav.indexOf("#s:평가\"") < nav.indexOf("#s:재감상\""), nav.take(900))
         val home = File(day, "index.html").readText()
@@ -689,11 +706,13 @@ class SiteTest {
 
         // another screen's check that opens this one to look: by the first mode unless its entry names another
         File(day, "작품상세/rating").apply { mkdirs() }.let { dir ->
-            val steps = (1..3).map { n -> StepReport(n, "스텝 $n", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = n * 1000L) }
+            val steps = (1..5).map { n -> StepReport(n, "스텝 $n", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = n * 1000L) }
             ResultJson.write(ScenarioRunResult("평가", StepStatus.PASSED, steps, null, 5000, startedAtMs = 1_795_000_000_000L, reportDir = dir, sections = listOf(
                 SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
                 SectionReport("평가 뒤 홈", "@프로필/홈 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "프로필/홈"), mentions = listOf("프로필/홈")),
-                SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(screen = "프로필/홈@타인"), mentions = listOf("프로필/홈")))), "replay",
+                SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(screen = "프로필/홈@타인"), mentions = listOf("프로필/홈")),
+                SectionReport("평가 뒤 알림", "@프로필/상단 바 알림에 점이 붙는다.", StepStatus.PASSED, 4..4, open = Scenario.Open(screen = "프로필"), mentions = listOf("프로필/상단 바")),
+                SectionReport("평가 뒤 숫자", "@프로필/프로필 헤더 숫자가 는다.", StepStatus.PASSED, 5..5, open = Scenario.Open(deeplink = "app://users/1"), mentions = listOf("프로필/프로필 헤더")))), "replay",
                 ResultJson.Meta("작품상세", "rating", null, "작품상세/rating.md", "평가", null, "작품의 별점.", "2026-11-20", ResultJson.Env("6.5.0", "sdk", "1.1"),
                     setup = ResultJson.Setup("app://contents/1", false, "member")), dir)
         }
@@ -707,13 +726,22 @@ class SiteTest {
         assertEquals(listOf("_entry@본인", "_entry@타인"), by.getValue("프로필").ways.map { it.result.name }, "a way in per mode, in the modes' order")
         assertEquals(mapOf("프로필" to null, "프로필/상단 바" to null, "프로필/프로필 헤더" to null, "프로필/홈" to null, "프로필/좋아요" to "본인", "프로필/취향 매칭" to "타인"),
             screens.filter { it.feature.startsWith("프로필") }.associate { it.feature to it.only }, "a place is one mode's by its way in, not by the files that happen to be in it")
+        // a scenario that was not run left no result to say its mode: the place it is in is still that one mode's
+        File(day, "run.json").let { summary ->
+            summary.writeText(RunSummaryJson.toJson(RunSummary("verify", "replay", "2026-11-20T02:10:00+09:00", 60_000L, "0.2.0", "6.5.0", "sdk", listOf(
+                ScenarioOutcome("카드", "프로필/좋아요/card.md", emptyList(), "SKIPPED", null, 0, null, false, 0, 0, 2, null, "not run — it starts after '좋아요 누르고 취소', which did not pass"),
+            ), app = "app")).toString())
+            val its = Site.screens(Site.classify(Site.load(day))).single { it.feature == "프로필/좋아요" }
+            assertEquals(listOf("_entry@본인", "card", "row") to "본인", its.rows.map { it.result.name } to its.only)
+            summary.delete()
+        }
 
         SitePages.build(day, day)
         val page = File(day, "프로필/_screen.html").readText()
         // the head: the switch, the counts, what an unmarked line is
         assertTrue("<div class=doc data-mode=all>" in page)
         assertTrue("<button type=button data-set=all aria-pressed=true>전체</button><button type=button data-set=0 aria-pressed=false>본인</button><button type=button data-set=1 aria-pressed=false>타인</button>" in page)
-        assertTrue("<span class=sum>모드 공통 <b>4</b></span><span class=\"sum m0\">본인에서만 <b>3</b></span><span class=\"sum m1\">타인에서만 <b>5</b></span>" in page, page.substringAfter("class=sums").take(400))
+        assertTrue("<span class=sum>모드 공통 <b>5</b></span><span class=\"sum m0\">본인에서만 <b>5</b></span><span class=\"sum m1\">타인에서만 <b>6</b></span>" in page, page.substringAfter("class=sums").take(400))
         assertTrue("표시가 없는 줄은 모드와 상관없이 같은 동작입니다." in page && "에서 돌린 결과" !in page, "a common line says nothing of modes")
 
         // the table, ahead of the page and in its order: a check of one mode, a check written per mode, a place of one mode
@@ -727,12 +755,12 @@ class SiteTest {
         assertTrue("<a class=dn href=\"#홈/헤더@본인\">헤더</a>" in lines[3] && "<i class=\"ic passed\">✓</i><span>하단 내비게이션의 캘린더로 간다.</span>" in lines[3] &&
             "<td class=\"dc dc1\"><span class=dl><i class=\"ic failed\">✕</i><span>이 유저의 캘린더 탭으로 간다.</span></span></td>" in lines[3], "the files of one name are one line, each mode's cell its sentence and how it went: ${lines[3]}")
         assertTrue("<a class=dn href=\"#s:좋아요\">좋아요</a>" in lines[4] && "<td class=\"dc dc0\"><span class=dl><i class=\"ic passed\">✓</i><span>행</span></span></td><td class=\"dc dc1\"><span class=no0>—</span></td>" in lines[4], lines[4])
-        assertTrue("이 표에 없는 확인 4개는 모드마다 같습니다." in page)
+        assertTrue("이 표에 없는 확인 5개는 모드마다 같습니다." in page)
 
         // the page itself: each way in, and every line of one mode marked and hidden in the other
         assertTrue("<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i><span class=ip><i class=\"mc m0\">본인</i>딥링크</span><span class=it><code class=e>app://my</code>" in page, page.substringAfter("<h3>들어오는 길</h3>").take(600))
         assertTrue("<div class=\"in passed\" data-m=1><i class=\"ic passed\">✓</i><span class=ip><i class=\"mc m1\">타인</i>딥링크</span>" in page)
-        // what one mode alone has is under a heading that names the mode, hidden with its lines — which do not name it again
+        // what one mode alone has is under a heading that names the mode, hidden with its lines — which do not name it again; the heading counts the place's own
         assertTrue("<div class=gb data-m=0><div class=gl><i class=\"mc m0\">본인만</i><span class=gn>1</span></div><details class=\"ft passed\" id=\"상단_바/알림@본인\" data-m=0><summary><i class=\"ic passed\">✓</i><b class=fn>알림</b><span class=fs>누르면 알림 화면으로 간다." in page, page.substringAfter("id=\"s:상단_바\"").take(700))
         assertTrue("<div class=gb data-m=1><div class=gl><i class=\"mc m1\">타인만</i><span class=gn>1</span></div><div class=\"grp passed\" id=\"상단_바/차단@타인\" data-m=1><div class=gh><i class=\"ic passed\">✓</i><b class=fn>차단</b><span class=gt>" in page)
         // a place of common checks only has no heading; one with more has one over each kind
@@ -744,10 +772,23 @@ class SiteTest {
         assertTrue("<div role=tabpanel id=\"s:취향_매칭\" aria-labelledby=\"tab-s:취향_매칭\" data-m=1 hidden>" in page || "<div role=tabpanel id=\"s:취향_매칭\" aria-labelledby=\"tab-s:취향_매칭\" data-m=1>" in page)
         assertTrue("id=\"좋아요/row\" data-m=0><summary><i class=\"ic passed\">✓</i><b class=fn>행</b><span class=fs>누르면 인물로 간다." in page)
         assertTrue("id=\"상단_바\" data-m" !in page, "a part both modes have is not one mode's")
-        // what another screen changed that shows here was seen in one mode: the line is that mode's
-        val looks = page.substringAfter("<h3>다른 화면의 변경 반영").substringBefore("</section>")
-        assertTrue("<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/_screen.html#rating\">작품상세 › 평가 › 평가 뒤 홈</a><span class=it><i class=\"mc m0\">본인</i>" in looks, looks)
-        assertTrue("작품상세 › 평가 › 남이 보면</a><span class=it><i class=\"mc m1\">타인</i>" in looks && "<div class=\"in passed\" data-m=1>" in looks, "its entry names the other mode")
+        // what another screen changed that shows here is this place's check: a line of 변경 확인 at the head of the place,
+        // by the screen and what was done there. One seen in one mode says the mode and goes when the page shows
+        // another — the block with it, where every line is that mode's
+        val after = "<a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a><span class=it>"
+        val home = page.substringAfter("id=\"s:홈\"").substringBefore("role=tabpanel")
+        assertTrue("<section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>2</span></h3><div class=ways>" +
+            "<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>$after<i class=\"mc m0\">본인</i><b class=\"mn here\">홈</b> 맨 앞에 나온다.</span></div>" +
+            "<div class=\"in passed\" data-m=1><i class=\"ic passed\">✓</i>$after<i class=\"mc m1\">타인</i><b class=\"mn here\">홈</b> 에도 나온다.</span></div></div></section>" in home, "its entry names the other mode: $home")
+        assertTrue(home.indexOf("blk chg") in 0 until home.indexOf("<div class=fl>") && "평가 뒤 홈" !in home && "남이 보면" !in home, "ahead of the place's own, and not by the name of the section that looked")
+        val bar = page.substringAfter("id=\"s:상단_바\"").substringBefore("<section class=part")
+        assertTrue("<section class=\"blk chg\" data-m=0><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>$after<i class=\"mc m0\">본인</i><b class=\"mn here\">상단 바</b> 알림에 점이 붙는다.</span></div></div></section>" in bar, bar)
+        // seen in no one mode: the line says none and stays in every mode
+        val header = page.substringAfter("id=\"s:프로필_헤더\"").substringBefore("</section></section>")
+        assertTrue("다른 화면의 변경 반영" !in page && "<section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>$after<b class=\"mn here\">프로필 헤더</b> 숫자가 는다.</span></div></div></section>" in header, header.take(900))
+        // where it is written, the scenario is what happens on that screen
+        val rating = File(day, "작품상세/_screen.html").readText()
+        assertTrue("<span class=\"fla passed\">평가</span><i class=flr aria-hidden=true>→</i><span class=\"flm\">변경 확인 <b>4</b></span></span></span><span class=ckn>확인 1</span>" in rating && "평가 뒤 홈" !in rating && "남이 보면" !in rating, rating.substringAfter("이 화면에서").take(600))
 
         // a screen without modes is as it was
         write("인물상세", "like", "좋아요", "누르면 좋아요가 된다.", null, null)

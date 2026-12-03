@@ -311,7 +311,7 @@ class HandOverTest {
     // ------------------------------------------------------------------ the report
 
     @Test
-    fun `the report reads the check on the place it is of, called by its file as a place is`() {
+    fun `the report reads the check on the place it is of, with what it was handed - and the scenario that hands over as one line`() {
         val day = File(tempDir(), "2026-12-03")
         fun st(n: Int, text: String) = StepReport(n, text, StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 500, emptyList(), startedMs = n * 1000L)
         fun write(feature: String, name: String, title: String, prose: String, steps: List<StepReport>, sections: List<SectionReport> = emptyList()) {
@@ -331,9 +331,20 @@ class HandOverTest {
         assertEquals("활동 › 평가 › 새 평가", read.name, "and that the section is a check of that file: it is called as a place is")
         SitePages.build(day, day)
 
-        // the place the check is of reads it among what other screens changed here
+        // the place the check is of heads with it: where the change is made, the sentence seen here, what it was handed
         val page = day.walkTopDown().filter { it.name == "_screen.html" }.map { it.readText() }.first { "<b class=fn>포스터</b>" in it }
-        assertTrue("다른 화면의 변경 반영" in page && "작품상세 › 평가하고 지우기 › 활동 › 평가 › 새 평가</a>" in page, page.substringAfter("다른 화면의 변경 반영").take(700))
+        assertTrue("<span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>" +
+            "<a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a>" +
+            "<span class=it>영역 맨 앞에 나온다.<span class=cgv>작품 치이카와</span></span></div>" in page, page.substringAfter("변경 확인").take(700))
+        assertTrue("다른 화면의 변경 반영" !in page && "이 화면 집계에서 제외" !in page, "it is this place's check, counted here")
+        // the file beside the check is a scenario of its own: it says nothing of where its data came from
+        assertTrue("누르면 그 작품의 상세로 간다.</span>" in page && "에서 넣음" !in page && "이어짐" !in page, page.substringAfter("<b class=fn>포스터</b>").take(300))
+        // the first page says it under the place, by the scenario and the section that made the change — not by the place's own file again
+        val index = File(day, "index.html").readText()
+        assertTrue(">작품상세 › 평가하고 지우기 › 평가</a>" in index && "평가하고 지우기 › 활동 › 평가 › 새 평가" !in index, index.substringAfter("평가하고 지우기").take(400))
+        // where the change is made, the scenario is one line: what it does there, and how many places it was seen on
+        val source = File(day, "작품상세/_screen.html").readText()
+        assertTrue("변경 확인 <b>1</b>" in source && "영역 맨 앞에" !in source.substringBefore("<script>").substringAfter("</nav>"), "the check is read on its place, not here")
         // the scenario's own page has every step it did, the check's under the check's name
         val steps = File(day, "작품상세/rating.html").readText()
         assertTrue("<span class=stitle>활동 › 평가 › 새 평가</span>" in steps, steps.substringAfter("stitle").take(300))

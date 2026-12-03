@@ -218,10 +218,41 @@ object SitePages {
         Regex("^replay broken: evidence not on screen: (.+)$").find(it)?.let { m -> "녹화 때 있던 것이 화면에 없음: ${m.groupValues[1]}" } ?: it
     } ?: "failed"
     private fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }}</i>"
-    /** One cell per check, a scenario's together — the shape of a screen (or of the run) at a glance. */
-    private fun cells(rows: List<Site.Row>) = "<span class=cells>" + rows.joinToString("") { row ->
-        "<span title=\"${attr(row.result.title)}\">" + row.checks.joinToString("") { "<i class=\"${cls(it.status)}\"></i>" } + "</span>"
-    } + "</span>"
+    /** One cell per check read on [screens], a scenario's together — the shape of a screen (or of the run) at a glance. */
+    private fun cells(screens: List<Site.Screen>) = "<span class=cells>" + Site.rowsOf(screens).joinToString("") { row ->
+        "<span title=\"${attr(row.result.title)}\">" + row.own.joinToString("") { "<i class=\"${cls(it.status)}\"></i>" } + "</span>"
+    } + screens.flatMap { it.seen }.joinToString("") { "<span title=\"${attr(fromPath(it))}\"><i class=\"${cls(it.status)}\"></i></span>" } + "</span>"
+    /**
+     * Where a check another screen's scenario left here comes from, on the first page: the scenario and its section
+     * that looked (`작품상세 › 평가하고 지우기 › 평가 뒤 활동 탭`). A check the scenario handed over to is a file of this
+     * place, which the line is already under — it says the section that made the change (`… › 평가`), as the place's
+     * 변경 확인 does.
+     */
+    private fun fromPath(l: Site.Link) =
+        listOfNotNull(pathName(l.from.feature), l.row.title, l.check?.let { c -> if (c.handed) changeOf(l.row, c) else c.name }).joinToString(" › ")
+    /**
+     * What a scenario did that [c], one of its looks at another screen, came to see: the nearest of its own checks
+     * ahead of the look — `평가` for `평가 뒤 활동 탭`. Null when the look is its first section.
+     */
+    private fun changeOf(row: Site.Row, c: Site.Check): String? =
+        row.checks.take(row.checks.indexOf(c).coerceAtLeast(0)).lastOrNull { it !in row.away && it.title != null }?.title
+    /**
+     * Where a change is made, as the place [on] it shows on names it: `작품상세 › 평가` — the screen and what was done
+     * there (the scenario's name where no section ahead of the look says it).
+     */
+    private fun changePath(l: Site.Link, on: Site.Screen?) = changeAt(l, on).let { "${it.first} › ${it.second}" }
+    private fun changeAt(l: Site.Link, on: Site.Screen?): Pair<String, String> = nameOn(on, l.from.feature) to (l.check?.let { changeOf(l.row, it) } ?: l.row.title)
+    /** A screen's name where [on]'s page reads it: one under that page goes without the page's own name ahead of it — `프로필 수정` on 프로필's. */
+    private fun nameOn(on: Site.Screen?, feature: String) = pathName(on?.page?.feature?.let { feature.removePrefix("$it/") } ?: feature)
+    /**
+     * Where a check of [row] that is another screen's ([Site.Row.away]) is read: `프로필 › 활동 › 평가`, a link to
+     * that place on its page.
+     */
+    private fun placeOf(row: Site.Row, c: Site.Check, u: String): String? {
+        val own = tree[Mentions.norm(row.result.feature)]
+        val to = c.mentions.firstNotNullOfOrNull { m -> tree[m]?.takeIf { it !== own } } ?: return null
+        return "<a href=\"${attr(u + screenHref(to.feature))}\">${esc(pathName(to.feature))}</a>"
+    }
     private fun screenPageOf(feature: String) = (if (feature.isEmpty()) "" else "$feature/") + "_screen.html"
     /** A screen's place on the page it shares with the screen it is a part or a tab of: `s:프로필_헤더`, `s:활동`. */
     private fun sid(s: Site.Screen) = "s:" + s.feature.removePrefix(s.page.feature).trimStart('/').replace(' ', '_')
@@ -265,7 +296,7 @@ object SitePages {
     private fun diffs(page: Site.Screen, u: String): List<Diff> {
         val out = mutableListOf<Diff>()
         fun cell(rows: List<Site.Row>, text: String): String {
-            val n = rows.sumOf { it.checks.size }
+            val n = rows.sumOf { it.own.size }
             return "<span class=dl>${icon(statusOf(rows))}<span>$text${if (n > 1) " <span class=dk>확인 $n</span>" else ""}</span></span>"
         }
         fun whole(s: Site.Screen, kind: String, path: String, href: String) {
@@ -305,10 +336,12 @@ object SitePages {
         val all = Site.rowsOf(screen.onPage).filterNot { it.isEntry }
         val rows = Site.specs(all)
         val common = rows.filter { it.mode == null }
+        // what other screens' scenarios came here to see is this screen's, in the mode it was seen in
+        val seen = screen.onPage.flatMap { it.seen }.groupingBy { l -> l.mode?.takeIf { it in modes } }.eachCount()
         sb.append("<div class=modeline><span>한 화면이 ${modes.size}가지 모드로 동작합니다.</span><span class=seg role=group aria-label=\"모드\"><button type=button data-set=all aria-pressed=true>전체</button>")
         modes.forEachIndexed { i, m -> sb.append("<button type=button data-set=$i aria-pressed=false>${esc(m)}</button>") }
-        sb.append("</span></div><div class=sums><span class=sum>모드 공통 <b>${common.sumOf { it.checks.size }}</b></span>")
-        modes.forEachIndexed { i, m -> sb.append("<span class=\"sum m${i % 4}\">${esc(m)}에서만 <b>${rows.filter { it.mode == m }.sumOf { it.checks.size }}</b></span>") }
+        sb.append("</span></div><div class=sums><span class=sum>모드 공통 <b>${common.sumOf { it.own.size } + (seen[null] ?: 0)}</b></span>")
+        modes.forEachIndexed { i, m -> sb.append("<span class=\"sum m${i % 4}\">${esc(m)}에서만 <b>${rows.filter { it.mode == m }.sumOf { it.own.size } + (seen[m] ?: 0)}</b></span>") }
         // a line without a mark is the same rule in every mode: nothing of modes is said on it, here or on the line
         sb.append("</div><span class=legend>표시가 없는 줄은 모드와 상관없이 같은 동작입니다. ")
         sb.append(modes.joinToString("") { modeChip(modes, it) } + " 표시가 있는 줄과 묶음만 그 모드에서 다르게 동작합니다.")
@@ -321,7 +354,8 @@ object SitePages {
     private fun diffTable(sb: StringBuilder, screen: Site.Screen, u: String) {
         val modes = screen.modes
         val lines = diffs(screen, u)
-        val common = Site.specs(Site.rowsOf(screen.onPage).filter { !it.isEntry && it.mode == null }).sumOf { it.checks.size }
+        val common = Site.specs(Site.rowsOf(screen.onPage).filter { !it.isEntry && it.mode == null }).sumOf { it.own.size } +
+            screen.onPage.sumOf { s -> s.seen.count { it.mode == null || it.mode !in modes } }
         sb.append("<section class=blk><h3>모드별 차이</h3>")
         if (lines.isEmpty()) { sb.append("<p class=dnote>모드마다 다른 확인이 없습니다.</p></section>"); return }
         sb.append("<div class=dw><table class=diff><thead><tr><th>자리</th>${modes.joinToString("") { "<th>${modeChip(modes, it)}</th>" }}</tr></thead><tbody>")
@@ -332,11 +366,11 @@ object SitePages {
         }
         sb.append("</tbody></table></div><p class=dnote>이 표에 없는 확인 ${common}개는 모드마다 같습니다.</p></section>")
     }
-    /** `시나리오 3 · 확인 8 · 전부 통과` of [rows]. */
-    private fun tally(all: List<Site.Row>): String {
-        val rows = Site.specs(all)
-        val (p, n) = passedOf(rows)
-        val failed = rows.count { it.kind == Site.Kind.FAILED }
+    /** `시나리오 3 · 확인 8 · 전부 통과` of what is read on [screens]: a failure is a scenario's there, or a check another screen's scenario came there to see. */
+    private fun tally(screens: List<Site.Screen>): String {
+        val rows = Site.specs(Site.rowsOf(screens))
+        val (p, n) = passedOn(screens)
+        val failed = rows.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } }
         return "시나리오 ${rows.count { !it.isEntry }} · 확인 $n · ${if (failed > 0) "<b class=bad>실패 $failed</b>" else if (p == n) "전부 통과" else "통과 $p"}"
     }
     /** A screen's own page under [out]: `<feature>/_screen.html`. */
@@ -345,8 +379,8 @@ object SitePages {
     private fun stateOf(r: ResultJson.Result) = r.setup?.appState ?: r.state ?: ""
     private fun entryLine(e: Site.Entry) = "<span class=entry><code class=e>${esc(e.entry)}</code>" +
         e.states.entries.joinToString("") { (state, n) -> "<span>${esc(state)} $n</span>" } + "</span>"
-    /** `통과 24/25`: the checks of [rows] that passed, of all. */
-    private fun passedOf(rows: List<Site.Row>) = Site.specs(rows).flatMap { it.checks }.let { c -> c.count { it.status == "PASSED" } to c.size }
+    /** `통과 24/25`: the checks read on [screens] that passed, of all. */
+    private fun passedOn(screens: List<Site.Screen>) = Site.checksOn(screens).let { c -> c.count { it.status == "PASSED" } to c.size }
     /** Why a failed scenario none of whose checks failed did: its preparation, or a recording that left no steps. */
     private fun orphanFailure(row: Site.Row): String? {
         if (row.kind != Site.Kind.FAILED || row.checks.any { it.status == "FAILED" }) return null
@@ -414,7 +448,7 @@ object SitePages {
         val links = Site.links(all)
         // a row of the table is a page: a root screen with its parts and tabs, or a screen opened from another
         val screens = Site.pages(all)
-        val (ok, total) = passedOf(rows)
+        val (ok, total) = passedOn(all)
         val wall = run.summary?.durationMs ?: rows.sumOf { it.result.durationMs }
         val sb = StringBuilder()
         head(sb, "$app ${run.date}", "")
@@ -434,7 +468,7 @@ object SitePages {
         if (recFailed > 0) sb.append("<span class=\"chip big failed\">녹화 실패 $recFailed</span>")
         sb.append("</div></div>")
         sb.append("<div class=gsum>확인 ${total}개 중 ${ok}개 통과 · 시나리오 ${rows.count { !it.isEntry }} · 화면 ${screens.size} · 총 소요 ${esc(humanDuration(wall))}</div>")
-        sb.append("<div class=gcells>${screens.joinToString("") { cells(Site.rowsOf(it.onPage)) }}</div></header>")
+        sb.append("<div class=gcells>${screens.joinToString("") { cells(it.onPage) }}</div></header>")
         run.record?.let { rec ->
             val l = dev.nate.uiagent.agent.LlmStats.sum(rec.scenarios.map { it.llm })
             sb.append("<p class=dim>LLM 녹화 ${esc(hm(rec.startedAt))} · ${esc(humanDuration(rec.durationMs))} · ${rec.scenarios.count { it.status == "PASSED" }}/${rec.scenarios.size} 녹화됨" +
@@ -461,8 +495,8 @@ object SitePages {
         sb.append("</span></div><div class=tw><table class=scr><thead><tr><th>화면</th><th>진입</th><th class=r>시나리오</th><th class=r>확인</th><th>상태</th><th class=r title=\"다른 화면의 확인이 이 화면을 말한 줄\">다른 화면에서</th><th class=r title=\"이 화면의 확인이 다른 화면을 말한 줄\">다른 화면으로</th><th class=r>소요</th></tr></thead>")
         for (s in screens) {
             val on = Site.rowsOf(s.onPage)
-            val kind = Site.kindOf(on)
-            val (p, n) = passedOf(on)
+            val kind = Site.kindOn(s.onPage)
+            val (p, n) = passedOn(s.onPage)
             // the search finds a screen by its name — then all of it shows — or a scenario by its own line (scenarioRow)
             val q = (s.name + " " + s.onPage.joinToString(" ") { it.label }).lowercase()
             // a run of a few screens (one scenario, a feature branch) is read open
@@ -476,11 +510,15 @@ object SitePages {
             val from = links.filter { it.to in here && it.from.page !== s }
             val to = links.count { it.from.page === s && it.to !in here }
             val fromFailed = from.count { it.status == "FAILED" }
-            sb.append("<td>${cells(on)}</td><td class=r>${if (from.isEmpty()) "<span class=dim>–</span>" else "${from.size}" + if (fromFailed > 0) " <b class=bad>· 실패 $fromFailed</b>" else ""}</td>")
+            sb.append("<td>${cells(s.onPage)}</td><td class=r>${if (from.isEmpty()) "<span class=dim>–</span>" else "${from.size}" + if (fromFailed > 0) " <b class=bad>· 실패 $fromFailed</b>" else ""}</td>")
             sb.append("<td class=r>${if (to == 0) "<span class=dim>–</span>" else "$to"}</td><td class=\"r dim\">${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}</td></tr>")
             // a scenario of a part or a tab is told with it: `활동 › 포스터`
-            for (within in s.onPage) for (row in within.rows.sortedBy { it.kind.ordinal })
-                scenarioRow(sb, row, if (within === s) "" else pathName(within.feature.removePrefix(s.feature).trimStart('/')) + " › ")
+            for (within in s.onPage) {
+                val at = if (within === s) "" else pathName(within.feature.removePrefix(s.feature).trimStart('/')) + " › "
+                for (row in within.rows.sortedBy { it.here.ordinal }) scenarioRow(sb, row, at)
+                // what other screens' scenarios came here to see is told here, not under their own screen
+                for (l in within.seen) seenRow(sb, l, at)
+            }
             sb.append("</tbody>")
         }
         sb.append("</table></div></section>")
@@ -541,16 +579,35 @@ object SitePages {
         val r = row.result
         // what the search finds it by: its name and the names of the events it sends — and an event's id, typed whole
         val q = listOf(row.title, r.title, r.name, evNames(listOf(row))).joinToString(" ").lowercase()
-        sb.append("<tr class=\"sub ${row.kind.cls}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(listOf(row)))}\"><td><i class=\"dot ${row.kind.cls}\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(pageOf(r))}\">${titleOf(row)}</a>")
+        sb.append("<tr class=\"sub ${row.here.cls}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(listOf(row)))}\"><td><i class=\"dot ${row.here.cls}\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(pageOf(r))}\">${titleOf(row)}</a>")
         if (row.recordFailed) sb.append(" ${chip(Site.Kind.FAILED, "녹화 실패")}") else if (row.kind == Site.Kind.SETUP) sb.append(" ${chip(Site.Kind.SETUP)}")
         sb.append("</td><td class=dim>${esc(stateOf(r))}</td><td colspan=3><span class=cl>")
         orphanFailure(row)?.let { sb.append("<span class=failed>${icon("FAILED")}<span class=reason>${esc(it)}</span></span>") }
-        for (c in row.checks) {
+        for (c in row.own) {
             sb.append("<span class=\"${cls(c.status)}\">${icon(c.status)}<span>${checkText(row, c)}")
             whyNot(row, c)?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
             sb.append("</span></span>")
         }
+        row.failedAway?.let { sb.append("<span class=skipped>${icon("NONE")}<span class=dim>${stoppedElsewhere(row, it, "")}</span></span>") }
         sb.append("</span>${eventChips(row, "")}</td><td class=\"r dim\">${esc(humanDuration(row.timeline.durationMs))}</td></tr>")
+    }
+
+    /** What a scenario whose failure is a check read on another screen ([Site.Row.failedAway]) says on its own: where — and that what came after did not run, when it did not. */
+    private fun stoppedElsewhere(row: Site.Row, c: Site.Check, u: String) =
+        "${placeOf(row, c, u) ?: esc(c.name ?: "")}의 확인이 실패" + if (row.own.any { it.status != "PASSED" }) " — 뒤는 돌지 않음" else ""
+
+    /**
+     * A check another screen's scenario came to this screen to see ([Site.Screen.seen]), under this screen's row:
+     * the scenario it is a section of — a link to its steps — and what it says.
+     */
+    private fun seenRow(sb: StringBuilder, l: Site.Link, within: String) {
+        val r = l.row.result
+        val k = when (l.status) { "PASSED" -> Site.Kind.PASSED; "FAILED" -> Site.Kind.FAILED; else -> Site.Kind.SETUP }.cls
+        val q = listOf(l.row.title, r.title, r.name, l.check?.title ?: "").joinToString(" ").lowercase()
+        sb.append("<tr class=\"sub $k\" data-q=\"${attr(q)}\" data-ev=\"  \"><td><i class=\"dot $k\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(pageOf(r))}\">${esc(fromPath(l))}</a></td>")
+        sb.append("<td class=dim>${esc(l.check?.appState ?: stateOf(r))}</td><td colspan=3><span class=cl><span class=\"${cls(l.status)}\">${icon(l.status)}<span>${esc(plain(l.text))}")
+        if (l.status == "FAILED") l.check?.let { whyNot(l.row, it) }?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
+        sb.append("</span></span></span></td><td class=\"r dim\"></td></tr>")
     }
 
     // ------------------------------------------------------------------ screen
@@ -582,8 +639,8 @@ object SitePages {
         sb.append("<nav class=snav aria-label=\"화면\"><input type=search id=q placeholder=\"$FIND\" aria-label=\"$FIND\">")
         for (s in Site.pages(screens).filter { it.parent == null }) {
             val its = Site.rowsOf(s.subtree)
-            val kind = Site.kindOf(its)
-            val (sp, sn) = passedOf(its)
+            val kind = Site.kindOn(s.subtree)
+            val (sp, sn) = passedOn(s.subtree)
             val q = (s.name + " " + s.subtree.joinToString(" ") { it.label } + " " + its.joinToString(" ") { it.title } + " " + evNames(its)).lowercase()
             sb.append("<a${if (s === screen) " class=on" else ""} href=\"${attr(u + screenPageOf(s.feature))}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(its))}\"><i class=\"dot ${kind.cls}\"></i><span class=nm>${esc(s.name)}</span><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$sp/$sn</span></a>")
             if (s === screen.root && (s.children.isNotEmpty() || s.slots.isNotEmpty())) navKids(sb, s, screen, u)
@@ -600,7 +657,7 @@ object SitePages {
             screen.parts.size.takeIf { it > 0 }?.let { "부분 $it" }, screen.tabs.size.takeIf { it > 0 }?.let { "탭 $it" },
             screen.opens.size.takeIf { it > 0 }?.let { "여기서 열리는 화면 $it" },
         ).joinToString("") { " · $it" }
-        sb.append("<span class=dim>${tally(on)} · ${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}$nested</span>")
+        sb.append("<span class=dim>${tally(screen.onPage)} · ${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}$nested</span>")
         if (screen.modes.isNotEmpty()) modeHead(sb, screen)
         sb.append("</div></header>")
 
@@ -619,8 +676,8 @@ object SitePages {
     private fun navKids(sb: StringBuilder, s: Site.Screen, current: Site.Screen, u: String) {
         fun line(c: Site.Screen, cls: String) {
             val its = Site.rowsOf(c.subtree)
-            val kind = Site.kindOf(its)
-            val (p, n) = passedOf(its)
+            val kind = Site.kindOn(c.subtree)
+            val (p, n) = passedOn(c.subtree)
             val q = (c.label + " " + its.joinToString(" ") { it.title } + " " + evNames(its)).lowercase()
             sb.append("<a class=\"k$cls${if (c === current) " cur" else ""}\" href=\"${attr(u + screenHref(c.feature))}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(its))}\"><i class=\"dot ${kind.cls}\"></i><span class=nm>${esc(c.label)}</span><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$p/$n</span></a>")
             // a part's own parts; what is under a screen that opens from here only on that screen's pages
@@ -645,13 +702,16 @@ object SitePages {
     private fun screenBody(sb: StringBuilder, screen: Site.Screen, u: String, pages: Map<String, String>, links: List<Site.Link>) {
         val here = Mentions.norm(screen.feature)
 
-        // ---- how one gets here, and what other screens change that shows here
-        incomingBlocks(sb, links.filter { it.to == here && it.from !== screen }, here, u, pages) { screen.ways.forEach { entryRows(sb, screen, it, u) } }
+        val byState = screen.scenarios.groupBy { stateOf(it.result) }
+        val main = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byState } ?: byState.maxByOrNull { it.value.size }?.key
+
+        // ---- how one gets here: the place's own way in, and the checks of other screens that walk here
+        incomingBlocks(sb, links.filter { it.to == here && it.from !== screen && !it.look }, here, u, pages) { screen.ways.forEach { entryRows(sb, screen, it, u) } }
+        // ---- how what it shows changes: what other screens do, and what was seen here after
+        changeBlock(sb, screen, u, pages)
 
         // ---- the screen's own scenarios: those of the account most of them run in, then each other account's
         fun ownScenarios() {
-            val byState = screen.scenarios.groupBy { stateOf(it.result) }
-            val main = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byState } ?: byState.maxByOrNull { it.value.size }?.key
             // a part is a panel with its name on the band: its own checks need no heading under it
             val own = when (screen.place) { Site.Place.TAB -> "이 탭에서"; Site.Place.PART -> null; else -> "이 화면에서" }
             for ((state, rows) in byState.entries.sortedBy { it.key != main }) {
@@ -693,23 +753,22 @@ object SitePages {
             val part = slot.part
             if (part != null) {
                 val mark = part.only?.takeIf { screen.only == null }?.let { modeChip(part.modes, it, "${it}만") } ?: ""
-                sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><span class=pk>부분</span><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(Site.rowsOf(part.onPage))}</span></div>")
+                sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><span class=pk>부분</span><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(part.onPage)}</span></div>")
                 screenBody(sb, part, u, pages, links)
                 sb.append("</section>")
                 continue
             }
             val tabs = slot.tabs
-            val open = tabs.firstOrNull { Site.kindOf(Site.rowsOf(it.onPage)) == Site.Kind.FAILED } ?: tabs.first()
-            sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>탭</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(Site.rowsOf(tabs.flatMap { it.onPage }))}</span></div>")
+            val open = tabs.firstOrNull { Site.kindOn(it.onPage) == Site.Kind.FAILED } ?: tabs.first()
+            sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>탭</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(tabs.flatMap { it.onPage })}</span></div>")
             sb.append("<div class=tabrow role=tablist aria-label=\"${attr(screen.label)}의 탭\">")
             for (t in tabs) {
-                val its = Site.rowsOf(t.onPage)
-                val (p, n) = passedOf(its)
-                sb.append("<button type=button role=tab class=\"${Site.kindOf(its).cls}\" id=\"${attr("tab-" + sid(t))}\" aria-controls=\"${attr(sid(t))}\" aria-selected=${t === open}${modeAttr(t.modes, t.only)}><span class=tn>${esc(t.label)}</span>${t.only?.let { modeChip(t.modes, it, "${it}만") } ?: ""}<span class=tc>$p/$n</span></button>")
+                val (p, n) = passedOn(t.onPage)
+                sb.append("<button type=button role=tab class=\"${Site.kindOn(t.onPage).cls}\" id=\"${attr("tab-" + sid(t))}\" aria-controls=\"${attr(sid(t))}\" aria-selected=${t === open}${modeAttr(t.modes, t.only)}><span class=tn>${esc(t.label)}</span>${t.only?.let { modeChip(t.modes, it, "${it}만") } ?: ""}<span class=tc>$p/$n</span></button>")
             }
             sb.append("</div>")
             for (t in tabs) {
-                sb.append("<div role=tabpanel id=\"${attr(sid(t))}\" aria-labelledby=\"${attr("tab-" + sid(t))}\"${modeAttr(t.modes, t.only)}${if (t === open) "" else " hidden"}><div class=tphead><b>${esc(t.label)}</b>${t.only?.let { modeChip(t.modes, it, "$it 모드에만 있는 탭") } ?: ""}<span class=dim>${tally(Site.rowsOf(t.onPage))}</span></div>")
+                sb.append("<div role=tabpanel id=\"${attr(sid(t))}\" aria-labelledby=\"${attr("tab-" + sid(t))}\"${modeAttr(t.modes, t.only)}${if (t === open) "" else " hidden"}><div class=tphead><b>${esc(t.label)}</b>${t.only?.let { modeChip(t.modes, it, "$it 모드에만 있는 탭") } ?: ""}<span class=dim>${tally(t.onPage)}</span></div>")
                 screenBody(sb, t, u, pages, links)
                 sb.append("</div>")
             }
@@ -722,9 +781,8 @@ object SitePages {
         if (opens.isNotEmpty()) {
             sb.append("<section class=blk><h3>여기서 열리는 화면</h3><div class=opens>")
             for (o in opens) {
-                val its = Site.rowsOf(o.subtree)
-                val kind = Site.kindOf(its)
-                val (p, n) = passedOf(its)
+                val kind = Site.kindOn(o.subtree)
+                val (p, n) = passedOn(o.subtree)
                 val status = when (kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
                 // how it opens is what its way in says of itself
                 val how = o.entry?.timeline?.description?.takeIf { it.isNotEmpty() }?.let { "<span class=oh>${esc(plain(it))}</span>" } ?: ""
@@ -737,22 +795,14 @@ object SitePages {
     }
 
     /**
-     * The lines other screens' checks leave on the screen [here] — a part of another is one: the ones that
-     * walked here under 들어오는 길 ([entry] draws the place's own way in ahead of them, when it has one), the ones
-     * that opened it to look under 다른 화면의 변경 반영.
+     * 들어오는 길 of the screen [here] — a part of another is one: its own way in ([entry] draws it, when it has
+     * one), then the checks of other screens that walked here ([ways]) — theirs, shown here too.
      */
-    private fun incomingBlocks(sb: StringBuilder, incoming: List<Site.Link>, here: String, u: String, pages: Map<String, String>, entry: () -> Unit) {
-        val ways = incoming.filterNot { it.look }
-        val looks = incoming.filter { it.look }
+    private fun incomingBlocks(sb: StringBuilder, ways: List<Site.Link>, here: String, u: String, pages: Map<String, String>, entry: () -> Unit) {
         val own = StringBuilder().also { mark -> val at = sb.length; entry(); mark.append(sb.substring(at)); sb.setLength(at) }
         if (own.isNotEmpty() || ways.isNotEmpty()) {
             sb.append("<section class=blk>${blockHead("들어오는 길", ways)}<div class=ways>").append(own)
             for (l in ways) linkRow(sb, l, u, pages, here)
-            sb.append("</div></section>")
-        }
-        if (looks.isNotEmpty()) {
-            sb.append("<section class=blk>${blockHead("다른 화면의 변경 반영", looks, "이 화면 집계에서 제외")}<div class=ways>")
-            for (l in looks) linkRow(sb, l, u, pages, here)
             sb.append("</div></section>")
         }
     }
@@ -804,12 +854,45 @@ object SitePages {
     /** A check of another screen that mentions this one, as a line here: where it is written (a link to it), and what it says. */
     private fun linkRow(sb: StringBuilder, l: Site.Link, u: String, pages: Map<String, String>, here: String) {
         val path = listOfNotNull(pathName(l.from.feature), l.row.title, l.check?.name).joinToString(" › ") { esc(it) }
-        // seen in one mode of this screen: marked with it, and gone when the page shows another
+        // seen in one mode of this screen: marked with it, and gone when the page shows another. In a place only one
+        // mode has, the place says the mode and the line does not say it again
         val modes = tree[here]?.modes.orEmpty()
-        sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>${modeChip(modes, l.mode)}${mentions(l.text, u, pages, here)}")
+        val mark = if (generateSequence(tree[here]) { it.parent }.any { it.only != null }) "" else modeChip(modes, l.mode)
+        sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>$mark${mentions(l.text, u, pages, here)}")
         if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
         sb.append("</span></div>")
     }
+
+    /**
+     * 변경 확인 of a place: how what it shows changes from elsewhere, a line a change — where it is made (`작품상세 ›
+     * 평가`, a link to that scenario) and what was seen here after it. The lines are this place's checks
+     * ([Site.Screen.seen]): counted with its own and read nowhere else. They sit ahead of the place's own scenarios,
+     * as its ways in do. One seen in one mode of the place is marked with that mode and gone when the page shows
+     * another — the whole block with it where every line was seen in that mode — unless the place is one only that
+     * mode has, which says the mode itself.
+     */
+    private fun changeBlock(sb: StringBuilder, screen: Site.Screen, u: String, pages: Map<String, String>) {
+        val seen = screen.seen
+        if (seen.isEmpty()) return
+        val here = Mentions.norm(screen.feature)
+        val failed = seen.count { it.status == "FAILED" }
+        val marks = generateSequence(screen) { it.parent }.none { it.only != null }
+        fun modeOf(l: Site.Link) = l.mode?.takeIf { marks && it in screen.modes }
+        val one = seen.map { modeOf(it) }.distinct().singleOrNull()
+        sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, one)}><h3><span class=cgt>$CHANGES</span><span class=hn>${seen.size}${if (failed > 0) " · <b class=bad>실패 $failed</b>" else ""}</span></h3><div class=ways>")
+        for (l in seen) {
+            val mode = modeOf(l)
+            sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\" title=\"이 변경을 하는 시나리오\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
+            // what the check was handed to look for, after its sentence: `작품 치이카와`
+            val given = l.check?.given.orEmpty().entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
+            sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(l.text, u, pages, here)}$given${l.check?.appState?.let { " <span class=to>${esc(it)} 계정으로</span>" } ?: ""}")
+            if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
+            sb.append("</span></div>")
+        }
+        sb.append("</div></section>")
+    }
+    /** What the pages call the checks of a change made on another screen: on the place they show (its block) and on the scenario that makes the change (its count). */
+    private const val CHANGES = "변경 확인"
 
     /** What a scenario of several checks says ahead of them: its prose, its preparation, and why it did not run or failed outside a check. */
     private fun scenarioNotes(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>) {
@@ -831,7 +914,17 @@ object SitePages {
      */
     private fun checkLines(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>) {
         sb.append("<div class=fl>")
-        for ((i, c) in row.checks.withIndex()) {
+        var no = 0
+        for ((away, cs) in runs(row)) {
+            // what happens on this screen: the sections that went to see another are read there — here, only where
+            if (away) {
+                sb.append("<div class=\"awy\">${awayChip(cs)}<span class=awl>")
+                for (c in cs) sb.append("<span class=\"${cls(c.status)}\">${icon(c.status)}<span>${placeOf(row, c, u) ?: esc(c.name ?: "")}</span></span>")
+                sb.append("</span></div>")
+                continue
+            }
+            val c = cs[0]
+            val i = no++
             val at = (c.deeplink?.let { " <code class=\"e dl\">${esc(it)}</code>" } ?: c.entry?.let { " <span class=to>${esc(leaf(it))}의 진입으로 연다</span>" } ?: "") +
                 (c.appState?.let { " <span class=to>${esc(it)} 계정으로</span>" } ?: "")
             val why = whyNot(row, c)?.takeIf { c.status == "FAILED" && c.steps.none { st -> st.status == "FAILED" } }?.let { "<br><span class=reason>${esc(it)}</span>" } ?: ""
@@ -843,14 +936,51 @@ object SitePages {
         sb.append("</div>")
     }
 
+    /** A scenario's checks in file order, the consecutive ones that are another screen's ([Site.Row.away]) together; each of its own by itself. */
+    private fun runs(row: Site.Row): List<Pair<Boolean, List<Site.Check>>> {
+        val out = mutableListOf<Pair<Boolean, MutableList<Site.Check>>>()
+        for (c in row.checks) {
+            val away = c in row.away
+            if (away && out.lastOrNull()?.first == true) out.last().second += c else out += away to mutableListOf(c)
+        }
+        return out
+    }
+
+    /** `변경 확인 4`: how many looks at other screens a scenario makes at one point of its flow — and how many of them failed. */
+    private fun awayChip(cs: List<Site.Check>): String {
+        val failed = cs.count { it.status == "FAILED" }
+        return "<span class=\"flm${if (failed > 0) " failed" else ""}\">$CHANGES <b>${cs.size}</b>${if (failed > 0) " · 실패 $failed" else ""}</span>"
+    }
+
+    /**
+     * A scenario that changes what other screens show ([Site.Row.away]) on its own screen's page: one line — what it
+     * does here, in order, with its looks at other screens as a count between them: `평가 → 변경 확인 4 → 삭제`.
+     * What the looks saw is read on the screens they looked at. Opened, each of its own checks with its sentence and
+     * steps, and where the looks went. It is open when it did not pass here or a look failed.
+     */
+    private fun flowLine(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>, chip: Boolean = true) {
+        val modes = modesOf(row)
+        val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
+        val mark = if (row.recordFailed && row.failedAway == null) chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
+        val flow = runs(row).joinToString("<i class=flr aria-hidden=true>→</i>") { (away, cs) ->
+            if (away) awayChip(cs) else "<span class=\"fla ${cls(cs[0].status)}\">${esc(cs[0].title ?: row.title)}</span>"
+        }
+        val open = row.here != Site.Kind.PASSED || row.away.any { it.status == "FAILED" }
+        sb.append("<details class=\"ft chg ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}${if (open) " open" else ""}><summary>${icon(status)}<b class=fn>${esc(row.title)}</b>")
+        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}<span class=flw>$flow</span>$mark${eventChips(row, u)}</span><span class=ckn>확인 ${row.own.size}</span></summary><div class=fb>")
+        scenarioNotes(sb, row, u, pages)
+        checkLines(sb, row, u, pages)
+        sb.append("${scenarioMeta(row, u)}</div></details>")
+    }
+
     /** The account a scenario ran as, how long it took, and the way to its steps and video. */
     private fun scenarioMeta(row: Site.Row, u: String): String =
         "<span class=fm>${esc(listOf(stateOf(row.result), humanDuration(row.timeline.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "))} · <a class=more href=\"${attr(u + pageOf(row.result))}\">스텝·영상 ›</a></span>"
 
     /** `확인 3 · 실패 1` of one scenario. */
     private fun checkTally(row: Site.Row): String {
-        val (p, n) = passedOf(listOf(row))
-        val failed = row.checks.count { it.status == "FAILED" }
+        val (p, n) = row.own.let { c -> c.count { it.status == "PASSED" } to c.size }
+        val failed = row.own.count { it.status == "FAILED" }
         return "확인 $n · ${if (failed > 0) "<b class=bad>실패 $failed</b>" else if (p == n) "전부 통과" else "통과 $p"}"
     }
 
@@ -860,12 +990,9 @@ object SitePages {
      */
     private fun scenarioGroup(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>, chip: Boolean = true) {
         val modes = modesOf(row)
-        val t = row.timeline
-        val status = when (row.kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-        val mark = if (row.recordFailed) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
-        // the screens its checks are about: they show on those screens' pages too
-        val to = (t.mentions + row.checks.flatMap { it.mentions }).distinct().joinToString("") { "<span class=to>→ ${esc(leaf(it))}</span>" }
-        sb.append("<div class=\"grp ${row.kind.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}><div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b>${if (chip) modeChip(modes, row.mode) else ""}<span class=gt>${checkTally(row)}</span>$to$mark</div>${eventChips(row, u)}")
+        val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
+        val mark = if (row.recordFailed && row.failedAway == null) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
+        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}><div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b>${if (chip) modeChip(modes, row.mode) else ""}<span class=gt>${checkTally(row)}</span>$mark</div>${eventChips(row, u)}")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("${scenarioMeta(row, u)}</div>")
@@ -879,7 +1006,7 @@ object SitePages {
     private fun scenarioLine(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>, chip: Boolean = true, pair: String = "") {
         val r = row.result
         val checks = row.checks
-        if (!single(row)) return scenarioGroup(sb, row, u, pages, chip)
+        if (!single(row)) return if (row.away.isNotEmpty()) flowLine(sb, row, u, pages, chip) else scenarioGroup(sb, row, u, pages, chip)
         val modes = modesOf(row)
         val c = checks[0]
         val status = when (row.kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
@@ -940,10 +1067,9 @@ object SitePages {
     private fun sameGroup(sb: StringBuilder, g: List<Site.Row>, u: String, pages: Map<String, String>) {
         val modes = modesOf(g[0])
         val row = g.minBy { it.kind }
-        val t = row.timeline
-        val to = (t.mentions + row.checks.flatMap { it.mentions }).distinct().joinToString("") { "<span class=to>→ ${esc(leaf(it))}</span>" }
-        val mark = if (g.any { it.recordFailed }) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
-        sb.append("<div class=\"grp ${row.kind.cls}\" id=\"${attr(anchorOf(g[0].result))}\">${anchors(g)}<div class=gh>${icon(statusOf(g))}<b class=fn>${esc(row.title)}</b><span class=gt>${checkTally(row)}</span>$to$mark</div>${ranLine(g)}${eventChips(row, u)}")
+        val mark = if (g.any { it.recordFailed && it.failedAway == null }) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
+        val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
+        sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(g[0].result))}\">${anchors(g)}<div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b><span class=gt>${checkTally(row)}</span>$mark</div>${ranLine(g)}${eventChips(row, u)}")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("<span class=fm>" + g.joinToString(" · ") { r -> "<span${modeAttr(modes, r.ranIn)}>${esc(r.runLabel ?: "")} <a class=more href=\"${attr(u + pageOf(r.result))}\">스텝·영상 ›</a></span>" } + "</span></div>")
@@ -1450,9 +1576,9 @@ object SitePages {
      * reader's system asks for light — a rule sets no colour of its own (the video's letterbox aside).
      */
     private val CSS = """
-        :root{color-scheme:dark;--bg:#161614;--card:#1F1F1D;--fg:#ECECE8;--ink2:#D2D2CC;--dim:#A6A6A0;--faint:#7E7E78;--line:#2C2C29;--line2:#3B3B37;--code:#252523;--panel:#252523;--chipbg:#2C2C29;--hover:#252523;--onfg:#161614;
+        :root{color-scheme:dark;--bg:#161614;--card:#1F1F1D;--fg:#ECECE8;--ink2:#D2D2CC;--dim:#A6A6A0;--faint:#7E7E78;--line:#2C2C29;--line2:#3B3B37;--code:#252523;--panel:#252523;--chipbg:#2C2C29;--hover:#252523;--onfg:#161614;--chg:#E3A552;--chgbg:#2B2416;--onchg:#1E1505;
           --fail:#E0645B;--failfg:#F2A39C;--failbg:#3B1E1B;--onfail:#1B0C0A;--warn:#D9A040;--warnfg:#F0C678;--warnbg:#3A2C12;--info:#7FB0E8;--infobg:#1B2A3D;--ok:#5DB88F;--okfg:#9AD8BA;--okbg:#1C3328;--logbg:#0E0E0D;--logfg:#E6E6E2;--m0:#C3A8F5;--m0bg:#2B2342;--m1:#7FB0E8;--m1bg:#1B2A3D;--m2:#6CC5C9;--m2bg:#17333A}
-        @media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#F4F4F1;--card:#FFFFFF;--fg:#1B1B1A;--ink2:#3A3A37;--dim:#5A5A56;--faint:#8A8A84;--line:#E2E2DD;--line2:#D6D6D0;--code:#F4F4F1;--panel:#ECECE7;--chipbg:#E8E8E3;--hover:#FAFAF8;--onfg:#FFFFFF;
+        @media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#F4F4F1;--card:#FFFFFF;--fg:#1B1B1A;--ink2:#3A3A37;--dim:#5A5A56;--faint:#8A8A84;--line:#E2E2DD;--line2:#D6D6D0;--code:#F4F4F1;--panel:#ECECE7;--chipbg:#E8E8E3;--hover:#FAFAF8;--onfg:#FFFFFF;--chg:#B5650A;--chgbg:#FBF2E4;--onchg:#FFFFFF;
           --fail:#B3261E;--failfg:#8A1C14;--failbg:#FBE9E7;--onfail:#FFFFFF;--warn:#D08A1A;--warnfg:#7A4A00;--warnbg:#FCEFD6;--info:#1F4E8C;--infobg:#E4EEF9;--ok:#2E7D5B;--okfg:#1F5A3C;--okbg:#E3EFE8;--logbg:#1B1B1A;--logfg:#E6E6E2;--m0:#5A3DA6;--m0bg:#EEE9FA;--m1:#1F4E8C;--m1bg:#E4EEF9;--m2:#136A70;--m2bg:#E0F1F2}}
         *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 'IBM Plex Sans KR',system-ui,-apple-system,'Apple SD Gothic Neo',sans-serif}
         a{color:inherit}main{max-width:1200px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:32px}main.detail{gap:24px}
@@ -1590,6 +1716,14 @@ object SitePages {
         .gb+.gb{border-top:1px solid var(--line2)}.doc:not([data-mode=all]) .gb[data-m]:first-child+.gb{border-top:0}
         .gl{display:flex;align-items:center;gap:8px;padding-top:12px;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--faint)}.gl .mc{margin-right:0}.gl .gn{font-weight:400;letter-spacing:0}
         .gl+details.ft,.gl+.grp{border-top:0}
+        .flw{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;vertical-align:middle}.fla{font-weight:600;color:var(--fg)}.fla.skipped{font-weight:400;color:var(--faint)}.fla.failed{color:var(--failfg)}
+        .flr{font-style:normal;color:var(--faint)}.flm{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;line-height:21px;padding:0 9px;border-radius:999px;background:var(--chipbg);color:var(--dim);white-space:nowrap}.flm b{font-weight:600;color:var(--fg)}
+        .flm.failed{background:var(--fail);color:var(--onfail)}.flm.failed b{color:inherit}
+        .awy{display:grid;grid-template-columns:18px 160px minmax(0,1fr);gap:6px 12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.awy:first-child{border-top:0}.awy>.flm{grid-column:2;justify-self:start}
+        .awl{grid-column:3;display:flex;flex-direction:column;gap:5px;font-size:13.5px;color:var(--ink2);min-width:0}.awl>span{display:flex;align-items:center;gap:8px}.awl a{color:inherit;text-underline-offset:3px}.awl .failed,.awl .failed a{color:var(--failfg)}
+        .cgt{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;line-height:19px;padding:0 8px;border-radius:4px;background:var(--chg);color:var(--onchg)}
+        .blk.chg>.ways,.part .blk.chg>.ways,.part .part .blk.chg>.ways{background:var(--chgbg);border-color:color-mix(in srgb,var(--chg) 35%,var(--line));box-shadow:inset 3px 0 0 var(--chg)}
+        .blk.chg .in{grid-template-columns:18px 149px minmax(0,1fr);color:var(--ink2);border-top-color:color-mix(in srgb,var(--chg) 22%,var(--line))}.blk.chg .it .mn.here{font-weight:inherit;color:inherit}.cgv{display:inline-block;margin-left:8px;font-size:12px;color:var(--faint)}.blk.chg .in .ip{color:var(--ink2)}.blk.chg .in .ip b{color:var(--fg);font-weight:600}.blk.chg .in.failed .ip,.blk.chg .in.failed .ip b{color:var(--failfg)}
         .legend{font-size:12.5px;color:var(--faint);max-width:72ch}.legend .mc{margin:0 4px 0 0}
         .ph .mc,.tabrow .mc,.tphead .mc,.gh .mc{margin-right:0}.in .ip .mc{margin-right:6px}
         .doc[data-mode="0"] [data-m]:not([data-m="0"]),.doc[data-mode="1"] [data-m]:not([data-m="1"]),.doc[data-mode="2"] [data-m]:not([data-m="2"]),.doc[data-mode="3"] [data-m]:not([data-m="3"]){display:none!important}
@@ -1601,8 +1735,8 @@ object SitePages {
         .doc[data-mode="0"] .diff td.dc:not(.dc0),.doc[data-mode="1"] .diff td.dc:not(.dc1),.doc[data-mode="2"] .diff td.dc:not(.dc2),.doc[data-mode="3"] .diff td.dc:not(.dc3){opacity:.4}
         .dnote{margin:0;font-size:13px;color:var(--dim)}
         @media(max-width:900px){aside.replay{position:static}main.screen{grid-template-columns:minmax(0,1fr)}.snav{position:static;max-height:none}.frow{grid-template-columns:52px minmax(0,1fr)}.frow .side{grid-column:2;align-items:flex-start;text-align:left}.tools{margin-left:0}}
-        @media(max-width:640px){main{padding:20px 16px 40px}.secgrid{padding-left:0}.secgrid::before{display:none}.secgrid .sec>summary .ord{position:static}.cols2{grid-template-columns:1fr}.in{grid-template-columns:18px minmax(0,1fr)}.in .it{grid-column:2}
-          details.ft>summary{grid-template-columns:18px minmax(0,1fr) auto}details.ft>summary>.fs{grid-column:2/-1;grid-row:2}.fb{padding-left:0}ol.st{margin-left:0}.grp>.spd,.grp>.prep,.grp>p,.grp>.fl,.grp>.fm{margin-left:0}
+        @media(max-width:640px){main{padding:20px 16px 40px}.secgrid{padding-left:0}.secgrid::before{display:none}.secgrid .sec>summary .ord{position:static}.cols2{grid-template-columns:1fr}.in,.blk.chg .in{grid-template-columns:18px minmax(0,1fr)}.in .it{grid-column:2}
+          details.ft>summary{grid-template-columns:18px minmax(0,1fr) auto}details.ft>summary>.fs{grid-column:2/-1;grid-row:2}.awy{grid-template-columns:18px minmax(0,1fr)}.awl{grid-column:2}.fb{padding-left:0}ol.st{margin-left:0}.grp>.spd,.grp>.prep,.grp>p,.grp>.fl,.grp>.fm{margin-left:0}
           .part{padding:0 12px 12px}.ph{margin:0 -12px;padding:10px 12px}.tabpart>.tabrow{margin:-14px -12px 0;padding:0 2px}}
     """.trimIndent()
 }

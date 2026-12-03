@@ -75,6 +75,8 @@ object Site {
         val given: Map<String, String> = emptyMap(),
         /** What the check is called where it is read ([ResultJson.Section.name]): its title, a check of another screen's file by its path. */
         val name: String? = title,
+        /** The check is a file of another screen's, which a section of the scenario handed over to ([ResultJson.Section.file]). */
+        val handed: Boolean = false,
     ) {
         /** The check started somewhere of its own: it went to look at a place rather than walk there. */
         val opened: Boolean get() = deeplink != null || entry != null
@@ -82,9 +84,10 @@ object Site {
 
     /**
      * A check that says something about another screen: its sentence — or its scenario's prose, for all the
-     * scenario's checks ([check] null) — mentions [to] (`@화면`). It is written, run and counted on the screen
-     * [from]; the report shows it on [to]'s page too. [look] tells the two kinds apart by how the check got there:
-     * opened at a place of its own, it looked at what a change elsewhere left on [to]; on foot, it is a way to [to].
+     * scenario's checks ([check] null) — mentions [to] (`@화면`). It is written and run in a scenario of the screen
+     * [from]. [look] tells the two kinds apart by how the check got there: on foot, it is a way to [to] — read and
+     * counted on [from], shown on [to]'s page too; opened at a place of its own, it looked at what a change made on
+     * [from] left on [to] — it is [to]'s check, read and counted there and not on [from] ([Screen.seen], [Row.away]).
      * [mode] is the mode of [to] it was seen in, where [to] is a screen with modes: the one the look was opened in
      * (the `@mode` of its `setup.entry`, else the first the place has — what the runner opens), or for a walk the
      * mode the scenario is of. Null when it is of no one mode, or was opened at an address.
@@ -180,7 +183,9 @@ object Site {
          */
         val only: String? get() {
             if (modes.isEmpty()) return null
-            val all = rowsOf(subtree)
+            // a scenario the replay left no directory for (it was not run) says nothing of its mode: it does not make
+            // the place every mode's
+            val all = rowsOf(subtree).filter { it.result.setup != null }
             val mode = all.map { it.mode }.distinct().singleOrNull() ?: return null
             return mode.takeIf { ways.isNotEmpty() || all.any { Modes.of(it.result.name) == null } }
         }
@@ -188,9 +193,15 @@ object Site {
         val hasOwnWayIn: Boolean get() = entry != null || rows.any { r -> r.result.setup?.via?.let(Mentions::norm) == Mentions.norm(feature) }
         /** The scenarios that test the screen: all but its way in. */
         val scenarios: List<Row> get() = rows.filterNot { it.isEntry }
-        val checks: List<Check> get() = rows.flatMap { it.checks }
-        /** The worst of its scenarios. */
-        val kind: Kind get() = kindOf(rows)
+        /**
+         * The checks of other screens' scenarios that opened this place to see what a change made there left here
+         * (`작품상세`'s 평가 뒤 활동 탭, on `프로필/활동/평가`): they are this place's — read and counted here, and
+         * nowhere on the screen whose scenario they are a section of ([Row.away]).
+         */
+        var seen: List<Link> = emptyList()
+            internal set
+        /** The worst of what is read here: its scenarios, and what other screens' came here to see. */
+        val kind: Kind get() = kindOn(listOf(this))
         val durationMs: Long get() = rows.sumOf { it.timeline.durationMs }
         /** The ways in its scenarios declare (`setup:`), most used first; empty for results that recorded none. */
         val entries: List<Entry> get() = rows.mapNotNull { r -> r.result.setup?.let { s -> s.entry?.let { it to (s.appState ?: r.result.state ?: "") } } }
@@ -204,6 +215,19 @@ object Site {
 
     /** The worst of [rows]; a screen that only holds other screens has none and nothing against it. */
     fun kindOf(rows: List<Row>): Kind = rows.minOfOrNull { it.kind } ?: Kind.PASSED
+
+    /**
+     * The worst of what is read on [screens]: their scenarios as they stand there ([Row.here]), and the checks other
+     * screens' scenarios came there to see ([Screen.seen]) — one of those that failed is that place's failure.
+     */
+    fun kindOn(screens: List<Screen>): Kind = minOf(
+        rowsOf(screens).minOfOrNull { it.here } ?: Kind.PASSED,
+        if (screens.any { s -> s.seen.any { it.status == "FAILED" } }) Kind.FAILED else Kind.PASSED,
+    )
+
+    /** The checks read on [screens]: their scenarios' own ([Row.own]) and what other screens' came there to see. */
+    fun checksOn(screens: List<Screen>): List<Check> =
+        specs(rowsOf(screens)).flatMap { it.own } + screens.flatMap { s -> s.seen.mapNotNull { it.check } }
 
     /**
      * [rows] as the lines of spec they are: the runs of one file in each mode ([Row.ranIn]) are one line — told by
@@ -290,6 +314,17 @@ object Site {
             } ?: children.filter { it.place == Place.PART }.sortedBy { it.feature }.map { Slot(part = it) }
             screen.children = screen.slots.flatMap { listOfNotNull(it.part) + it.tabs } + children.filter { it.place == Place.OPENS }.sortedBy { it.feature }
         }
+        // a section that opened another screen to see what the scenario changed is that screen's check: it leaves the
+        // scenario's own screen for the place it looked at — the first it names, where it names several
+        for (s in by.values) for (row in s.scenarios) {
+            row.away = row.checks.filter { c -> c.title != null && c.opened && c.mentions.any { m -> by[m].let { it != null && it !== s } } }.toSet()
+        }
+        val placed = HashSet<Check>()
+        for (l in links(by.values.toList())) {
+            val c = l.check ?: continue
+            val to = by[l.to] ?: continue
+            if (c in l.row.away && to !== l.from && placed.add(c)) to.seen += l
+        }
         return by.values.sortedWith(compareBy({ it.kind.ordinal }, { it.feature }))
     }
 
@@ -300,7 +335,7 @@ object Site {
     fun pages(screens: List<Screen>): List<Screen> {
         fun under(s: Screen): List<Screen> = listOf(s) + s.onPage.flatMap { it.opens }.flatMap(::under)
         return screens.filter { it.parent == null }
-            .sortedWith(compareBy({ kindOf(rowsOf(it.subtree)).ordinal }, { it.feature }))
+            .sortedWith(compareBy({ kindOn(it.subtree).ordinal }, { it.feature }))
             .flatMap(::under)
     }
 
@@ -332,14 +367,30 @@ object Site {
         val waitsForEntry get() = kind == Kind.SETUP && result.reason?.startsWith(WAY_IN_FAILED) == true
         /** The run the pages tell this scenario by: tonight's recording when it failed and left its steps, else the replay. */
         val timeline: ResultJson.Result get() = recordTimeline ?: result
-        /** What this scenario confirms, in file order (see [Check]). */
-        val checks: List<Check> get() {
+        /** What this scenario confirms, in file order (see [Check]) — every section it ran, wherever each is read. */
+        val checks: List<Check> by lazy {
             val t = timeline
-            if (t.tests.isNotEmpty()) return t.tests.map { sec ->
-                Check(sec.title, sec.description, if (kind == Kind.SETUP) "NONE" else sec.status, t.steps.filter { it.n in sec.from..sec.to }, sec.deeplink, sec.entry, sec.appState, sec.mentions, sec.given, sec.name)
+            if (t.tests.isNotEmpty()) t.tests.map { sec ->
+                Check(sec.title, sec.description, if (kind == Kind.SETUP) "NONE" else sec.status, t.steps.filter { it.n in sec.from..sec.to }, sec.deeplink, sec.entry, sec.appState, sec.mentions, sec.given, sec.name, sec.file != null)
             }
-            return listOf(Check(null, t.description, when (kind) { Kind.FAILED -> "FAILED"; Kind.PASSED -> "PASSED"; Kind.SETUP -> "NONE" }, t.steps, mentions = t.mentions))
+            else listOf(Check(null, t.description, when (kind) { Kind.FAILED -> "FAILED"; Kind.PASSED -> "PASSED"; Kind.SETUP -> "NONE" }, t.steps, mentions = t.mentions))
         }
+        /**
+         * Its checks that are another screen's: the sections that opened that screen to see what this scenario
+         * changed ([Screen.seen]). The scenario is one flow and runs as one — 평가, the look at each place, 삭제 —
+         * but its screen's page reads only what happens on that screen.
+         */
+        var away: Set<Check> = emptySet()
+            internal set
+        /** What the scenario confirms on its own screen: all but the checks that are another screen's ([away]). */
+        val own: List<Check> get() = if (away.isEmpty()) checks else checks.filterNot { it in away }
+        /** The first of its checks on another screen that failed, when none of its own did: the failure is that place's. */
+        val failedAway: Check? get() = if (kind == Kind.FAILED && own.none { it.status == "FAILED" }) away.firstOrNull { it.status == "FAILED" } else null
+        /**
+         * Where the scenario stands on its own screen: one whose only failure is a check on another screen
+         * ([failedAway]) did not fail here — it passed what it does here, or left what came after the failure not run.
+         */
+        val here: Kind get() = if (failedAway == null) kind else if (own.all { it.status == "PASSED" }) Kind.PASSED else Kind.SETUP
         /**
          * The Firebase events the app sent over this scenario — its launch and its steps — one per event ([Fired]), in
          * the order each was first sent. Firebase's own (`auto`: screen_view, user_engagement) are not the app's.
