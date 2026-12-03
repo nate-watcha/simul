@@ -67,6 +67,10 @@ data class SectionReport(
     val open: Scenario.Open? = null,
     /** The screens its sentence mentions (`@화면`). */
     val mentions: List<String> = emptyList(),
+    /** What the section was handed, when it is a check of another screen the section before it handed over to ([Scenario.Section.given]) — by name, as the run filled it. */
+    val given: Map<String, String> = emptyMap(),
+    /** The file that check is written in ([Scenario.Section.from]); null for a section of the scenario's own file. */
+    val from: String? = null,
 )
 
 /** The screen recording of a run: where its t=0 lies on the wall clock, so steps can be seeked to. */
@@ -230,7 +234,7 @@ class ScenarioRunner(
             }
             return ScenarioRunResult(scenario.name, StepStatus.FAILED, steps, null,
                 System.currentTimeMillis() - t0, startedAtMs = t0, setupFailed = true,
-                sections = scenario.sections.map { SectionReport(it.title, it.description, StepStatus.SKIPPED, it.first + 1..it.first + it.size, it.preparation, it.open, it.mentions) })
+                sections = scenario.sections.map { SectionReport(it.title, it.description, StepStatus.SKIPPED, it.first + 1..it.first + it.size, it.preparation, it.open, it.mentions, it.given, it.from) })
         }
 
         // A trace replays coordinates and layouts of the display it was recorded on — if the
@@ -281,7 +285,7 @@ class ScenarioRunner(
 
         for ((pi, part) in parts.withIndex()) {
             fun close(status: StepStatus) {
-                if (sectioned) sectionReports += SectionReport(part.title, picks.fill(part.description), status, part.first + 1..part.first + part.size, part.preparation, part.open, part.mentions)
+                if (sectioned) sectionReports += SectionReport(part.title, picks.fill(part.description), status, part.first + 1..part.first + part.size, part.preparation, part.open, part.mentions, part.given.mapValues { picks.fill(it.value) }, part.from)
             }
             if (stop) {
                 part.steps.forEach { i ->

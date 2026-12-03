@@ -160,6 +160,9 @@ class SimulProject(val appRoot: File) {
      *
      * Its `@화면` mentions are resolved here, against the project's screens — a part of a screen is one, being a
      * directory: one that names none is refused.
+     *
+     * A section that hands over to a check of another screen ([Scenario.Hand]) gets that check as the section
+     * after it ([handingOver]). The file handed to is not a run of its own ([Scenario.handedBy]).
      */
     fun load(md: File): Scenario {
         require(md.name != ScreenMd.FILE) { "${ScreenMd.FILE} says what a screen is made of — it is not a scenario and is not run" }
@@ -167,12 +170,13 @@ class SimulProject(val appRoot: File) {
         val mode = modeOf(md)
         val data = modeDataOf(screenOf(md))
         val names = data.values.firstOrNull()?.keys.orEmpty()
-        val parsed = mentioned(ScenarioMd.parse(md, names))
+        val parsed = handingOver(md, mentioned(ScenarioMd.parse(md, names)))
         // every screen's way in is the same file name: unnamed, it is called by its screen in logs, summaries and report directories
         if (isEntry(md)) return parsed.copy(mode = mode).also(::checkEntry).filled(mode?.let(data::get).orEmpty())
             .let { if (it.name == Modes.base(md.nameWithoutExtension)) it.copy(name = entryName(screenOf(md), mode)) else it }
         val scenario = parsed.copy(mode = mode ?: placeModeOf(md))
         val own = scenario.setup
+        givers()[keyOf(md)]?.let { gs -> return scenario.copy(handedBy = gs.map { it.host.relativeTo(scenariosDir).path }.distinct()) }
         val key = own?.entry ?: (if (own?.deeplink == null && own?.launch != true) entryFileOf(md)?.let(::entryKeyOf) else null)
         val used = scenario.written.flatMap { ModeData.used(it, names) }.distinct()
         if (used.isEmpty()) return startedFrom(scenario, key)
@@ -195,6 +199,105 @@ class SimulProject(val appRoot: File) {
             Scenario.InMode(m, its.filterKeys { it in used }, started.via, started.setup, scenario.sections.map { sec -> sec.open?.screen?.let { sec.copy(open = sec.open.copy(screen = inMode(it, m))) } ?: sec })
         }
         return startedFrom(scenario, key).copy(inModes = inModes)
+    }
+
+    /** A file as the hand-overs name it: its path under the scenarios directory, in one Unicode form. */
+    private fun keyOf(md: File): String = Mentions.norm(md.absoluteFile.relativeTo(scenariosDir.absoluteFile).path)
+
+    /** One hand-over as the project has it: the section [section] of the scenario [host] hands [values] to a check. */
+    class Giver(val host: File, val section: String, val values: Map<String, String>)
+
+    private var handsRead: Pair<List<Triple<String, Long, Long>>, Map<String, List<Giver>>>? = null
+
+    /**
+     * Every hand-over written in the project ([Scenario.Hand]), by the file handed to ([keyOf]) — in the order of
+     * the files and, in a file, of its lines. Read from the files as they are now; a file that does not parse hands
+     * nothing over here and says why when it is loaded.
+     */
+    fun givers(): Map<String, List<Giver>> {
+        val files = scenarios().filterNot(::isEntry)
+        val print = files.map { Triple(it.path, it.lastModified(), it.length()) }
+        handsRead?.takeIf { it.first == print }?.let { return it.second }
+        val found = LinkedHashMap<String, MutableList<Giver>>()
+        for (f in files) {
+            if (f.readLines().none { it.startsWith("@") }) continue
+            val written = runCatching { ScenarioMd.parse(f, modeDataOf(screenOf(f)).values.firstOrNull()?.keys.orEmpty()) }.getOrNull() ?: continue
+            for (sec in written.sections) for (line in sec.hands) {
+                val hand = runCatching { Scenario.Hand.parse(line, f.name) }.getOrNull() ?: continue
+                val to = scenarioFile(hand.ref) ?: continue
+                found.getOrPut(keyOf(to)) { mutableListOf() } += Giver(f, sec.title, hand.values)
+            }
+        }
+        return found.also { handsRead = print to it }
+    }
+
+    /** What the section that is the check [to] handed over to is called in the scenario that hands over: the check's path, as the hand-over names it. */
+    private fun handedTitle(to: File): String = keyOf(to).removeSuffix(".md")
+
+    /**
+     * [host] with the checks its sections hand over to ([Scenario.Hand]): each is a section of the run right after
+     * the one that hands over — the check's sentence and steps, with what it was handed in place of the `$이름`s,
+     * opened at the check's own place (the way in of its directory) as a look at another screen is. So it is run,
+     * traced and reported with the scenario that made the change, once for each scenario that hands over to it.
+     */
+    private fun handingOver(md: File, host: Scenario): Scenario {
+        if (host.sections.none { it.hands.isNotEmpty() }) return host
+        val name = "scenario '${host.name}'"
+        val defs = mutableListOf<Scenario.StepDef>()
+        val sections = mutableListOf<Scenario.Section>()
+        for (sec in host.sections) {
+            sections += sec.copy(first = defs.size)
+            defs += host.stepDefs.subList(sec.first, sec.first + sec.size)
+            for (line in sec.hands) {
+                val where = "$name: section '${sec.title}'"
+                require(!sec.preparation) { "$where: a preparation hands nothing over" }
+                val hand = Scenario.Hand.parse(line, where)
+                val to = scenarioFile(hand.ref)
+                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. A line under a section's steps that starts with `@` hands over to a check of another screen: `@화면/…/파일 (이름: 값)`")
+                require(to.absoluteFile != md.absoluteFile) { "$where: `$line` hands over to the scenario itself" }
+                val check = handedTo(to, hand, "$where: `$line`")
+                sections += check.first.copy(first = defs.size)
+                defs += check.second
+            }
+        }
+        val titles = sections.map { it.title }
+        require(titles.distinct().size == titles.size) { "$name: it hands over to one check twice, or a section is called as a check's file is (${titles.joinToString(", ")})" }
+        return host.copy(stepDefs = defs, steps = defs.map { it.render(null) }, sections = sections)
+    }
+
+    /** The check [to] as the section of a scenario that hands [hand] over to it, and its steps. */
+    private fun handedTo(to: File, hand: Scenario.Hand, where: String): Pair<Scenario.Section, List<Scenario.StepDef>> {
+        require(!isEntry(to)) { "$where — a way in ($ENTRY_FILE) is not a check" }
+        val modeNames = modeDataOf(screenOf(to)).values.firstOrNull()?.keys.orEmpty()
+        val check = mentioned(ScenarioMd.parse(to, modeNames))
+        val its = "'${hand.ref}.md'"
+        require(check.sections.isEmpty() && check.ensure == null) { "$where — $its is one check, started at its place: it takes no `##` sections and no `setup: ensure`" }
+        require(check.states.isEmpty() && check.values.isEmpty()) { "$where — $its is handed what it looks for: it takes no `states:` or `values:` of its own" }
+        require(check.setup?.launch != true && check.setup?.clearData != true) { "$where — $its is run in the account the change was made in, at its place: drop setup.launch/clearData" }
+        val modeUsed = check.written.flatMap { ModeData.used(it, modeNames) }.distinct()
+        require(modeUsed.isEmpty()) { "$where — $its names a value of its screen's modes (${modeUsed.joinToString(", ") { "\$$it" }}); what it looks for is what it is handed" }
+        val unused = hand.values.keys.filter { n -> check.written.none { n in ModeData.used(it, listOf(n)) } }
+        require(unused.isEmpty()) { "$where — $its names no ${unused.joinToString(", ") { "\$$it" }}" }
+        fun fill(text: String) = Handed.into(text, hand.values)
+        val open = check.setup?.deeplink?.let { Scenario.Open(deeplink = it, appState = check.setup.appState) }
+            ?: Scenario.Open(
+                screen = check.setup?.entry ?: entryFileOf(to)?.let(::entryKeyOf)
+                    ?: throw IllegalArgumentException("$where — the place of $its has no way in ($ENTRY_FILE at or above it) to open it at"),
+                appState = check.setup?.appState,
+            )
+        val section = Scenario.Section(
+            handedTitle(to), fill(check.description), 0, check.stepDefs.size, open = open,
+            mentions = (listOf(screenOf(to)) + check.mentions).distinct(), from = to.relativeTo(scenariosDir).path, given = hand.values,
+        )
+        return section to check.stepDefs.map { d -> d.copy(command = fill(d.command), criteria = d.criteria.map { it.copy(text = fill(it.text)) }) }
+    }
+
+    /** The scenario file [ref] names — a path under the scenarios directory without `.md`, compared in one Unicode form; null when there is none. */
+    private fun scenarioFile(ref: String): File? {
+        val parts = ref.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        val dir = if (parts.size == 1) scenariosDir else dirOf(parts.dropLast(1).joinToString("/")) ?: return null
+        return dir.listFiles { f -> f.isFile && f.extension == "md" && Mentions.norm(f.nameWithoutExtension) == Mentions.norm(parts.last()) }?.firstOrNull()
     }
 
     /** [scenario] as it starts from the way in [key] names ([Modes.key]) — the entry's address, and its account unless the scenario has its own; itself when [key] is null. */
@@ -270,6 +373,15 @@ class SimulProject(val appRoot: File) {
 
     fun traceFileFor(md: File, scenario: Scenario): File = traceFileFor(md, scenario.run)
 
+    /** Whether the trace of [scenario] is there and newer than what it plays: its file, and the files of the checks it hands over to. */
+    fun traceState(md: File, scenario: Scenario): TraceState {
+        val trace = traceFileFor(md, scenario)
+        val own = TraceState.of(md, trace)
+        if (own != TraceState.OK) return own
+        val handed = scenario.sections.mapNotNull { it.from }.maxOfOrNull { File(scenariosDir, it).lastModified() } ?: return own
+        return if (trace.lastModified() < handed) TraceState.STALE else own
+    }
+
     /** [traceFileFor] inverted: the scenario file a trace sits next to, and the run of it — a state, a mode — it is the trace of (null = the file's one run). */
     fun scenarioOfTrace(trace: File): Pair<File, String?> {
         val base = trace.name.removeSuffix(TRACE_SUFFIX)
@@ -281,12 +393,13 @@ class SimulProject(val appRoot: File) {
 
     /**
      * Every runnable scenario — each `states:` scenario expanded to its variants — paired with
-     * its markdown file. A file that fails to parse is reported, not thrown, so one authoring
+     * its markdown file; a check that is handed over to ([Scenario.handedBy]) is run with the scenarios that do. A file that fails to parse is reported, not thrown, so one authoring
      * mistake cannot take a whole `--all` batch down with it.
      */
     fun scenarioVariants(onError: (File, String) -> Unit = { _, _ -> }): List<Pair<File, Scenario>> =
         scenarios().flatMap { md ->
-            runCatching { load(md).variants().map { md to it } }
+            // a check handed over to is run inside the run of each scenario that hands over to it — not listed as one
+            runCatching { load(md).takeIf { it.handedBy.isEmpty() }?.variants().orEmpty().map { md to it } }
                 .getOrElse { onError(md, it.message ?: it.toString()); emptyList() }
         }
 
@@ -337,6 +450,44 @@ class SimulProject(val appRoot: File) {
             }
             return 0
         }
+    }
+}
+
+/**
+ * What a check was handed, put into its text. The check names it (`"$작품"을 찾는다`) and is written before anyone
+ * knows what it will be: the particle after the name is the one the name takes, and what is handed may take the
+ * other — so a particle that follows the name, closing quote or not, becomes the one the value takes
+ * (`"치이카와"를 찾는다`). Only the pairs that turn on the last sound, and only where the particle is a word's end;
+ * a value that does not end in Hangul keeps what was written.
+ */
+internal object Handed {
+    private val PAIRS = listOf("으로" to "로", "을" to "를", "이" to "가", "은" to "는", "과" to "와")
+    private val PARTICLE = Regex("""^(["”’']?)(으로|로|을|를|이|가|은|는|과|와)(?=\s|$)""")
+
+    fun into(text: String, values: Map<String, String>): String {
+        if (values.isEmpty() || '$' !in text) return text
+        val parts = ModeData.parts(text, values.keys)
+        return buildString {
+            var i = 0
+            while (i < parts.size) {
+                val (written, name) = parts[i++]
+                if (name == null) { append(written); continue }
+                val value = values.getValue(name)
+                append(value)
+                parts.getOrNull(i)?.takeIf { it.second == null }?.let { append(fit(value, it.first)); i++ }
+            }
+        }
+    }
+
+    /** [rest], the text after a value, with the particle it starts with as [value] takes it. */
+    private fun fit(value: String, rest: String): String {
+        val m = PARTICLE.find(rest) ?: return rest
+        val last = value.lastOrNull()?.takeIf { it in '가'..'힣' } ?: return rest
+        val final = (last - '가') % 28
+        val (closed, open) = PAIRS.first { m.groupValues[2] == it.first || m.groupValues[2] == it.second }
+        // 로 after a vowel and after ㄹ (서울로), 으로 after any other final consonant
+        val fits = if (closed == "으로") (if (final == 0 || final == 8) open else closed) else if (final == 0) open else closed
+        return m.groupValues[1] + fits + rest.substring(m.range.last + 1)
     }
 }
 

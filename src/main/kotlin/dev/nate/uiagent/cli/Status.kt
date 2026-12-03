@@ -58,7 +58,7 @@ fun collectStatus(project: SimulProject): StatusReport {
             name = s.name,
             steps = s.steps.size,
             tags = s.tags,
-            trace = TraceState.of(md, traceFile),
+            trace = project.traceState(md, s),
             precondition = s.precondition,
             lastRun = latestRun(project.reportsDir, s.name),
             state = s.run,

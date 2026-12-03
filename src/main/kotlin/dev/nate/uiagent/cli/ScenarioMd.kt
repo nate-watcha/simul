@@ -55,6 +55,21 @@ import java.io.File
  * ```
  *
  * `@화면` in the prose or a section's sentence is a mention ([Mentions]) — the report's, not the runner's.
+ *
+ * What a section changes may show on another screen. That it does is that screen's check, written there as a file
+ * of its own; the section hands over to it in a line under its steps ([Hand]) — the file, and what it is to look for:
+ *
+ * ```
+ * ## 좋아요
+ *
+ * 누르면 "좋아요"가 checked 상태가 된다.
+ * 1. "좋아요"를 누른다
+ *
+ * @프로필/좋아요/좋아한 컬렉션/새 좋아요 (컬렉션: 문화다양성 주간)
+ * ```
+ *
+ * and `프로필/좋아요/좋아한 컬렉션/새 좋아요.md` says what is seen there, naming what it was handed as `$컬렉션`. It
+ * is run right after the section, in the same run, opened at its own place; it is not run by itself.
  */
 data class Scenario(
     val name: String,
@@ -107,6 +122,11 @@ data class Scenario(
     val inModes: List<InMode> = emptyList(),
     /** This instance is one of those runs, the one in [mode]. */
     val perMode: Boolean = false,
+    /**
+     * The scenarios a section of which hands over to this file ([Hand]), as paths under the scenarios directory. It
+     * is a check of its place that is run inside each of their runs, with what that one hands it — never by itself.
+     */
+    val handedBy: List<String> = emptyList(),
 ) {
     /** The app state this scenario requires: appState name, "guest" for clearData, or null
      *  (undeclared — runs against whatever state the device happens to be in). */
@@ -187,6 +207,36 @@ data class Scenario(
         val entry: String? = null,
     )
 
+    /**
+     * A line under a section's steps that hands over to a check of another screen: `@화면/…/파일 (이름: 값, 이름: 값)`.
+     * [ref] is that check's file — its path under the scenarios directory, without `.md` — and [values] what its
+     * steps name as `$이름`. A check that needs nothing said is handed over to by its name alone.
+     */
+    data class Hand(val ref: String, val values: Map<String, String>) {
+        companion object {
+            private val SHAPE = Regex("""^@(.+?)(?:\s*\((.*)\))?\s*$""")
+
+            /** Is [line] written as a hand-over that says what it hands — whatever it names. */
+            fun says(line: String): Boolean = Regex("""^@\S.*\(\s*[^\s:()]+\s*:.*\)\s*$""").matches(line.trim())
+
+            fun parse(line: String, where: String): Hand {
+                val m = SHAPE.matchEntire(line.trim()) ?: throw IllegalArgumentException("$where: `$line` — a hand-over is `@화면/…/파일 (이름: 값)`")
+                val ref = m.groupValues[1].trim().removeSuffix(".md")
+                val values = LinkedHashMap<String, String>()
+                for (pair in m.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+                    val at = pair.indexOf(':')
+                    require(at > 0 && pair.substring(at + 1).isNotBlank()) { "$where: `$line` — what is handed over is written `이름: 값` (got `$pair`)" }
+                    val name = pair.substring(0, at).trim()
+                    val value = pair.substring(at + 1).trim()
+                    require(name.none { it.isWhitespace() || it in "\"“”‘’'$@" }) { "$where: `$line` — the name `$name` is one word, without quotes or \$" }
+                    require(value.none { it in "\"“”‘’'" }) { "$where: `$line` — the value of `$name` is written without quotes" }
+                    require(values.put(name, value) == null) { "$where: `$line` names `$name` twice" }
+                }
+                return Hand(ref, values)
+            }
+        }
+    }
+
     /** One numbered step: the command and its `::` criteria, each optionally bound to a state. */
     data class StepDef(val command: String, val criteria: List<Criterion> = emptyList()) {
         /**
@@ -235,6 +285,16 @@ data class Scenario(
         val open: Open? = null,
         /** The screens [description] mentions (`@화면`), as [SimulProject.load] resolved them. */
         val mentions: List<String> = emptyList(),
+        /** The lines under the section's steps that hand over to a check of another screen ([Hand]), as written. */
+        val hands: List<String> = emptyList(),
+        /**
+         * The file whose check this section is, when it is not written in the scenario's own file: a check another
+         * screen has, which the section before it handed over to ([SimulProject.load] puts it here, opened at that
+         * file's place). A path under the scenarios directory.
+         */
+        val from: String? = null,
+        /** What that check was handed, by name — the value as the scenario wrote it. */
+        val given: Map<String, String> = emptyMap(),
     ) {
         val steps: IntRange get() = first until first + size
 
@@ -386,7 +446,7 @@ object ScenarioMd {
     private fun parseBody(body: String, name: String, states: List<String>): Body {
         val steps = mutableListOf<Scenario.StepDef>()
         val prose = mutableListOf<String>()
-        class Open(val title: String, val first: Int) { val prose = mutableListOf<String>(); var setup: MutableMap<String, String>? = null }
+        class Open(val title: String, val first: Int) { val prose = mutableListOf<String>(); var setup: MutableMap<String, String>? = null; val hands = mutableListOf<String>() }
         val opened = mutableListOf<Open>()
         /** Inside the `setup:` block of the last heading: its indented `key: value` lines, up to a blank or an unindented one. */
         var inSetup = false
@@ -448,6 +508,8 @@ object ScenarioMd {
                     require(fileSetup == null) { "scenario '$name': two `setup:` blocks ahead of the sections" }
                     fileSetup = mutableMapOf(); inFileSetup = true
                 } else if (steps.isEmpty()) prose += text
+                // what a hand-over follows is a section: its steps are done, then the other screen is looked at
+                else require(!Scenario.Hand.says(text)) { "scenario '$name': `$text` hands over to a check of another screen — it goes under the steps of a `##` section, the one that makes the change" }
             }
             else if (steps.size == open.first) {
                 val first = open.prose.isEmpty() && open.setup == null
@@ -457,6 +519,8 @@ object ScenarioMd {
                 }
                 open.prose += text
             }
+            // under the section's steps: a hand-over to a check of another screen ([Scenario.Hand]). Anything else there is a note.
+            else if (text.startsWith("@")) open.hands += text
         }
         (prose + opened.flatMap { it.prose }).firstNotNullOfOrNull { oldMentionRegex.find(it) }?.let { m ->
             throw IllegalArgumentException("scenario '$name': a mention is written `@${m.groupValues[1].trim()}`, not `${m.value}`")
@@ -474,7 +538,7 @@ object ScenarioMd {
                 m["appState"]?.let { require(Scenario.isValidStateName(it)) { "scenario '$name': section '${o.title}' setup: appState '$it' must be [A-Za-z0-9._-]+" } }
                 Scenario.Open(deeplink = m["deeplink"], screen = m["entry"]?.let(Mentions::norm), appState = m["appState"])
             }
-            Scenario.Section(o.title, o.prose.joinToString(" "), o.first, size, open = own)
+            Scenario.Section(o.title, o.prose.joinToString(" "), o.first, size, open = own, hands = o.hands.toList())
         }
         val titles = sections.map { it.title }
         require(titles.distinct().size == titles.size) { "scenario '$name': two sections share a title (${titles.joinToString(", ")})" }

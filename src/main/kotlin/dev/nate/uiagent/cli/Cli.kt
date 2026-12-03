@@ -113,7 +113,7 @@ private fun listCommand(cwd: File): Int {
     }
     for ((md, s) in project.scenarioVariants { f, why -> println("${f.relativeTo(project.scenariosDir).path}  ERROR: $why") }) {
         val tags = if (s.tags.isEmpty()) "" else "  tags=${s.tags.joinToString(",")}"
-        println("${scenarioPath(project, md, s)}  steps=${s.steps.size}  trace=${TraceState.of(md, project.traceFileFor(md, s)).name.lowercase()}$tags")
+        println("${scenarioPath(project, md, s)}  steps=${s.steps.size}  trace=${project.traceState(md, s).name.lowercase()}$tags")
     }
     return 0
 }

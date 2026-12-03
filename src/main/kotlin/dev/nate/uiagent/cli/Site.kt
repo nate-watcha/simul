@@ -71,6 +71,10 @@ object Site {
         val appState: String? = null,
         /** The screens [description] mentions (`@화면`). */
         val mentions: List<String> = emptyList(),
+        /** What the check was handed to look for, when it is another screen's check a section handed over to — by name. */
+        val given: Map<String, String> = emptyMap(),
+        /** What the check is called where it is read ([ResultJson.Section.name]): its title, a check of another screen's file by its path. */
+        val name: String? = title,
     ) {
         /** The check started somewhere of its own: it went to look at a place rather than walk there. */
         val opened: Boolean get() = deeplink != null || entry != null
@@ -332,7 +336,7 @@ object Site {
         val checks: List<Check> get() {
             val t = timeline
             if (t.tests.isNotEmpty()) return t.tests.map { sec ->
-                Check(sec.title, sec.description, if (kind == Kind.SETUP) "NONE" else sec.status, t.steps.filter { it.n in sec.from..sec.to }, sec.deeplink, sec.entry, sec.appState, sec.mentions)
+                Check(sec.title, sec.description, if (kind == Kind.SETUP) "NONE" else sec.status, t.steps.filter { it.n in sec.from..sec.to }, sec.deeplink, sec.entry, sec.appState, sec.mentions, sec.given, sec.name)
             }
             return listOf(Check(null, t.description, when (kind) { Kind.FAILED -> "FAILED"; Kind.PASSED -> "PASSED"; Kind.SETUP -> "NONE" }, t.steps, mentions = t.mentions))
         }
