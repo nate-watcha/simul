@@ -202,6 +202,45 @@ class SiteTest {
      * What `simul report` leaves of the LLM recording of one scenario under `<stamp>/record/`: steps up to [failedAt] passed,
      * that one failed after a tap (its before/after frames in screenshots/), the rest skipped.
      */
+    @Test
+    fun `a step that only looked stands under the step whose screen it read - no bar of its own, the video stops on what it saw`() {
+        val t0 = 1_792_000_000_000L
+        fun write(name: String, steps: List<StepReport>, layouts: Map<Int, List<dev.nate.uiagent.LogicalElement>>) {
+            val dir = File(runs, "2026-12-05/list/$name").apply { mkdirs() }
+            layouts.forEach { (n, els) -> LayoutJson.write(els, File(dir, "layout/0$n.json")) }
+            File(dir, "replay.mp4").writeText("mp4")
+            val r = ScenarioRunResult(name, StepStatus.PASSED, steps, null, 7000, startedAtMs = t0, reportDir = dir, video = VideoInfo(File(dir, "replay.mp4"), t0, 7000))
+            ResultJson.write(r, "replay", ResultJson.Meta("list", name, null, "list/$name.md", name, null, "누르면 리스트로 보인다.", "2026-12-01", ResultJson.Env("5.14.1", "sdk_gphone64", "1.1.0", null), setup = ResultJson.Setup("app://list", false, null)), dir)
+        }
+        fun tap(n: Int, label: String, at: Long) = StepReport(n, "\"$label\"를 누른다", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 3000, emptyList(), startedMs = at, marks = listOf(ActionMark("tap", label, t0 + at + 1800)), layout = "layout/0$n.json")
+        fun look(n: Int, label: String, at: Long, found: List<String> = listOf(label)) = StepReport(n, "\"$label\"가 보이는지 확인한다", StepStatus.PASSED, "replay", emptyList(), found, null, 1, emptyList(), startedMs = at, layout = "layout/0$n.json")
+        val toList = el("리스트로 보기", bounds = Bounds(600, 300, 700, 400), center = Point(650, 350))
+        val toGrid = el("그리드로 보기", bounds = Bounds(600, 300, 700, 400), center = Point(650, 350))
+        write("toggle", listOf(tap(1, "리스트로 보기", 0), look(2, "그리드로 보기", 3000), tap(3, "그리드로 보기", 3001), look(4, "리스트로 보기", 6001)), mapOf(1 to listOf(toGrid), 2 to listOf(toGrid), 3 to listOf(toList), 4 to listOf(toList)))
+        // nothing was done before it looked, and the page has no row for the launch (no events): it is a row, the next one under it
+        val tab = el("보고싶어요", resourceId = "tab_wish", bounds = Bounds(240, 150, 480, 250), center = Point(360, 200)).copy(state = listOf("selected"))
+        write("deeplink", listOf(look(1, "보고싶어요", 100, listOf("보고싶어요", "보고싶어요=selected")), look(2, "보고싶어요", 1200)), mapOf(1 to listOf(tab), 2 to listOf(tab)))
+        val site = File(root, "site/2026-12-05")
+        SitePages.build(File(runs, "2026-12-05"), site)
+
+        val page = File(site, "list/toggle.html").readText()
+        val first = page.substringAfter("<div class=\"step passed\" data-step=1 data-video-ms=0>").substringBefore("<div class=\"step passed\" data-step=3")
+        assertTrue("→ 리스트로 보기 · evidence 없음 · 3.0s" in first, "the step that did something is the row, as it was")
+        assertTrue("<div class=\"line sub\" data-step=2 data-video-ms=3000>" in first && "+ 그리드로 보기</div>" in first, "what only looked is a line under it, with what it was held by and no time: $first")
+        assertTrue("<div class=\"step passed\" data-step=2" !in page && "<div class=\"step passed\" data-step=4" !in page, "and not a row")
+        val bar = page.substringAfter("<span class=segments>").substringBefore("</span>")
+        assertTrue("data-step=1" in bar && "data-step=3" in bar && "data-step=2" !in bar && "data-step=4" !in bar, "the bar has a part a row: $bar")
+        assertTrue("\"card\":1,\"look\":true,\"rides\":1,\"ev\":[\"그리드로 보기\"],\"boxes\":[{\"x0\":600,\"y0\":300,\"x1\":700,\"y1\":400,\"label\":\"그리드로 보기\"}]" in page,
+            "the player is told where to stop and where the evidence is on that screen: " + page.substringAfter("const STEPS=").substringBefore(";(function"))
+        assertTrue("\"n\":3" in page && "\"card\":3}" in page, "a step that did something plays as before")
+        assertTrue("<div class=\"caption held\"></div>" in page && "스텝을 누르면 재생 · 화면만 본 스텝은 그 장면에서 멈춤" in page)
+
+        val alone = File(site, "list/deeplink.html").readText()
+        assertTrue("<div class=\"step passed\" data-step=1 data-video-ms=100>" in alone && "<div class=\"line sub\" data-step=2 data-video-ms=1200>" in alone, "with no step ahead of it, it is the row")
+        assertTrue("\"card\":1,\"look\":true,\"ev\":[\"보고싶어요\",\"보고싶어요=selected\"],\"boxes\":[{\"x0\":240,\"y0\":150,\"x1\":480,\"y1\":250,\"label\":\"보고싶어요=selected\"}]" in alone,
+            "one box an element, named by the most that is said of it: " + alone.substringAfter("const STEPS=").substringBefore(";(function"))
+    }
+
     private fun recording(date: String, feature: String, name: String, failedAt: Int, total: Int, reason: String) {
         val dir = File(runs, "$date/record/$feature/$name").apply { mkdirs() }
         val t0 = 1_792_000_100_000L
