@@ -1,6 +1,8 @@
 package dev.nate.uiagent.cli
 
+import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.humanDuration
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -132,6 +134,72 @@ object SitePages {
     private fun noOf(r: ResultJson.Result, s: ResultJson.Step) = r.sectionOf(s.n)?.let { s.n - it.from + 1 } ?: s.n
     /** How many steps [s] is counted among: its section's, or the scenario's. */
     private fun outOf(r: ResultJson.Result, s: ResultJson.Step) = r.sectionOf(s.n)?.let { it.to - it.from + 1 } ?: r.steps.size
+    /**
+     * A step that only looked: it passed without a gesture, so no stretch of the recording is its own — what it read
+     * is the screen the step before it left. The timeline draws it under that step ([cardsOf]) and the player stops
+     * on the frame it read, where it used to play straight on into the next step (a step of one millisecond). It is
+     * what the run did, not how the sentence ends: a `…확인한다` step the agent had to scroll for has a stretch of
+     * its own and stays a row. A preparation's steps (`setup: ensure`) are the model's and are rows as they were.
+     */
+    private fun looked(r: ResultJson.Result, s: ResultJson.Step) = s.status == "PASSED" && s.actions.isEmpty() && r.sectionOf(s.n)?.preparation != true
+
+    /** The row of the timeline each step is drawn in — its own number when it is a row — and the steps under the launch's row. */
+    private class Cards(private val host: Map<Int, Int>, val underLaunch: Set<Int>) {
+        fun hostOf(n: Int) = host[n] ?: n
+        /** Is step [n] a row of its own? */
+        fun row(n: Int) = hostOf(n) == n && n !in underLaunch
+        /** Does step [n] have a part of the player's bar? A row has; so has the first step under the launch's row, for them all. */
+        fun bar(n: Int) = hostOf(n) == n
+    }
+
+    /**
+     * Rows and what stands under each, section by section: a step that only looked ([looked]) goes under the row
+     * before it. Ahead of any row it goes under the launch's ([launchRow]: the page draws one, and only a scenario
+     * without sections starts there), else it is a row itself and the ones after it go under it.
+     */
+    private fun cardsOf(r: ResultJson.Result, launchRow: Boolean = r.setupEvents.isNotEmpty()): Cards {
+        val host = HashMap<Int, Int>()
+        val under = LinkedHashSet<Int>()
+        val scopes = if (r.sections.isEmpty()) listOf(r.steps) else r.sections.map { sec -> r.steps.filter { it.n in sec.from..sec.to } }
+        for (steps in scopes) {
+            var lead: Int? = null
+            for (s in steps) {
+                val row = lead
+                when {
+                    !looked(r, s) -> { host[s.n] = s.n; lead = s.n }
+                    row != null -> host[s.n] = row
+                    launchRow && r.sections.isEmpty() -> { host[s.n] = under.firstOrNull() ?: s.n; under += s.n }
+                    else -> { host[s.n] = s.n; lead = s.n }
+                }
+            }
+        }
+        return Cards(host, under)
+    }
+
+    /** Where on the screen a piece of evidence is: the bounds of the element it names, in the device's pixels. */
+    private class Box(val at: Bounds, val label: String)
+
+    /**
+     * What a step that only looked was held by, as places on the screen it read: the element each piece of its
+     * evidence names (`필터`, `tab_wish`, `보고싶어요=selected`) in the step's layout — one box an element, named
+     * by the most that is said of it. The player lays them over the frame it stops on.
+     */
+    private fun boxesOf(r: ResultJson.Result, s: ResultJson.Step): List<Box> {
+        val nodes = s.layout?.let { LayoutJson.read(File(r.dir, it)) }?.filter { it.bounds != null } ?: return emptyList()
+        fun named(n: LayoutJson.Node, t: String) =
+            n.label?.equals(t, true) == true || n.label?.split(" / ")?.any { it.equals(t, true) } == true || n.resourceId?.equals(t, true) == true
+        val at = LinkedHashMap<Int, Box>()
+        for (e in s.found) {
+            val ref = e.substringBefore('=')
+            val state = e.substringAfter('=', "").ifEmpty { null }
+            val node = nodes.firstOrNull { named(it, ref) && (state == null || state in it.state) }
+                ?: nodes.firstOrNull { named(it, ref) }
+                ?: nodes.firstOrNull { it.label?.contains(ref, true) == true } ?: continue
+            if ((at[node.id]?.label?.length ?: 0) < e.length) at[node.id] = Box(node.bounds!!, e)
+        }
+        return at.values.toList()
+    }
+
     /** `3/7`, or `팔로우 추가 1/2` in a scenario with sections — where a step stands. */
     private fun at(r: ResultJson.Result, s: ResultJson.Step) = (r.sectionOf(s.n)?.let { "${it.name} " } ?: "") + "${noOf(r, s)}/${outOf(r, s)}"
     /** `7스텝 중 3에서 멈춤` / `팔로우 추가 1/2에서 멈춤` */
@@ -1204,7 +1272,7 @@ object SitePages {
         // ---- the timeline and what plays it: one player beside the steps, or — a scenario with sections — one in every
         // section's block, so each of its scenarios is read with its own video
         val heading = if (rec != null) "오늘 녹화 (LLM)" else "STEPS"
-        val hint = if (video != null) "스텝이나 막대를 클릭하면 영상이 그 스텝으로 이동" else "스텝을 클릭하면 그 스텝이 끝난 화면"
+        val hint = if (video != null) "스텝을 누르면 재생 · 화면만 본 스텝은 그 장면에서 멈춤" else "스텝을 클릭하면 그 스텝이 끝난 화면"
         val download = if (video != null) "<div class=btns><a class=btn href=\"${attr(video)}\" download>mp4 다운로드</a></div>" else ""
         if (t.sections.isEmpty()) {
             sb.append("<div class=cols data-scope><section class=steps><h2>$heading</h2>")
@@ -1261,12 +1329,14 @@ object SitePages {
             sb.append(if (first != null) "<img class=still src=\"${attr(first)}\" alt=\"스텝 화면\">" else "<span class=dim>녹화 없음 (--video)</span>")
         }
         // the current step's line sits under the frame, not over it: laid over the video it hid the app's bottom bar
-        sb.append("</div><div class=caption>${executed.firstOrNull()?.let { "${noOf(t, it)}/${outOf(t, it)} · ${esc(it.text)}" } ?: ""}</div>")
+        sb.append("</div><div class=caption>${executed.firstOrNull()?.let { "${noOf(t, it)}/${outOf(t, it)} · ${esc(it.text)}" } ?: ""}</div><div class=\"caption held\"></div>")
         sb.append("<div class=controls>")
         if (video != null) sb.append("<button type=button class=play aria-label=\"재생\">▶</button>")
-        // one part per step, all the same width: sized by duration, a one-second step was a sliver next to a long one
+        // one part per row, all the same width: sized by duration, a one-second step was a sliver next to a long one.
+        // A step that only looked has no stretch of the recording, so none of the bar: it is on its row's part
+        val cards = cardsOf(t)
         sb.append("<span class=segments>")
-        for (s in steps) sb.append("<i class=\"${cls(s.status)}\" data-step=${s.n} title=\"${noOf(t, s)}. ${attr(s.text)}\"></i>")
+        for (s in steps) if (cards.bar(s.n)) sb.append("<i class=\"${cls(s.status)}\" data-step=${s.n} title=\"${noOf(t, s)}. ${attr(s.text)}\"></i>")
         sb.append("</span>")
         if (video != null) sb.append("<span class=time>0:00 / ${clock(window?.let { it.second - it.first } ?: t.video?.durationMs ?: 0)}</span>")
         sb.append("</div>$footer</div>")
@@ -1323,7 +1393,12 @@ object SitePages {
      * did, folded when there was nothing to do. A section an earlier failure kept from running is folded too.
      */
     private fun timeline(sb: StringBuilder, r: ResultJson.Result, interactive: Boolean = true, filmAt: Int? = null, film: List<Frame> = emptyList(), players: Players? = null) {
-        if (r.sections.isEmpty()) { r.steps.forEach { s -> stepRow(sb, r, s, interactive, if (s.n == filmAt) film else emptyList()) }; return }
+        // the folded replay under a failed recording has no row for the launch: what only looked ahead of its first step is a row there
+        val cards = if (interactive) cardsOf(r) else cardsOf(r, launchRow = false)
+        fun rows(steps: List<ResultJson.Step>, prep: Boolean = false) {
+            for (s in steps) if (cards.row(s.n)) stepRow(sb, r, s, interactive, if (s.n == filmAt) film else emptyList(), prep, under = steps.filter { it.n != s.n && cards.hostOf(it.n) == s.n })
+        }
+        if (r.sections.isEmpty()) { rows(r.steps); return }
         var order = 0
         // With players every section is a block of the page's full width, one under the other: its steps with the
         // room to read them — the Firebase events under a step are long lines — and its video beside them. Side by
@@ -1355,7 +1430,7 @@ object SitePages {
             if (sec.description.isNotEmpty()) sb.append("<p class=sdesc>${esc(plain(sec.description))}</p>")
             if (ran && !sec.preparation) sb.append("<div class=sfrom>${startOf(r, sec)}</div>")
             if (sec.preparation) sb.append("<div class=snote>테스트가 아니라 준비입니다. 지난 실행이 남긴 상태가 무엇이든 아래 구간이 같은 상태에서 시작하도록, 재생에서도 모델이 화면을 보고 필요한 만큼만 조작합니다.</div>")
-            for (s in steps) stepRow(sb, r, s, interactive, if (s.n == filmAt) film else emptyList(), prep = sec.preparation)
+            rows(steps, prep = sec.preparation)
             if (playing != null) {
                 sb.append("</div>")
                 player(sb, r, steps, playing.video, playing.thumbs, clip = true)
@@ -1371,7 +1446,7 @@ object SitePages {
      * actions in order and the frame after each, [film]) and logcat around the failing moment. [interactive] rows
      * drive the player; the folded replay under a failed recording is static.
      */
-    private fun stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean = true, film: List<Frame> = emptyList(), prep: Boolean = false) {
+    private fun stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean = true, film: List<Frame> = emptyList(), prep: Boolean = false, under: List<ResultJson.Step> = emptyList()) {
         val icon = when (s.status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }
         val target = s.actions.lastOrNull()?.let { it.target ?: it.tool }?.let { "→ ${esc(it)} · " } ?: ""
         val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
@@ -1415,7 +1490,20 @@ object SitePages {
             if (lines.isNotEmpty()) sb.append("<div><h4>logcat (탭 전후 2초)</h4><pre class=log>${esc(lines.joinToString("\n") { it.replaceFirst(Regex("^\\d+\\.\\d+\\s+\\d+\\s+\\d+\\s+"), "") })}</pre></div>")
             sb.append("</div>")
         }
+        under.forEach { lookLine(sb, r, it, interactive) }
         sb.append("</div>")
+    }
+
+    /**
+     * A step that only looked ([looked]), as a line under the row whose screen it read: its number and sentence as
+     * the scenario has them and what it was held by. No time — it took none — and a click stops the video on what it saw.
+     */
+    private fun lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean) {
+        val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
+        sb.append("<div class=\"line sub\"$attrs><span class=icon>✓</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
+        s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
+        sb.append("</div><div class=meta>${s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") { esc(it) } ?: "evidence 없음"}</div></div></div>")
+        eventsBlock(sb, s.events, s.startedMs)
     }
 
     /** The app's launch events — what Firebase saw between setup and the first step — as a static row ahead of the steps. */
@@ -1423,6 +1511,8 @@ object SitePages {
         if (r.setupEvents.isEmpty()) return
         sb.append("<div class=\"step static setup\"><div class=line><span class=icon>⚙</span><div class=text><div class=mono><span class=n>setup</span> 앱 시작 — 첫 스텝 전</div><div class=meta>${esc(humanDuration(r.steps.firstOrNull { it.status != "SKIPPED" }?.startedMs ?: 0))}</div></div></div>")
         eventsBlock(sb, r.setupEvents, 0)
+        // what only looked at the screen the app opened on, ahead of any step that did something
+        cardsOf(r).underLaunch.forEach { n -> lookLine(sb, r, r.steps.first { it.n == n }, interactive = true) }
         sb.append("</div>")
     }
 
@@ -1446,6 +1536,7 @@ object SitePages {
     }
 
     private fun stepsJson(r: ResultJson.Result, thumbs: Map<Int, String>): String = buildJsonArray {
+        val cards = cardsOf(r)
         r.steps.filter { it.status != "SKIPPED" }.forEach { s ->
             add(buildJsonObject {
                 put("n", s.n)
@@ -1457,6 +1548,18 @@ object SitePages {
                 s.videoMs?.let { put("videoMs", it) }
                 put("durationMs", s.durationMs)
                 thumbs[s.n]?.let { put("thumb", it) }
+                // the part of the bar it is on, and — a step that only looked — the frame to stop on: under which
+                // step it stands (0: the launch), what it was held by and where that is on the screen
+                put("card", cards.hostOf(s.n))
+                if (looked(r, s)) {
+                    put("look", true)
+                    if (s.n in cards.underLaunch) put("rides", 0)
+                    else if (!cards.row(s.n)) put("rides", noOf(r, r.steps.first { it.n == cards.hostOf(s.n) }))
+                    put("ev", buildJsonArray { s.found.forEach { add(JsonPrimitive(it)) } })
+                    put("boxes", buildJsonArray {
+                        boxesOf(r, s).forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("label", b.label) }) }
+                    })
+                }
             })
         }
     }.toString()
@@ -1475,7 +1578,11 @@ object SitePages {
      * shows its time from there (the metadata may be in before this runs — a local file's usually is — so the window
      * is applied either way). Starting one pauses the others. `.chain` plays the scopes through: from the first, each
      * to the end of its window and on to the next one that is open, the page scrolling to it; anything the reader
-     * does to a player or a step ends that. The strip marks the section that is playing.
+     * does to a player or a step ends that. The strip marks the section that is playing. A step that only looked
+     * (`look`) does not play: its click stops the video on the frame it read — the end of the step, where its layout was
+     * taken — with its evidence boxed where it is on that screen ([boxesOf]; the boxes are in the device's pixels, which
+     * are the recording's), until something plays again. While it plays, the row that is marked is the one whose
+     * stretch it is in; the lines under a row have none.
      */
     private val JS = """
         (function(){
@@ -1487,26 +1594,36 @@ object SitePages {
           function strip(sc,on){var a=sc.id?document.querySelector('.flow a[href="#'+sc.id+'"]'):null;if(a)a.classList.toggle('on',on)}
           [].slice.call(document.querySelectorAll('[data-scope]')).forEach(function(sc){
             var pl=sc.querySelector('.player');if(!pl)return;
-            var v=pl.querySelector('video'),cap=pl.querySelector('.caption'),still=pl.querySelector('img.still'),time=pl.querySelector('.time'),play=pl.querySelector('.play');
-            var rows=[].slice.call(sc.querySelectorAll('.step[data-step]')),segs=[].slice.call(pl.querySelectorAll('.segments i[data-step]'));
+            var v=pl.querySelector('video'),frame=pl.querySelector('.frame'),cap=pl.querySelector('.caption'),heldCap=pl.querySelector('.caption.held'),still=pl.querySelector('img.still'),time=pl.querySelector('.time'),play=pl.querySelector('.play');
+            var rows=[].slice.call(sc.querySelectorAll('.step[data-step],.sub[data-step]')),cards=[].slice.call(sc.querySelectorAll('.step')),segs=[].slice.call(pl.querySelectorAll('.segments i[data-step]'));
             var mine=rows.map(function(r){return byN(+r.dataset.step)}).filter(Boolean);
-            var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null;
-            function mark(n){rows.forEach(function(r){r.classList.toggle('on',r.dataset.step==n)});segs.forEach(function(s){s.classList.toggle('on',s.dataset.step==n)});var s=byN(n);if(s&&cap)cap.textContent=s.no+'/'+s.total+' · '+s.text;if(s&&still&&s.thumb)still.src=s.thumb}
+            var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null,held=null;
+            function end(){return to!=null?to:((v&&v.duration*1000)||0)}
+            function mark(n){var s=byN(n),el=null;rows.forEach(function(r){if(r.dataset.step==n)el=r});var card=el&&(el.classList.contains('step')?el:el.closest('.step'));
+              cards.forEach(function(c){c.classList.toggle('on',c===card)});rows.forEach(function(r){if(r.classList.contains('sub'))r.classList.toggle('on',r===el)});
+              segs.forEach(function(g){g.classList.toggle('on',!!s&&g.dataset.step==s.card)});if(s&&cap)cap.textContent=s.no+'/'+s.total+' · '+s.text;if(s&&still&&s.thumb)still.src=s.thumb}
+            // a step that only looked: the frame it read, with what it was held by drawn where it is on that screen
+            function boxes(s){[].slice.call(frame.querySelectorAll('.evbox')).forEach(function(b){b.remove()});if(!s||!v||!v.videoWidth||!s.boxes)return;
+              var k=Math.min(frame.clientWidth/v.videoWidth,frame.clientHeight/v.videoHeight),ox=(frame.clientWidth-v.videoWidth*k)/2,oy=(frame.clientHeight-v.videoHeight*k)/2;
+              s.boxes.forEach(function(b){var d=document.createElement('div'),l=document.createElement('b');d.className='evbox'+((b.x0+b.x1)/2>v.videoWidth/2?' r':'')+(b.y0*k<18?' low':'');
+                d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';l.textContent=b.label;d.appendChild(l);frame.appendChild(d)})}
+            function hold(s){held=s;if(frame)boxes(s);if(heldCap)heldCap.textContent=s?(s.rides>0?s.rides+'번이 끝난 화면에서 멈춤':s.rides===0?'앱이 열린 화면에서 멈춤':'이 스텝이 본 화면에서 멈춤')+' · '+(s.ev&&s.ev.length?'+ '+s.ev.join(', '):'evidence 없음'):''}
             function seek(ms){v.currentTime=ms/1000;v.play().catch(function(){})}
-            function go(n){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)seek(s.videoMs);else v.addEventListener('loadedmetadata',function(){seek(s.videoMs)},{once:true})}
-            rows.forEach(function(r){r.addEventListener('click',function(e){var x=e.target.closest('a,details,code,pre');if(x&&r.contains(x))return;chained(false);go(+r.dataset.step)})});
+            function show(s){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s)}else{hold(null);seek(s.videoMs)}}
+            function go(n){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)show(s);else v.addEventListener('loadedmetadata',function(){show(s)},{once:true})}
+            rows.forEach(function(r){r.addEventListener('click',function(e){var x=e.target.closest('a,details,code,pre');if(x&&r.contains(x))return;var sub=e.target.closest('.sub[data-step]');if(sub&&sub!==r)return;chained(false);go(+r.dataset.step)})});
             segs.forEach(function(s){s.addEventListener('click',function(){chained(false);go(+s.dataset.step)})});
             if(mine.length)mark(mine[0].n);
             if(!v)return;
             videos.push(v);
             var clip={sc:sc,start:function(){sc.scrollIntoView({behavior:'smooth',block:'start'});if(v.readyState>=1)seek(from);else v.addEventListener('loadedmetadata',function(){seek(from)},{once:true})}};
             clips.push(clip);
-            function end(){return to!=null?to:(v.duration*1000||0)}
             function shown(){if(time)time.textContent=fmt(v.currentTime*1000-from)+' / '+fmt(end()-from)}
             function ready(){if(v.currentTime*1000<from)v.currentTime=from/1000;shown()}
             if(v.readyState>=1)ready();else v.addEventListener('loadedmetadata',ready,{once:true});
-            v.addEventListener('timeupdate',function(){var t=v.currentTime*1000,cur=null;if(to!=null&&t>=to&&!v.paused){var on=chain;v.pause();if(on)next(clip)}for(var i=0;i<mine.length;i++){if(mine[i].videoMs!=null&&mine[i].videoMs<=t+50)cur=mine[i]}if(cur)mark(cur.n);shown()});
-            v.addEventListener('play',function(){play.textContent='❚❚';strip(sc,true);videos.forEach(function(o){if(o!==v)o.pause()})});
+            v.addEventListener('timeupdate',function(){var t=v.currentTime*1000,cur=null;if(to!=null&&t>=to&&!v.paused){var on=chain;v.pause();if(on)next(clip)}if(held){shown();return}for(var i=0;i<mine.length;i++){if(mine[i].card==mine[i].n&&mine[i].videoMs!=null&&mine[i].videoMs<=t+50)cur=mine[i]}if(cur)mark(cur.n);shown()});
+            window.addEventListener('resize',function(){if(held)boxes(held)});
+            v.addEventListener('play',function(){hold(null);play.textContent='❚❚';strip(sc,true);videos.forEach(function(o){if(o!==v)o.pause()})});
             v.addEventListener('pause',function(){play.textContent='▶';strip(sc,false)});
             v.addEventListener('ended',function(){if(chain)next(clip)});
             function toggle(){chained(false);if(!v.paused){v.pause();return}var t=v.currentTime*1000;if(t<from-50||t>=end()-100)v.currentTime=from/1000;v.play().catch(function(){})}
@@ -1649,6 +1766,9 @@ $EV_JS
         .progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
+        .step .sub{margin:8px 0 0 26px;padding:6px 8px;border-radius:6px}.step .sub[data-step]{cursor:pointer}.step .sub .icon,.step.setup .sub .icon{width:18px;height:18px;font-size:10px;margin-top:2px;background:var(--okbg);color:var(--okfg)}.step .sub.on{background:var(--panel)}.step .sub+details.events{margin-left:68px}
+        .evbox{position:absolute;border:2px solid var(--ok);border-radius:3px;pointer-events:none}.evbox b{position:absolute;left:-2px;bottom:100%;white-space:nowrap;background:var(--ok);color:#fff;font:500 10.5px/1.5 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 6px;border-radius:3px 3px 0 0}.evbox.r b{left:auto;right:-2px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 3px 3px}
+        .caption.held{margin-top:-8px;color:var(--okfg)}.caption.held:empty{display:none}
         details.events{margin:8px 0 0 34px;cursor:auto}details.events summary{cursor:pointer;overflow-wrap:anywhere;font-size:12px;color:var(--dim);list-style:none;display:flex;gap:8px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace}details.events summary::-webkit-details-marker{display:none}details.events summary .k{color:var(--faint);flex-shrink:0}details.events summary .k::before{content:'▸ '}details.events[open] summary .k::before{content:'▾ '}
         .evlist{margin-top:6px;background:var(--code);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.ev{display:flex;gap:10px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5}.ev .at{color:var(--faint);min-width:44px;text-align:right;flex-shrink:0}.ev b{font-weight:500;flex-shrink:0}.ev b.auto{color:var(--faint);font-weight:400}.ev .params{color:var(--dim);overflow-wrap:anywhere}.ev .params .ga{color:var(--faint)}
         pre.log{margin:0;background:var(--logbg);color:var(--logfg);padding:10px 12px;border-radius:6px;font-size:11.5px;line-height:1.5;overflow:auto;max-height:260px;white-space:pre-wrap}
