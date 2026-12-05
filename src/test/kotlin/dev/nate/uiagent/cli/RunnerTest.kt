@@ -475,6 +475,56 @@ class RunnerTest {
     }
 
     @Test
+    fun `a step that only looked and quotes nothing keeps what the action before it made appear`() {
+        // one list drawn as a grid, then as a list: the container's id is what differs, a cell is the same in both
+        fun toggle(to: String) = el(to, interactions = listOf("clickable"), center = Point(673, 404))
+        val cell = el("왓챠", resourceId = "activity_cell")
+        val grid = layout(toggle("리스트로 보기"), el(resourceId = "activity_grid"), cell)
+        val list = layout(toggle("그리드로 보기"), el(resourceId = "activity_list"), cell)
+        val view = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf(
+            "\"리스트로 보기\"를 누른다",
+            "목록이 리스트로 보이는지 확인한다",
+            "\"그리드로 보기\"가 보이는지 확인한다",
+        ))
+        val h = Harness(FakeDevice(grid, grid, list, list)) { c, text ->
+            if (text.endsWith("누른다")) c.tap("리스트로 보기")
+            ScenarioSession.Verdict(true, "ok")
+        }
+
+        val steps = assertNotNull(h.runner.run(view, trace = null, mode = RunMode.LLM).updatedTrace).steps
+
+        assertEquals(listOf("activity_list"), steps[0].evidence, "the tap: the id its diff brought — the cell was there before")
+        assertTrue(steps[1].actions.isEmpty())
+        assertEquals(listOf("activity_list"), steps[1].evidence, "the look that quotes nothing: the screen the tap left")
+        assertEquals(listOf("그리드로 보기"), steps[2].evidence, "a look with evidence of its own keeps that, and only that")
+    }
+
+    @Test
+    fun `nothing is left for a look when no action came before it, when it failed, or when what appeared is gone`() {
+        val asList = layout(el(resourceId = "activity_list"))
+        val look = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf("목록이 리스트로 보이는지 확인한다"))
+        // the first step of a scenario: the screen is the way in's, no action of this conversation made it
+        val first = Harness(FakeDevice(asList)) { _, _ -> ScenarioSession.Verdict(true, "ok") }.runner.run(look, trace = null, mode = RunMode.LLM)
+        assertTrue(assertNotNull(first.updatedTrace).steps.single().evidence.isEmpty())
+
+        // a look that failed, after a tap that brought the list
+        val tab = el("리스트로 보기", interactions = listOf("clickable"), center = Point(673, 404))
+        val failed = Harness(FakeDevice(layout(tab), layout(tab), layout(tab, el(resourceId = "activity_list")))) { c, text ->
+            if (text.endsWith("누른다")) { c.tap("리스트로 보기"); ScenarioSession.Verdict(true, "ok") } else ScenarioSession.Verdict(false, "drawn as a grid")
+        }.runner.run(look.copy(steps = listOf("\"리스트로 보기\"를 누른다") + look.steps), trace = null, mode = RunMode.LLM)
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.FAILED), failed.steps.map { it.status })
+        assertEquals(listOf("리스트로 보기", "activity_list"), failed.steps[0].evidence)
+        assertTrue(failed.steps[1].evidence.isEmpty())
+
+        val none = Evidence(emptyList(), emptyList())
+        assertEquals(listOf("activity_list"), none.orLeftBy(listOf("activity_list", "activity_sheet"), asList.elements).appeared, "only what is still on screen")
+        val own = Evidence(listOf("정렬"), emptyList())
+        assertEquals(own, own.orLeftBy(listOf("activity_list"), asList.elements))
+        val state = Evidence(emptyList(), listOf(StateEvidence("tab", "selected")))
+        assertEquals(state, state.orLeftBy(listOf("activity_list"), asList.elements), "a state is evidence of its own too")
+    }
+
+    @Test
     fun `criterion is split from the command and passed separately, full text stays in the trace`() {
         val dev = FakeDevice(screenA, screenA, screenB, screenB)
         val h = Harness(dev) { c, text ->
