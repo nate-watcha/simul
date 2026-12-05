@@ -20,8 +20,11 @@ private val quotedRegex = Regex("[\"“‘']([^\"“”‘’']+)[\"”’']")
 fun labelPresent(elements: List<LogicalElement>, label: String): Boolean =
     elements.any { it.matchesExact(label) || it.matchesLoose(label) }
 
-/** The two evidence channels replay checks: label presence and label+state presence. */
-data class Evidence(val appeared: List<String>, val states: List<StateEvidence>)
+/**
+ * The two evidence channels replay checks: label presence and label+state presence.
+ * [newIds] is the part of [appeared] the step's diff gave — the resourceIds it made appear.
+ */
+data class Evidence(val appeared: List<String>, val states: List<StateEvidence>, val newIds: List<String> = emptyList())
 
 /** States that survive across observations — worth asserting. (focused is IME-transient.) */
 private val STABLE_STATES = setOf("selected", "checked")
@@ -79,8 +82,24 @@ fun extractEvidence(
         .mapNotNull { it.resourceId }
         .distinct()
         .take(3)
-    return Evidence((quotedPresent.take(3) + newIds).distinct(), states)
+    return Evidence((quotedPresent.take(3) + newIds).distinct(), states, newIds)
 }
+
+/**
+ * The evidence of a step that only looked and has none of its own: what the action before it made appear
+ * ([leftByAction], that step's [Evidence.newIds]) and is still on [screen].
+ *
+ * Such a step changes nothing, so its own diff is empty, and unless its sentence quotes a label it had no
+ * evidence at all: "목록이 리스트로 보이는지 확인한다" passed on the model's word when recorded, a replay looked for
+ * nothing at that step, and the report had nothing to show for it (stone 활동상세/목록/보기 전환, nightly
+ * 2026-12-05 — two of 236 such steps, the two whose sentence quotes nothing). A check reads the screen the action
+ * before it left, so what that action's diff says of the screen is what there is to say of the check — ids only,
+ * as in any diff: the list's `activity_list`. It is not the model's pick of what it looked at (tried, simul#39):
+ * the diff already had it, and a recording should not differ from the one before it by what the model chose to name.
+ */
+fun Evidence.orLeftBy(leftByAction: List<String>, screen: List<LogicalElement>): Evidence =
+    if (appeared.isNotEmpty() || states.isNotEmpty()) this
+    else copy(appeared = leftByAction.filter { id -> screen.any { it.resourceId == id } })
 
 /** Does an element matching [se]'s ref (resourceId or label) currently carry its state? */
 fun statePresent(elements: List<LogicalElement>, se: StateEvidence): Boolean =
