@@ -104,6 +104,22 @@ class SessionTest {
     }
 
     @Test
+    fun `what the model says it judged a check by comes back with the verdict - a list, or one string with commas`() {
+        val listed = FakeExecutor(call("report", """{"status":"PASSED","reason":"a list","seen":["activity_list"," like_button "]}""", "c1"))
+        val v = ScenarioSession(listed, controller(StaticDevice(screen()))).runStep("목록이 리스트로 보이는지 확인한다", "[LAYOUT]")
+        assertTrue(v.passed, v.reason)
+        assertEquals(listOf("activity_list", "like_button"), v.seen)
+
+        val joined = FakeExecutor(call("report", """{"status":"PASSED","reason":"a list","seen":"activity_list, like_button"}""", "c1"))
+        assertEquals(listOf("activity_list", "like_button"),
+            ScenarioSession(joined, controller(StaticDevice(screen()))).runStep("목록이 리스트로 보이는지 확인한다", "[LAYOUT]").seen)
+
+        val none = ScenarioSession(FakeExecutor(reportCall()), controller(StaticDevice(screen()))).runStep("목록이 리스트로 보이는지 확인한다", "[LAYOUT]")
+        assertTrue(none.passed && none.seen.isEmpty())
+        assertTrue("`seen`" in SYSTEM_PROMPT && "`seen`" !in PREPARATION_PROMPT, "asked of a check of the test, not of the question before it")
+    }
+
+    @Test
     fun `the question whether a state holds runs under its own rules, the test rules untouched`() {
         val dev = StaticDevice(screen())
         val llm = FakeExecutor(reportCall())

@@ -26,6 +26,7 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 - A command that verifies or checks something ("Verify …", "… 확인한다") is an assertion about the current screen. Judge it from the current layout only: no tapping, no scrolling to make it true.
 - What is not on screen right now is not there.
 - One assertion may hold several expectations. It fails if ANY of them is false.
+- When it holds, give report() the elements you judged it by in `seen`, by resourceId. A later run without you looks for exactly those.
 
 ## Handling failure
 

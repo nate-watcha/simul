@@ -526,6 +526,8 @@ class ScenarioRunner(
         val after = controller.currentElements
         val ev = extractEvidence(text, before, after, controller.volatileKeys,
             scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" })
+            // a step that only looked has no diff to take evidence from: what the model judged it by is its evidence
+            .let { if (verdict.passed && recorder.actions.isEmpty()) it.withSeen(verdict.seen, after, controller.volatileKeys) else it }
         var status = if (verdict.passed) StepStatus.PASSED else StepStatus.FAILED
         var reason = verdict.reason
         val anchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()

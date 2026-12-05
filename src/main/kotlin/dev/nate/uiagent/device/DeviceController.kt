@@ -70,7 +70,8 @@ class DeviceController(
         verdict = null
     }
 
-    data class Verdict(val status: String, val reason: String)
+    /** [seen]: what the model says a check of the screen was judged by (report()'s `seen`), as it wrote it. */
+    data class Verdict(val status: String, val reason: String, val seen: List<String> = emptyList())
 
     // ---------------------------------------------------------------- observation
 
@@ -543,11 +544,13 @@ class DeviceController(
     /** The layout() tool: same as [fullLayout] but recorded as a tool call in the trace. */
     fun layoutTool(): String = traced("layout") { fullLayout() }
 
-    fun report(status: String, reason: String): String = traced("report", "status" to status, "reason" to reason) {
+    fun report(status: String, reason: String, seen: List<String> = emptyList()): String = traced(
+        "report", *listOfNotNull("status" to status, "reason" to reason, seen.takeIf { it.isNotEmpty() }?.let { "seen" to it.joinToString(", ") }).toTypedArray(),
+    ) {
         val s = status.trim().uppercase()
         if (s != "PASSED" && s != "FAILED")
             return@traced "ERROR: status must be PASSED or FAILED."
-        verdict = Verdict(s, reason)
+        verdict = Verdict(s, reason, seen)
         "Verdict recorded: $s."
     }
 

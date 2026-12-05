@@ -475,6 +475,57 @@ class RunnerTest {
     }
 
     @Test
+    fun `a step that only looked keeps what the model judged it by as its evidence, and a replay looks for it at that step`() {
+        // the list drawn as a list: its container's id says so, a cell's text is content, the like button is on
+        val list = el(resourceId = "activity_list")
+        val cell = el("왓챠")
+        val like = el("좋아요", resourceId = "like_button", state = listOf("checked"))
+        val asList = layout(list, cell, like)
+        val look = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf("목록이 리스트로 보이는지 확인한다"))
+
+        val h = Harness(FakeDevice(asList)) { _, _ ->
+            // named by id, by the label of an element that has an id, by a label that is only content, and by something not on screen
+            ScenarioSession.Verdict(true, "drawn as a list", seen = listOf("activity_list", "좋아요", "왓챠", "activity_grid"))
+        }
+        val recorded = h.runner.run(look, trace = null, mode = RunMode.LLM)
+
+        assertEquals(StepStatus.PASSED, recorded.status)
+        val step = assertNotNull(recorded.updatedTrace).steps.single()
+        assertTrue(step.actions.isEmpty())
+        assertEquals(listOf("activity_list", "like_button"), step.evidence, "ids of what is on screen — not content, not what is not there")
+        assertEquals(listOf(StateEvidence("like_button", "checked")), step.stateEvidence, "the state the one element named is in")
+
+        fun replay(screen: LogicalLayout): ScenarioRunResult {
+            val listener = SwitchableListener()
+            val controller = DeviceController(FakeDevice(screen), settleIntervalMs = 0, listener = listener)
+            return ScenarioRunner(controller, listener, FakeOps(), neverCalledExecutor, tempDir(), "com.example")
+                .run(look, recorded.updatedTrace, RunMode.REPLAY)
+        }
+        assertEquals(StepStatus.PASSED, replay(asList).status)
+        // the same screen drawn as a grid: the step that looked is the step that fails
+        val asGrid = replay(layout(el(resourceId = "activity_grid"), cell, like))
+        assertEquals(StepStatus.FAILED, asGrid.status)
+        assertTrue("evidence not on screen: activity_list" in asGrid.steps.single().reason!!, asGrid.steps.single().reason)
+        // …and with the button off
+        assertEquals(StepStatus.FAILED, replay(layout(list, cell, like.copy(state = emptyList()))).status)
+    }
+
+    @Test
+    fun `what the model names is evidence only of a step that did nothing - an action's evidence is what it changed`() {
+        val dev = FakeDevice(screenA, screenA, screenB, screenB)
+        val h = Harness(dev) { c, _ -> c.tap("웹툰"); ScenarioSession.Verdict(true, "tab selected", seen = listOf("웹툰 홈")) }
+        val result = h.runner.run(scenario.copy(steps = listOf("Tap the \"웹툰\" tab")), trace = null, mode = RunMode.LLM)
+        assertEquals(listOf("웹툰"), assertNotNull(result.updatedTrace).steps.single().evidence)
+
+        // a look that failed leaves nothing either
+        val failed = Harness(FakeDevice(layout(el(resourceId = "activity_grid")))) { _, _ ->
+            ScenarioSession.Verdict(false, "drawn as a grid", seen = listOf("activity_grid"))
+        }.runner.run(scenario.copy(steps = listOf("목록이 리스트로 보이는지 확인한다")), trace = null, mode = RunMode.LLM)
+        assertEquals(StepStatus.FAILED, failed.status)
+        assertTrue(failed.steps.single().evidence.isEmpty())
+    }
+
+    @Test
     fun `criterion is split from the command and passed separately, full text stays in the trace`() {
         val dev = FakeDevice(screenA, screenA, screenB, screenB)
         val h = Harness(dev) { c, text ->

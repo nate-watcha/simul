@@ -82,6 +82,29 @@ fun extractEvidence(
     return Evidence((quotedPresent.take(3) + newIds).distinct(), states)
 }
 
+/**
+ * The evidence of a step that only looked: what the model named as what it judged by ([seen], report()'s `seen`).
+ *
+ * Such a step changes nothing, so [extractEvidence] finds nothing new on the screen, and unless its sentence quotes
+ * a label it had no evidence at all: "목록이 리스트로 보이는지 확인한다" passed on the model's word when recorded,
+ * and a replay then checked nothing at that step — the list's id (`activity_list`) was the evidence of the tap
+ * before it, and the report had nothing to show for the check (stone 활동상세/목록/보기 전환, nightly 2026-12-05).
+ *
+ * The model's word is taken only for what the screen bears out, and only as far as it stays true on another day:
+ * an element of [screen] that has a resourceId — named by that id, or by its label — and the stable state it is in
+ * when the name picks out one element (`like_button=checked`: that the button is there says nothing of whether it
+ * is on). A label of an element without an id is content, and is left out as [extractEvidence] leaves it out.
+ */
+fun Evidence.withSeen(seen: List<String>, screen: List<LogicalElement>, volatileKeys: Set<String>): Evidence {
+    val cited = seen.mapNotNull { ref ->
+        val named = screen.filter { it.resourceId != null && (it.resourceId.equals(ref, ignoreCase = true) || it.label?.equals(ref, ignoreCase = true) == true) }
+        named.firstOrNull()?.let { it to (named.size == 1) }
+    }.distinctBy { it.first.resourceId }.filterNot { it.first.resourceId in volatileKeys }.take(3)
+    val ids = cited.map { it.first.resourceId!! }
+    val held = cited.filter { it.second }.flatMap { (e, _) -> e.state.filter { it in STABLE_STATES }.map { StateEvidence(e.resourceId!!, it) } }
+    return Evidence((appeared + ids).distinct(), (states + held).distinct().take(2))
+}
+
 /** Does an element matching [se]'s ref (resourceId or label) currently carry its state? */
 fun statePresent(elements: List<LogicalElement>, se: StateEvidence): Boolean =
     elements.any { it.matchesExact(se.ref) && se.state in it.state }
