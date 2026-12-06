@@ -1448,10 +1448,18 @@ object SitePages {
      * drive the player; the folded replay under a failed recording is static.
      */
     private fun stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean = true, film: List<Frame> = emptyList(), prep: Boolean = false, under: List<ResultJson.Step> = emptyList()) {
-        val icon = when (s.status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }
+        // what the row is, as the run has it: something was done (행동), or the screen was only read (확인) — a step
+        // that failed or was skipped without doing anything says neither
+        val kind = when {
+            prep && s.status != "SKIPPED" -> "준비"
+            s.actions.isNotEmpty() -> "행동"
+            s.status == "PASSED" -> "확인"
+            s.status == "FAILED" -> "✕"
+            else -> "–"
+        }
         val target = s.actions.lastOrNull()?.let { it.target ?: it.tool }?.let { "→ ${esc(it)} · " } ?: ""
         val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
-        sb.append("<div class=\"step ${cls(s.status)}${if (interactive) "" else " static"}\"$attrs><div class=line><span class=icon>$icon</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
+        sb.append("<div class=\"step ${cls(s.status)}${if (interactive) "" else " static"}\"$attrs><div class=line><span class=kind>$kind</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
         sb.append("</div><div class=meta>")
         sb.append(when {
@@ -1496,14 +1504,16 @@ object SitePages {
     }
 
     /**
-     * A step that only looked ([looked]), as a line under the row whose screen it read: its number and sentence as
+     * A step that only looked ([looked]), in the card of the row whose screen it read: a band across the card under
+     * what was done, marked 확인 where the row above is marked 행동 and set at the same edge — the scenario's author wrote
+     * them as two steps of one rank, one that does and one that checks, and it reads so. Its number and sentence as
      * the scenario has them and what it was held by. No time — it took none — and a click stops the video on what it saw.
      * Where the line can be clicked each piece of evidence is a chip, one of them picked at a time: the frame shows where
      * that one is (a piece with no place on the screen is a chip that cannot be picked).
      */
     private fun lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean) {
         val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
-        sb.append("<div class=\"line sub\"$attrs><span class=icon>✓</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
+        sb.append("<div class=chk><div class=\"line sub\"$attrs><span class=kind>확인</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
         val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
         val held = when {
@@ -1513,12 +1523,13 @@ object SitePages {
         }
         sb.append("</div><div class=meta>$held</div></div></div>")
         eventsBlock(sb, s.events, s.startedMs)
+        sb.append("</div>")
     }
 
     /** The app's launch events — what Firebase saw between setup and the first step — as a static row ahead of the steps. */
     private fun setupRow(sb: StringBuilder, r: ResultJson.Result) {
         if (r.setupEvents.isEmpty()) return
-        sb.append("<div class=\"step static setup\"><div class=line><span class=icon>⚙</span><div class=text><div class=mono><span class=n>setup</span> 앱 시작 — 첫 스텝 전</div><div class=meta>${esc(humanDuration(r.steps.firstOrNull { it.status != "SKIPPED" }?.startedMs ?: 0))}</div></div></div>")
+        sb.append("<div class=\"step static setup\"><div class=line><span class=kind>시작</span><div class=text><div class=mono><span class=n>setup</span> 앱 시작 — 첫 스텝 전</div><div class=meta>${esc(humanDuration(r.steps.firstOrNull { it.status != "SKIPPED" }?.startedMs ?: 0))}</div></div></div>")
         eventsBlock(sb, r.setupEvents, 0)
         // what only looked at the screen the app opened on, ahead of any step that did something
         cardsOf(r).underLaunch.forEach { n -> lookLine(sb, r, r.steps.first { it.n == n }, interactive = true) }
@@ -1780,7 +1791,9 @@ $EV_JS
         .progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
-        .step .sub{margin:8px 0 0 26px;padding:6px 8px;border-radius:6px}.step .sub[data-step]{cursor:pointer}.step .sub .icon,.step.setup .sub .icon{width:18px;height:18px;font-size:10px;margin-top:2px;background:var(--okbg);color:var(--okfg)}.step .sub.on{background:var(--panel)}.step .sub+details.events{margin-left:68px}
+        .step .kind{flex-shrink:0;align-self:flex-start;box-sizing:border-box;width:40px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line2);color:var(--ink2)}.step.failed>.line .kind{background:var(--fail);border-color:var(--fail);color:var(--onfail)}.step.skipped .kind{color:var(--faint)}.step.setup>.line .kind{border-style:dashed;color:var(--dim)}
+        .step{overflow:hidden}.step .chk{margin:12px -14px 0;padding:11px 14px 11px 11px;border-top:1px solid var(--line);border-left:3px solid transparent;background:color-mix(in srgb,var(--okbg) 55%,var(--card))}.step .chk+.chk{margin-top:0}.step .chk:last-child{margin-bottom:-12px}.step .chk .kind{background:var(--ok);border-color:var(--ok);color:var(--onfg)}
+        .step .sub[data-step]{cursor:pointer}.step .chk:has(.sub.on){background:var(--okbg);border-left-color:var(--ok)}.step>.line:has(.kind)+details.events,.step .chk details.events{margin-left:52px}
         .evbox{position:absolute;box-sizing:border-box;border:3px solid #12C27A;border-radius:4px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.5)}.evbox b{position:absolute;left:-3px;bottom:100%;white-space:nowrap;background:#12C27A;color:#04130C;font:600 11.5px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 7px;border-radius:4px 4px 0 0}.evbox.r b{left:auto;right:-3px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 4px 4px}
         .caption.held{margin-top:-8px;color:var(--okfg)}.caption.held:empty{display:none}
         .sub .meta .ev{display:inline-block;font:inherit;line-height:1.5;color:var(--dim);background:none;border:1px solid var(--line2);border-radius:10px;padding:0 8px;margin:2px 6px 0 0;white-space:nowrap}.sub .meta button.ev{cursor:pointer}.sub .meta button.ev:hover{color:var(--fg)}.sub .meta button.ev.on{border-color:var(--ok);color:var(--okfg);background:var(--okbg)}.sub .meta span.ev{border-style:dashed}
