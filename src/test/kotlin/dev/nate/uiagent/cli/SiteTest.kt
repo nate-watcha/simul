@@ -226,7 +226,7 @@ class SiteTest {
         val page = File(site, "list/toggle.html").readText()
         val first = page.substringAfter("<div class=\"step passed\" data-step=1 data-video-ms=0>").substringBefore("<div class=\"step passed\" data-step=3")
         assertTrue("→ 리스트로 보기 · evidence 없음 · 3.0s" in first, "the step that did something is the row, as it was")
-        assertTrue("<div class=\"line sub\" data-step=2 data-video-ms=3000>" in first && "+ 그리드로 보기</div>" in first, "what only looked is a line under it, with what it was held by and no time: $first")
+        assertTrue("<div class=\"line sub\" data-step=2 data-video-ms=3000>" in first && "<div class=meta><button type=button class=ev>그리드로 보기</button></div>" in first, "what only looked is a line under it, with what it was held by — a chip to pick — and no time: $first")
         assertTrue("<div class=\"step passed\" data-step=2" !in page && "<div class=\"step passed\" data-step=4" !in page, "and not a row")
         val bar = page.substringAfter("<span class=segments>").substringBefore("</span>")
         assertTrue("data-step=1" in bar && "data-step=3" in bar && "data-step=2" !in bar && "data-step=4" !in bar, "the bar has a part a row: $bar")

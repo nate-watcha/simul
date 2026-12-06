@@ -182,8 +182,8 @@ object SitePages {
     /**
      * What a step that only looked was held by, as places on the screen it read: the element each piece of its
      * evidence names (`필터`, `tab_wish`, `보고싶어요=selected`) in the step's layout — one box an element, with
-     * every piece that is said of it. The player lays them over the frame it stops on, a colour a box, and names
-     * them under the frame in those colours: a name there shows its box alone.
+     * every piece that is said of it. The player lays one over the frame it stops on, named: the one whose piece of
+     * evidence is picked on the step's line.
      */
     private fun boxesOf(r: ResultJson.Result, s: ResultJson.Step): List<Box> {
         val nodes = s.layout?.let { LayoutJson.read(File(r.dir, it)) }?.filter { it.bounds != null } ?: return emptyList()
@@ -1498,12 +1498,20 @@ object SitePages {
     /**
      * A step that only looked ([looked]), as a line under the row whose screen it read: its number and sentence as
      * the scenario has them and what it was held by. No time — it took none — and a click stops the video on what it saw.
+     * Where the line can be clicked each piece of evidence is a chip, one of them picked at a time: the frame shows where
+     * that one is (a piece with no place on the screen is a chip that cannot be picked).
      */
     private fun lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean) {
         val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
         sb.append("<div class=\"line sub\"$attrs><span class=icon>✓</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
-        sb.append("</div><div class=meta>${s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") { esc(it) } ?: "evidence 없음"}</div></div></div>")
+        val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
+        val held = when {
+            s.found.isEmpty() -> "evidence 없음"
+            !interactive -> s.found.joinToString(", ", prefix = "+ ") { esc(it) }
+            else -> s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
+        }
+        sb.append("</div><div class=meta>$held</div></div></div>")
         eventsBlock(sb, s.events, s.startedMs)
     }
 
@@ -1598,27 +1606,26 @@ object SitePages {
             var v=pl.querySelector('video'),frame=pl.querySelector('.frame'),cap=pl.querySelector('.caption'),heldCap=pl.querySelector('.caption.held'),still=pl.querySelector('img.still'),time=pl.querySelector('.time'),play=pl.querySelector('.play');
             var rows=[].slice.call(sc.querySelectorAll('.step[data-step],.sub[data-step]')),cards=[].slice.call(sc.querySelectorAll('.step')),segs=[].slice.call(pl.querySelectorAll('.segments i[data-step]'));
             var mine=rows.map(function(r){return byN(+r.dataset.step)}).filter(Boolean);
-            var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null,held=null,only=null;
+            var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null,held=null,pick=null;
             function end(){return to!=null?to:((v&&v.duration*1000)||0)}
             function mark(n){var s=byN(n),el=null;rows.forEach(function(r){if(r.dataset.step==n)el=r});var card=el&&(el.classList.contains('step')?el:el.closest('.step'));
               cards.forEach(function(c){c.classList.toggle('on',c===card)});rows.forEach(function(r){if(r.classList.contains('sub'))r.classList.toggle('on',r===el)});
               segs.forEach(function(g){g.classList.toggle('on',!!s&&g.dataset.step==s.card)});if(s&&cap)cap.textContent=s.no+'/'+s.total+' · '+s.text;if(s&&still&&s.thumb)still.src=s.thumb}
             // a step that only looked: the frame it read, with what it was held by drawn where it is on that screen
-            function boxes(s){[].slice.call(frame.querySelectorAll('.evbox')).forEach(function(b){b.remove()});if(!s||!v||!v.videoWidth||!s.boxes)return;
+            function boxes(s){[].slice.call(frame.querySelectorAll('.evbox')).forEach(function(b){b.remove()});if(!s||!v||!v.videoWidth||!s.boxes||pick==null)return;
               var k=Math.min(frame.clientWidth/v.videoWidth,frame.clientHeight/v.videoHeight),ox=(frame.clientWidth-v.videoWidth*k)/2,oy=(frame.clientHeight-v.videoHeight*k)/2;
-              s.boxes.forEach(function(b,i){if(only!=null&&only!=i)return;var d=document.createElement('div');d.className='evbox e'+i%4;
-                d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';frame.appendChild(d)})}
-            // the boxes carry no names (a list and its first cell start on one corner): each has a colour, and under the frame every piece of
-            // evidence is written in the colour of its box — a click on one leaves its box alone on the frame, another click brings the rest back
-            function hold(s){held=s;only=null;if(frame)boxes(s);if(!heldCap)return;heldCap.textContent='';if(!s)return;
-              heldCap.appendChild(document.createTextNode((s.rides>0?s.rides+'번이 끝난 화면에서 멈춤':s.rides===0?'앱이 열린 화면에서 멈춤':'이 스텝이 본 화면에서 멈춤')+(s.ev&&s.ev.length?'':' · evidence 없음')));var row=document.createElement('div');heldCap.appendChild(row);
-              (s.ev||[]).forEach(function(e){var at=-1;(s.boxes||[]).forEach(function(b,i){if(b.of.indexOf(e)>=0)at=i});var a=document.createElement(at<0?'span':'button');a.className='ev'+(at<0?'':' e'+at%4);a.textContent=e;
-                if(at>=0)a.addEventListener('click',function(){only=only===at?null:at;boxes(s);[].slice.call(heldCap.querySelectorAll('button.ev')).forEach(function(o){o.classList.toggle('on',o===a&&only!=null);o.classList.toggle('off',only!=null&&o!==a&&!o.classList.contains('e'+at%4))})});
-                row.appendChild(a)})}
+              s.boxes.forEach(function(b){if(b.of.indexOf(pick)<0)return;var d=document.createElement('div'),l=document.createElement('b');d.className='evbox'+((b.x0+b.x1)/2>v.videoWidth/2?' r':'')+(b.y0*k<18?' low':'');
+                d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';l.textContent=pick;d.appendChild(l);frame.appendChild(d)})}
+            // one piece of evidence at a time (a list and its first cell start on one corner, and two names there cover each other): the chip that is
+            // picked on the step's line — the first that has a place on the screen, until another is clicked
+            function chips(s){return s?[].slice.call(sc.querySelectorAll('.sub[data-step="'+s.n+'"] button.ev')):[]}
+            function hold(s,e){[].slice.call(sc.querySelectorAll('button.ev.on')).forEach(function(c){c.classList.remove('on')});held=s;var cs=chips(s);pick=s?(e!=null?e:cs.length?cs[0].textContent:null):null;
+              cs.forEach(function(c){c.classList.toggle('on',c.textContent===pick)});if(frame)boxes(s);
+              if(heldCap)heldCap.textContent=s?(s.rides>0?s.rides+'번이 끝난 화면에서 멈춤':s.rides===0?'앱이 열린 화면에서 멈춤':'이 스텝이 본 화면에서 멈춤')+' · '+(pick!=null?pick:s.ev&&s.ev.length?'+ '+s.ev.join(', '):'evidence 없음'):''}
             function seek(ms){v.currentTime=ms/1000;v.play().catch(function(){})}
-            function show(s){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s)}else{hold(null);seek(s.videoMs)}}
-            function go(n){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)show(s);else v.addEventListener('loadedmetadata',function(){show(s)},{once:true})}
-            rows.forEach(function(r){r.addEventListener('click',function(e){var x=e.target.closest('a,details,code,pre');if(x&&r.contains(x))return;var sub=e.target.closest('.sub[data-step]');if(sub&&sub!==r)return;chained(false);go(+r.dataset.step)})});
+            function show(s,e){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s,e)}else{hold(null);seek(s.videoMs)}}
+            function go(n,e){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)show(s,e);else v.addEventListener('loadedmetadata',function(){show(s,e)},{once:true})}
+            rows.forEach(function(r){r.addEventListener('click',function(e){var x=e.target.closest('a,details,code,pre');if(x&&r.contains(x))return;var sub=e.target.closest('.sub[data-step]');if(sub&&sub!==r)return;var chip=e.target.closest('button.ev');chained(false);go(+r.dataset.step,chip&&r.contains(chip)?chip.textContent:null)})});
             segs.forEach(function(s){s.addEventListener('click',function(){chained(false);go(+s.dataset.step)})});
             if(mine.length)mark(mine[0].n);
             if(!v)return;
@@ -1774,9 +1781,9 @@ $EV_JS
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
         .step .sub{margin:8px 0 0 26px;padding:6px 8px;border-radius:6px}.step .sub[data-step]{cursor:pointer}.step .sub .icon,.step.setup .sub .icon{width:18px;height:18px;font-size:10px;margin-top:2px;background:var(--okbg);color:var(--okfg)}.step .sub.on{background:var(--panel)}.step .sub+details.events{margin-left:68px}
-        .evbox{position:absolute;border:2px solid var(--c);border-radius:3px;pointer-events:none}.e0{--c:#2FA36B}.e1{--c:#8B5CF6}.e2{--c:#F08A24}.e3{--c:#2F8FE8}
-        .caption.held{margin-top:-8px}.caption.held:empty{display:none}.caption.held .ev{display:inline;width:auto;height:auto;font:inherit;color:var(--ink2);background:none;border:0;border-radius:0;padding:0;margin:0 10px 0 0;white-space:nowrap}
-        .caption.held button.ev{cursor:pointer}.caption.held button.ev:before{content:'';display:inline-block;width:8px;height:8px;border:2px solid var(--c);border-radius:2px;margin-right:5px;vertical-align:-1px}.caption.held button.ev.on:before{background:var(--c)}.caption.held button.ev.off{opacity:.4}
+        .evbox{position:absolute;border:2px solid var(--ok);border-radius:3px;pointer-events:none}.evbox b{position:absolute;left:-2px;bottom:100%;white-space:nowrap;background:var(--ok);color:#fff;font:500 10.5px/1.5 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 6px;border-radius:3px 3px 0 0}.evbox.r b{left:auto;right:-2px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 3px 3px}
+        .caption.held{margin-top:-8px;color:var(--okfg)}.caption.held:empty{display:none}
+        .sub .meta .ev{display:inline-block;font:inherit;line-height:1.5;color:var(--dim);background:none;border:1px solid var(--line2);border-radius:10px;padding:0 8px;margin:2px 6px 0 0;white-space:nowrap}.sub .meta button.ev{cursor:pointer}.sub .meta button.ev:hover{color:var(--fg)}.sub .meta button.ev.on{border-color:var(--ok);color:var(--okfg);background:var(--okbg)}.sub .meta span.ev{border-style:dashed}
         details.events{margin:8px 0 0 34px;cursor:auto}details.events summary{cursor:pointer;overflow-wrap:anywhere;font-size:12px;color:var(--dim);list-style:none;display:flex;gap:8px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace}details.events summary::-webkit-details-marker{display:none}details.events summary .k{color:var(--faint);flex-shrink:0}details.events summary .k::before{content:'▸ '}details.events[open] summary .k::before{content:'▾ '}
         .evlist{margin-top:6px;background:var(--code);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.ev{display:flex;gap:10px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5}.ev .at{color:var(--faint);min-width:44px;text-align:right;flex-shrink:0}.ev b{font-weight:500;flex-shrink:0}.ev b.auto{color:var(--faint);font-weight:400}.ev .params{color:var(--dim);overflow-wrap:anywhere}.ev .params .ga{color:var(--faint)}
         pre.log{margin:0;background:var(--logbg);color:var(--logfg);padding:10px 12px;border-radius:6px;font-size:11.5px;line-height:1.5;overflow:auto;max-height:260px;white-space:pre-wrap}
