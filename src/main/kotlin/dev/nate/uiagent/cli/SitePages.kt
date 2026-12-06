@@ -1589,7 +1589,7 @@ object SitePages {
      * to the end of its window and on to the next one that is open, the page scrolling to it; anything the reader
      * does to a player or a step ends that. The strip marks the section that is playing. A step that only looked
      * (`look`) does not play: its click stops the video on the frame it read — the end of the step, where its layout was
-     * taken — with its evidence boxed where it is on that screen ([boxesOf]; the boxes are in the device's pixels, which
+     * taken — with its evidence boxed where it is on that screen and the rest of the screen dimmed ([boxesOf]; the boxes are in the device's pixels, which
      * are the recording's), until something plays again. While it plays, the row that is marked is the one whose
      * stretch it is in; the lines under a row have none.
      */
@@ -1781,7 +1781,7 @@ $EV_JS
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
         .step .sub{margin:8px 0 0 26px;padding:6px 8px;border-radius:6px}.step .sub[data-step]{cursor:pointer}.step .sub .icon,.step.setup .sub .icon{width:18px;height:18px;font-size:10px;margin-top:2px;background:var(--okbg);color:var(--okfg)}.step .sub.on{background:var(--panel)}.step .sub+details.events{margin-left:68px}
-        .evbox{position:absolute;border:2px solid var(--ok);border-radius:3px;pointer-events:none}.evbox b{position:absolute;left:-2px;bottom:100%;white-space:nowrap;background:var(--ok);color:#fff;font:500 10.5px/1.5 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 6px;border-radius:3px 3px 0 0}.evbox.r b{left:auto;right:-2px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 3px 3px}
+        .evbox{position:absolute;box-sizing:border-box;border:3px solid #12C27A;border-radius:4px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.5)}.evbox b{position:absolute;left:-3px;bottom:100%;white-space:nowrap;background:#12C27A;color:#04130C;font:600 11.5px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 7px;border-radius:4px 4px 0 0}.evbox.r b{left:auto;right:-3px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 4px 4px}
         .caption.held{margin-top:-8px;color:var(--okfg)}.caption.held:empty{display:none}
         .sub .meta .ev{display:inline-block;font:inherit;line-height:1.5;color:var(--dim);background:none;border:1px solid var(--line2);border-radius:10px;padding:0 8px;margin:2px 6px 0 0;white-space:nowrap}.sub .meta button.ev{cursor:pointer}.sub .meta button.ev:hover{color:var(--fg)}.sub .meta button.ev.on{border-color:var(--ok);color:var(--okfg);background:var(--okbg)}.sub .meta span.ev{border-style:dashed}
         details.events{margin:8px 0 0 34px;cursor:auto}details.events summary{cursor:pointer;overflow-wrap:anywhere;font-size:12px;color:var(--dim);list-style:none;display:flex;gap:8px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace}details.events summary::-webkit-details-marker{display:none}details.events summary .k{color:var(--faint);flex-shrink:0}details.events summary .k::before{content:'▸ '}details.events[open] summary .k::before{content:'▾ '}
