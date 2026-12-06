@@ -226,18 +226,18 @@ class SiteTest {
         val page = File(site, "list/toggle.html").readText()
         val first = page.substringAfter("<div class=\"step passed\" data-step=1 data-video-ms=0>").substringBefore("<div class=\"step passed\" data-step=3")
         assertTrue("→ 리스트로 보기 · evidence 없음 · 3.0s" in first, "the step that did something is the row, as it was")
-        assertTrue("<div class=\"line sub\" data-step=2 data-video-ms=3000>" in first && "+ 그리드로 보기</div>" in first, "what only looked is a line under it, with what it was held by and no time: $first")
+        assertTrue("<div class=\"line sub\" data-step=2 data-video-ms=3000>" in first && "<div class=meta><button type=button class=ev>그리드로 보기</button></div>" in first, "what only looked is a line under it, with what it was held by — a chip to pick — and no time: $first")
         assertTrue("<div class=\"step passed\" data-step=2" !in page && "<div class=\"step passed\" data-step=4" !in page, "and not a row")
         val bar = page.substringAfter("<span class=segments>").substringBefore("</span>")
         assertTrue("data-step=1" in bar && "data-step=3" in bar && "data-step=2" !in bar && "data-step=4" !in bar, "the bar has a part a row: $bar")
-        assertTrue("\"card\":1,\"look\":true,\"rides\":1,\"ev\":[\"그리드로 보기\"],\"boxes\":[{\"x0\":600,\"y0\":300,\"x1\":700,\"y1\":400,\"label\":\"그리드로 보기\"}]" in page,
+        assertTrue("\"card\":1,\"look\":true,\"rides\":1,\"ev\":[\"그리드로 보기\"],\"boxes\":[{\"x0\":600,\"y0\":300,\"x1\":700,\"y1\":400,\"of\":[\"그리드로 보기\"]}]" in page,
             "the player is told where to stop and where the evidence is on that screen: " + page.substringAfter("const STEPS=").substringBefore(";(function"))
         assertTrue("\"n\":3" in page && "\"card\":3}" in page, "a step that did something plays as before")
         assertTrue("<div class=\"caption held\"></div>" in page && "스텝을 누르면 재생 · 화면만 본 스텝은 그 장면에서 멈춤" in page)
 
         val alone = File(site, "list/deeplink.html").readText()
         assertTrue("<div class=\"step passed\" data-step=1 data-video-ms=100>" in alone && "<div class=\"line sub\" data-step=2 data-video-ms=1200>" in alone, "with no step ahead of it, it is the row")
-        assertTrue("\"card\":1,\"look\":true,\"ev\":[\"보고싶어요\",\"보고싶어요=selected\"],\"boxes\":[{\"x0\":240,\"y0\":150,\"x1\":480,\"y1\":250,\"label\":\"보고싶어요=selected\"}]" in alone,
+        assertTrue("\"card\":1,\"look\":true,\"ev\":[\"보고싶어요\",\"보고싶어요=selected\"],\"boxes\":[{\"x0\":240,\"y0\":150,\"x1\":480,\"y1\":250,\"of\":[\"보고싶어요\",\"보고싶어요=selected\"]}]" in alone,
             "one box an element, named by the most that is said of it: " + alone.substringAfter("const STEPS=").substringBefore(";(function"))
     }
 
