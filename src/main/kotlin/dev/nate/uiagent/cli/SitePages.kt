@@ -1604,9 +1604,11 @@ object SitePages {
               segs.forEach(function(g){g.classList.toggle('on',!!s&&g.dataset.step==s.card)});if(s&&cap)cap.textContent=s.no+'/'+s.total+' · '+s.text;if(s&&still&&s.thumb)still.src=s.thumb}
             // a step that only looked: the frame it read, with what it was held by drawn where it is on that screen
             function boxes(s){[].slice.call(frame.querySelectorAll('.evbox')).forEach(function(b){b.remove()});if(!s||!v||!v.videoWidth||!s.boxes)return;
-              var k=Math.min(frame.clientWidth/v.videoWidth,frame.clientHeight/v.videoHeight),ox=(frame.clientWidth-v.videoWidth*k)/2,oy=(frame.clientHeight-v.videoHeight*k)/2;
-              s.boxes.forEach(function(b){var d=document.createElement('div'),l=document.createElement('b');d.className='evbox'+((b.x0+b.x1)/2>v.videoWidth/2?' r':'')+(b.y0*k<18?' low':'');
-                d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';l.textContent=b.label;d.appendChild(l);frame.appendChild(d)})}
+              var k=Math.min(frame.clientWidth/v.videoWidth,frame.clientHeight/v.videoHeight),ox=(frame.clientWidth-v.videoWidth*k)/2,oy=(frame.clientHeight-v.videoHeight*k)/2,named=[];
+              s.boxes.forEach(function(b){var d=document.createElement('div'),l=document.createElement('b'),right=(b.x0+b.x1)/2>v.videoWidth/2;d.className='evbox'+(right?' r':'')+(b.y0*k<18?' low':'');
+                d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';l.textContent=b.label;d.appendChild(l);frame.appendChild(d);
+                // two boxes that start on one line (a list and its first cell) would put their names on one spot: the later name stands beside the earlier
+                var dx=0,r=l.getBoundingClientRect();named.forEach(function(p){if(r.left<p.right&&p.left<r.right&&r.top<p.bottom&&p.top<r.bottom){dx+=right?p.left-r.right-4:p.right-r.left+4;l.style.transform='translateX('+dx+'px)';r=l.getBoundingClientRect()}});named.push(r)})}
             function hold(s){held=s;if(frame)boxes(s);if(heldCap)heldCap.textContent=s?(s.rides>0?s.rides+'번이 끝난 화면에서 멈춤':s.rides===0?'앱이 열린 화면에서 멈춤':'이 스텝이 본 화면에서 멈춤')+' · '+(s.ev&&s.ev.length?'+ '+s.ev.join(', '):'evidence 없음'):''}
             function seek(ms){v.currentTime=ms/1000;v.play().catch(function(){})}
             function show(s){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s)}else{hold(null);seek(s.videoMs)}}
