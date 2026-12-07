@@ -137,6 +137,28 @@ object SitePages {
     private fun clock(ms: Long): String = "${ms / 60000}:${"%02d".format((ms / 1000) % 60)}"
     private fun up(feature: String) = if (feature.isEmpty()) "" else "../".repeat(feature.count { it == '/' } + 1)
     private fun pageOf(r: ResultJson.Result) = r.id + ".html"
+    /**
+     * The page of a check that is read apart from its scenario ([apart]) — the [section]th of the run's sections —
+     * next to the scenario's own, whose frames and video it plays: `<feature>/<name>.<state>.check2.html`.
+     */
+    private fun checkPageOf(r: ResultJson.Result, section: Int) = "${r.id}.check$section.html"
+    /**
+     * A check of [row] that has a page of its own: one that is another screen's — it opened that screen to see what
+     * the scenario changed ([Site.Row.away]), or is a file of that screen the scenario handed over to. The scenario
+     * runs it between its own sections; it is read by itself, after the change it came to see.
+     */
+    private fun apart(row: Site.Row, c: Site.Check) = c in row.away || c.handed
+    /** The check of [row] that [sec] of its timeline [t] is; null for the preparation, or a run that is not the one the row is told by. */
+    private fun checkAt(row: Site.Row, t: ResultJson.Result, sec: ResultJson.Section): Site.Check? =
+        if (t === row.timeline) t.tests.indexOf(sec).takeIf { it >= 0 }?.let(row.checks::getOrNull) else null
+    /** [sectionOf] the other way: the section of [row]'s timeline that its check [c] is. */
+    private fun sectionAt(row: Site.Row, c: Site.Check): Int? {
+        val t = row.timeline
+        return row.checks.indexOf(c).takeIf { it >= 0 }?.let(t.tests::getOrNull)?.let(t.sections::indexOf)?.takeIf { it >= 0 }
+    }
+    /** Where a check another screen's scenario left on a place ([Site.Link]) is read with its steps: its own page — the scenario's, for one without. */
+    private fun checkHref(l: Site.Link): String =
+        l.check?.takeIf { apart(l.row, it) }?.let { sectionAt(l.row, it) }?.let { checkPageOf(l.row.result, it) } ?: pageOf(l.row.result)
     /** The scenario's own page under [out]: `<feature>/<name>.<state>.html`. */
     fun pageFile(out: File, r: ResultJson.Result) = File(out, pageOf(r))
     private fun chip(kind: Site.Kind, text: String = tx.kind(kind)) = "<span class=\"chip ${kind.cls}\">${esc(text)}</span>"
@@ -719,7 +741,7 @@ object SitePages {
         val r = l.row.result
         val k = when (l.status) { "PASSED" -> Site.Kind.PASSED; "FAILED" -> Site.Kind.FAILED; else -> Site.Kind.SETUP }.cls
         val q = listOf(l.row.title, r.title, r.name, l.check?.title ?: "").joinToString(" ").lowercase()
-        sb.append("<tr class=\"sub $k\" data-q=\"${attr(q)}\" data-ev=\"  \"><td><i class=\"dot $k\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(pageOf(r))}\">${esc(fromPath(l))}</a></td>")
+        sb.append("<tr class=\"sub $k\" data-q=\"${attr(q)}\" data-ev=\"  \"><td><i class=\"dot $k\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(checkHref(l))}\">${esc(fromPath(l))}</a></td>")
         sb.append("<td class=dim>${esc(l.check?.appState ?: stateOf(r))}</td><td colspan=3><span class=cl><span class=\"${cls(l.status)}\">${icon(l.status)}<span>${esc(plain(l.text))}")
         if (l.status == "FAILED") l.check?.let { whyNot(l.row, it) }?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
         sb.append("</span></span></span></td><td class=\"r dim\"></td></tr>")
@@ -997,7 +1019,7 @@ object SitePages {
         sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, one)}><h3><span class=cgt>${tx.changes}</span><span class=hn>${seen.size}${if (failed > 0) " · <b class=bad>${tx.failed} $failed</b>" else ""}</span></h3><div class=ways>")
         for (l in seen) {
             val mode = modeOf(l)
-            sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\" title=\"${tx.changeScenario}\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
+            sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + checkHref(l))}\" title=\"${tx.checkStepsVideo}\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
             // what the check was handed to look for, after its sentence: `작품 치이카와`
             val given = l.check?.given.orEmpty().entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
             sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(l.text, u, pages, here)}$given${l.check?.appState?.let { " <span class=to>${tx.asAccount(esc(it))}</span>" } ?: ""}")
@@ -1251,7 +1273,7 @@ object SitePages {
         sb.append("<header><div class=row><h1>${esc(r.title)}</h1>")
         if (rec != null) sb.append(chip(Site.Kind.FAILED, "${tx.recordFailed} · ${rec.failedStepOf?.let { at(rec, it) } ?: "${rec.failedStep ?: rec.steps.size}/${rec.steps.size}"}"))
         else {
-            sb.append(chip(row.kind, replayStatus))
+            sb.append(verdictChips(row, r, replayStatus))
             if (row.recordFailed) sb.append(chip(Site.Kind.FAILED, tx.recordFailed))
         }
 
@@ -1300,9 +1322,9 @@ object SitePages {
             sb.append("</aside></div>")
         } else {
             sb.append("<section class=\"steps grouped\"><h2>$heading<span class=hint>${tx.perSectionVideo} · $hint</span></h2>")
-            flowStrip(sb, t, playable = video != null)
+            flowStrip(sb, t, playable = video != null, row = row)
             setupRow(sb, t)
-            timeline(sb, t, filmAt = rec?.failedStep, film = frames.actions, players = Players(video, thumbs))
+            timeline(sb, t, filmAt = rec?.failedStep, film = frames.actions, players = Players(video, thumbs), row = row)
             if (video != null) sb.append("<div class=whole><span class=dim>${tx.oneVideoFile}</span><a class=btn href=\"${attr(video)}\" download>${tx.downloadWholeMp4}</a></div>")
             sb.append("</section>")
         }
@@ -1324,7 +1346,120 @@ object SitePages {
         val file = pageFile(out, r)
         file.parentFile?.mkdirs()
         file.writeText(sb.toString())
+        // the checks it left on other screens, each on a page of its own
+        t.sections.forEachIndexed { i, sec ->
+            val c = checkAt(row, t, sec)?.takeIf { apart(row, it) } ?: return@forEachIndexed
+            File(out, checkPageOf(r, i)).writeText(renderCheck(row, t, i, c, app, run.date, video, thumbs, filmAt = rec?.failedStep, film = frames.actions))
+        }
         return file
+    }
+
+    /**
+     * `PASSED · 구간 2/2` and, beside it, `변경 확인 1/1`: a scenario whose checks on other screens are read apart
+     * ([apart]) says how it went on its own screen and how many of those places showed the change — a failure that
+     * is only theirs is said on their chip. Any other scenario says [whole], as it always did.
+     */
+    private fun verdictChips(row: Site.Row, r: ResultJson.Result, whole: String): String {
+        val away = row.checks.filter { apart(row, it) }
+        if (away.isEmpty() || r !== row.timeline) return chip(row.kind, whole)
+        val own = row.checks - away.toSet()
+        val failedAway = away.count { it.status == "FAILED" }
+        val seen = "${tx.changes} ${away.count { it.status == "PASSED" }}/${away.size}"
+        val ownFailed = own.any { it.status == "FAILED" }
+        val here = when {
+            ownFailed || r.status !in setOf("PASSED", "FAILED") -> chip(row.kind, whole)
+            else -> chip(Site.Kind.PASSED, "${if (failedAway == 0) "PASSED · " else ""}${tx.sections} ${own.count { it.status == "PASSED" }}/${own.size}")
+        }
+        return here + when {
+            failedAway > 0 -> chip(Site.Kind.FAILED, (if (ownFailed) "" else "FAILED · ") + seen)
+            away.all { it.status == "PASSED" } -> "<span class=\"chip chgc\">${esc(seen)}</span>"
+            else -> chip(Site.Kind.SETUP, seen)
+        }
+    }
+
+    /** The arrow between two blocks of a page that reads a change and its checks apart: what comes next, and why ([label]). */
+    private fun connector(sb: StringBuilder, label: String, dashed: Boolean = false) {
+        sb.append("<div class=\"conn${if (dashed) " dashed" else ""}\" aria-hidden=${if (label.isEmpty()) "true" else "false"}><span>$label</span></div>")
+    }
+
+    /** A check's name as its line and its page read it: the place and, set apart, what is looked at there — `프로필 › 좋아요 › 좋아한 인물 › <b>새 좋아요</b>`. */
+    private fun checkName(row: Site.Row, c: Site.Check): Pair<String?, String> {
+        val name = c.name ?: row.title
+        if (c.handed) return name.substringBeforeLast(" › ", "").ifEmpty { null } to name.substringAfterLast(" › ")
+        val own = tree[Mentions.norm(row.result.feature)]
+        return c.mentions.firstNotNullOfOrNull { m -> tree[m]?.takeIf { it !== own } }?.let { pathName(it.feature) } to name
+    }
+
+    /**
+     * 변경 확인 on the page of the scenario that makes the change: the checks it left on other screens at this point
+     * of its flow, a line each — the place, what was seen there and what it was handed, whether it passed — and a
+     * link to that check's own page, where its steps and its part of the video are. Their steps are not read here.
+     */
+    private fun checkRows(sb: StringBuilder, row: Site.Row, r: ResultJson.Result, block: List<ResultJson.Section>) {
+        val failed = block.count { it.status == "FAILED" }
+        sb.append("<section class=\"blk chg ckb\" id=chk-${r.sections.indexOf(block[0])}><h3><span class=cgt>${tx.changes}</span><span class=hn>${block.size}${if (failed > 0) " · <b class=bad>${tx.failed} $failed</b>" else ""}</span><span class=ckh>${tx.seenElsewhere}</span></h3><div class=\"ways ckr\">")
+        for (sec in block) {
+            val c = checkAt(row, r, sec) ?: continue
+            val (place, what) = checkName(row, c)
+            val steps = r.steps.filter { it.n in sec.from..sec.to }
+            val took = if (sec.status == "SKIPPED") tx.notRun else "%.1fs".format(steps.sumOf { it.durationMs } / 1000.0)
+            val given = c.given.entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
+            sb.append("<a class=\"ckw ${cls(sec.status)}\" href=\"${attr(up(r.feature) + checkPageOf(r, r.sections.indexOf(sec)))}\">${icon(sec.status)}<span class=ckm><span class=ckp>${place?.let { "${esc(it)} › " } ?: ""}<b>${esc(what)}</b></span>")
+            sb.append("<span class=cks>${esc(plain(c.description))}$given</span>")
+            if (sec.status == "FAILED") whyNot(row, c)?.let { sb.append("<span class=reason>${esc(it)}</span>") }
+            sb.append("</span><span class=cgo>${esc(took)} →</span></a>")
+        }
+        sb.append("</div></section>")
+    }
+
+    /**
+     * The page of a check read apart from its scenario ([apart]): the change it came to see first — the section of
+     * the scenario that made it, what that section says and what it handed over, a link to the scenario — then, after
+     * it, the check as a scenario of its own place: how it started, its steps, and its part of the run's recording.
+     * A check the change's failure kept from running says so, with the steps it would have done.
+     */
+    private fun renderCheck(row: Site.Row, t: ResultJson.Result, section: Int, c: Site.Check, app: String, date: String, video: String?, thumbs: Map<Int, String>, filmAt: Int?, film: List<Frame>): String {
+        val r = row.result
+        val sec = t.sections[section]
+        val u = up(r.feature)
+        val steps = t.steps.filter { it.n in sec.from..sec.to }
+        val ran = sec.status != "SKIPPED"
+        val (place, what) = checkName(row, c)
+        val placeFeature = if (c.handed) sec.file?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() } else c.mentions.firstOrNull { tree[it] != null && tree[it] !== tree[Mentions.norm(r.feature)] }
+        val placeLink = placeFeature?.let { f -> tree[Mentions.norm(f)]?.let { "<a href=\"${attr(u + screenHref(it.feature))}\">${esc(place ?: pathName(it.feature))}</a>" } } ?: place?.let { "<span>${esc(it)}</span>" }
+        val sb = StringBuilder()
+        head(sb, what, u)
+        sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span>${placeLink?.let { "$it<span>/</span>" } ?: ""}<b>${esc(what)}</b></nav><span class=right>${esc(date)}</span></div></div><main class=detail>")
+        val verdict = when (sec.status) {
+            "PASSED" -> chip(Site.Kind.PASSED, "PASSED · ${steps.count { it.status == "PASSED" }}/${steps.size}")
+            "FAILED" -> chip(Site.Kind.FAILED, "FAILED · ${steps.firstOrNull { it.status == "FAILED" }?.let { "${noOf(t, it)}/${steps.size}" } ?: "${steps.size}"}")
+            else -> chip(Site.Kind.SETUP, tx.notRun)
+        }
+        sb.append("<header><div class=row><h1>${esc(what)}</h1>$verdict<span class=right>${esc(hm(t.startedAt))}${if (ran) " · ${"%.1fs".format(steps.sumOf { it.durationMs } / 1000.0)}" else ""}</span></div>")
+        if (c.description.isNotEmpty()) sb.append("<p class=desc>${esc(plain(c.description))}</p>")
+        sb.append("<div class=row><span class=right><span class=dim>${esc(".simul/scenarios/${sec.file ?: r.file}")}</span></span></div></header>")
+
+        // ---- the change, then the check
+        sb.append("<div class=chain>")
+        val change = row.checks.take(row.checks.indexOf(c).coerceAtLeast(0)).lastOrNull { !apart(row, it) && it.title != null }
+        val changeStatus = change?.status ?: if (ran) "PASSED" else "FAILED"
+        val at = change?.let { sectionAt(row, it) }?.let { "#sec-$it" } ?: ""
+        val given = c.given.entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
+        sb.append("<a class=\"csrc ${cls(changeStatus)}\" href=\"${attr(u + pageOf(r) + at)}\"><span class=cgt>${tx.change}</span><span class=csm><span class=csp>${icon(changeStatus)}${esc(pathName(r.feature))} › ${change?.title?.let { "${esc(row.title)} › <b>${esc(it)}</b>" } ?: "<b>${esc(row.title)}</b>"}</span>")
+        sb.append("<span class=css>${esc(plain(change?.description?.takeIf { it.isNotEmpty() } ?: t.description))}$given</span></span><span class=cgo>${tx.changeScenario} →</span></a>")
+        connector(sb, if (ran) startOf(t, sec) else tx.notRunAfterFailure, dashed = !ran)
+        sb.append("<div class=cols${if (ran) " data-scope" else ""}><section class=steps><h2>STEPS</h2>")
+        stepRows(sb, t, steps, cardsOf(t), interactive = ran, filmAt = filmAt, film = film)
+        sb.append("</section>")
+        if (ran) {
+            sb.append("<aside class=replay><h2>REPLAY · ${esc(hm(t.startedAt))}</h2>")
+            player(sb, t, steps, video, thumbs, clip = true, footer = "<div class=dim>${if (video != null) tx.hintPlay else tx.hintStill}</div>")
+            sb.append("</aside>")
+        }
+        sb.append("</div></div>")
+        sb.append("<script>const STEPS=").append(stepsJson(t, thumbs)).append(";const T=").append(playerText()).append(";").append(JS).append("</script>")
+        sb.append("</main><footer class=dim>generated by simul $AGENT_VERSION</footer></body></html>\n")
+        return sb.toString()
     }
 
     /** What the players of a page play: the run's mp4 (null without a recording — then each step's frame, [thumbs]). */
@@ -1376,11 +1511,21 @@ object SitePages {
      * ([playable]) a button plays them through — each section's part of the video in its own block, one after the
      * other, the page following — as the one flow they are.
      */
-    private fun flowStrip(sb: StringBuilder, r: ResultJson.Result, playable: Boolean) {
+    private fun flowStrip(sb: StringBuilder, r: ResultJson.Result, playable: Boolean, row: Site.Row? = null) {
         if (r.sections.size < 2) return
         var order = 0
         sb.append("<nav class=flow aria-label=\"${tx.sectionFlow}\">")
+        // the checks it left on other screens, one after the other, are one chip: they are read on pages of their own
+        val away = if (row == null) emptySet() else r.sections.filter { sec -> checkAt(row, r, sec)?.let { apart(row, it) } == true }.toSet()
         r.sections.forEachIndexed { i, sec ->
+            if (sec in away) {
+                if (r.sections.getOrNull(i - 1) in away) return@forEachIndexed
+                val block = r.sections.drop(i).takeWhile { it in away }
+                val failed = block.count { it.status == "FAILED" }
+                if (i > 0) sb.append("<i>→</i>")
+                sb.append("<a class=\"chg${if (failed > 0) " failed" else ""}\" href=\"#chk-$i\">${tx.changes} <b>${block.size}</b>${if (failed > 0) " · ${tx.failed} $failed" else ""}</a>")
+                return@forEachIndexed
+            }
             if (i > 0) sb.append("<i>→</i>")
             val took = if (sec.status == "SKIPPED") "" else "<span>${"%.1fs".format(r.steps.filter { it.n in sec.from..sec.to }.sumOf { it.durationMs } / 1000.0)}</span>"
             sb.append("<a class=\"${cls(sec.status)}${if (sec.preparation) " prep" else ""}\" href=\"#sec-$i\">${if (sec.preparation) "" else "<b>${++order}</b>"}${esc(sec.name)}$took</a>")
@@ -1408,19 +1553,34 @@ object SitePages {
      * The preparation (`setup: ensure`) stands ahead of them unnumbered — it tests nothing — with what the model found or
      * did, folded when there was nothing to do. A section an earlier failure kept from running is folded too.
      */
-    private fun timeline(sb: StringBuilder, r: ResultJson.Result, interactive: Boolean = true, filmAt: Int? = null, film: List<Frame> = emptyList(), players: Players? = null) {
+    private fun timeline(sb: StringBuilder, r: ResultJson.Result, interactive: Boolean = true, filmAt: Int? = null, film: List<Frame> = emptyList(), players: Players? = null, row: Site.Row? = null) {
         // the folded replay under a failed recording has no row for the launch: what only looked ahead of its first step is a row there
         val cards = if (interactive) cardsOf(r) else cardsOf(r, launchRow = false)
-        fun rows(steps: List<ResultJson.Step>, prep: Boolean = false) {
-            for (s in steps) if (cards.row(s.n)) stepRow(sb, r, s, interactive, if (s.n == filmAt) film else emptyList(), prep, under = steps.filter { it.n != s.n && cards.hostOf(it.n) == s.n })
-        }
+        fun rows(steps: List<ResultJson.Step>, prep: Boolean = false) = stepRows(sb, r, steps, cards, interactive, filmAt, film, prep)
         if (r.sections.isEmpty()) { rows(r.steps); return }
         var order = 0
         // With players every section is a block of the page's full width, one under the other: its steps with the
         // room to read them — the Firebase events under a step are long lines — and its video beside them. Side by
         // side, three or four to a row, the events could not be read (nate, 2026-11-18).
-        if (players != null) sb.append("<div class=secgrid>")
-        for (sec in r.sections) {
+        // The checks the scenario left on other screens ([apart]) are not blocks of its page: where they ran there is
+        // a line each, with a link to the check's own page (nate, 2026-12-07) — the change is read here, what it left
+        // elsewhere there. The blocks are then joined by arrows that say what comes next, in the order they ran.
+        val away = if (row == null || players == null) emptySet() else r.sections.filter { sec -> checkAt(row, r, sec)?.let { apart(row, it) } == true }.toSet()
+        val blocks = buildList<List<ResultJson.Section>> {
+            for (sec in r.sections) if (sec in away && lastOrNull()?.first() in away) set(lastIndex, last() + sec) else add(listOf(sec))
+        }
+        if (players != null) sb.append("<div class=\"secgrid${if (away.isNotEmpty()) " chain" else ""}\">")
+        blocks.forEachIndexed { b, block ->
+            val sec = block[0]
+            if (away.isNotEmpty() && b > 0) {
+                val before = blocks[b - 1]
+                connector(sb, when {
+                    sec in away -> tx.showsElsewhere
+                    before[0] in away && sec.status != "SKIPPED" -> if (before.any { it.status == "FAILED" }) tx.afterFailedCheck else tx.afterChecks
+                    else -> ""
+                })
+            }
+            if (sec in away) { checkRows(sb, row!!, r, block); return@forEachIndexed }
             val steps = r.steps.filter { it.n in sec.from..sec.to }
             val ran = sec.status != "SKIPPED"
             val did = steps.sumOf { it.actions.size }
@@ -1455,6 +1615,11 @@ object SitePages {
             sb.append("</div></details>")
         }
         if (players != null) sb.append("</div>")
+    }
+
+    /** The rows of [steps]: one for each step that stands by itself ([cards]), with the steps that only looked after it under it. */
+    private fun stepRows(sb: StringBuilder, r: ResultJson.Result, steps: List<ResultJson.Step>, cards: Cards, interactive: Boolean = true, filmAt: Int? = null, film: List<Frame> = emptyList(), prep: Boolean = false) {
+        for (s in steps) if (cards.row(s.n)) stepRow(sb, r, s, interactive, if (s.n == filmAt) film else emptyList(), prep, under = steps.filter { it.n != s.n && cards.hostOf(it.n) == s.n })
     }
 
     /**
@@ -1791,6 +1956,18 @@ $EV_JS
         section.steps h2,aside.replay h2{font-size:13px;color:var(--dim);letter-spacing:.04em;margin-bottom:4px}section.steps h2 .hint{margin-left:12px;font-weight:400;font-size:12px;letter-spacing:0}
         .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}.flow>i{font-style:normal;color:var(--faint)}.flow a{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--dim);text-decoration:none}.flow a b{font-weight:600}.flow a span{font-size:11.5px;opacity:.75}
         .flow a.passed{background:var(--okbg);border-color:transparent;color:var(--okfg)}.flow a.failed{background:var(--failbg);border-color:var(--fail);color:var(--failfg)}.flow a.skipped{background:transparent;border-style:dashed}.flow a.prep.passed{background:var(--chipbg);color:var(--dim)}.flow a.on{outline:2px solid var(--fg);outline-offset:1px}.flow .chain{flex:0 0 auto;margin-left:auto;padding:4px 12px;font-size:12.5px}
+        .chip.chgc{color:var(--chg);background:var(--chgbg)}.flow a.chg{background:var(--chgbg);border-color:color-mix(in srgb,var(--chg) 45%,var(--line));color:var(--chg)}.flow a.chg.failed{background:var(--failbg);border-color:var(--fail);color:var(--failfg)}
+        .chain{display:flex;flex-direction:column;gap:0}.secgrid.chain{padding-left:0;gap:0}.secgrid.chain::before{display:none}.secgrid.chain .sec>summary .ord{position:static}
+        .conn{position:relative;min-height:34px;margin:0 0 6px 23px;border-left:2px solid var(--line2);display:flex;align-items:center}.conn::after{content:'';position:absolute;left:-6px;bottom:-1px;border:5px solid transparent;border-top:7px solid var(--line2);border-bottom:0}
+        .conn span{margin-left:14px;padding:6px 0;font-size:12px;color:var(--faint)}.conn span code{font-size:11.5px}.conn.dashed{border-left-style:dashed}
+        .csrc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:12px 14px;border-radius:10px;text-decoration:none;color:var(--ink2);background:var(--chgbg);border:1px solid color-mix(in srgb,var(--chg) 35%,var(--line));box-shadow:inset 3px 0 0 var(--chg)}
+        .csrc:hover{border-color:var(--chg)}.csrc .cgt{align-self:start;margin-top:1px}.csm{display:flex;flex-direction:column;gap:3px;min-width:0}.csp{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px}.csp b{color:var(--fg);font-weight:600}
+        .csp .ic.passed{background:none;color:var(--ok)}.css{font-size:13px;color:var(--dim)}.csrc.failed{background:var(--failbg);border-color:var(--fail);box-shadow:inset 3px 0 0 var(--fail)}.csrc.failed .csp,.csrc.failed .csp b{color:var(--failfg)}
+        .cgo{font-size:12px;color:var(--faint);white-space:nowrap}.csrc:hover .cgo,.ckw:hover .cgo{color:var(--fg)}.csrc:focus-visible,.ckw:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+        .ckb{gap:6px;scroll-margin-top:12px}.ckb>h3{display:flex;align-items:center;flex-wrap:wrap;gap:4px 0}.ckh{margin-left:12px;font-weight:400;letter-spacing:0;color:var(--faint)}.ckr{overflow:hidden}
+        .ckw{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 12px;text-decoration:none;color:var(--ink2)}.ckw+.ckw{border-top:1px solid color-mix(in srgb,var(--chg) 22%,var(--line))}.ckw:hover{background:color-mix(in srgb,var(--chg) 9%,transparent)}
+        .ckm{display:flex;flex-wrap:wrap;gap:2px 12px;min-width:0;font-size:13px}.ckp b{color:var(--fg);font-weight:600}.cks{color:var(--dim)}.ckw .reason{flex-basis:100%;font-size:12.5px;color:var(--failfg)}.ckw.failed .ckp,.ckw.failed .ckp b{color:var(--failfg)}
+        @media(max-width:560px){.csrc{grid-template-columns:auto minmax(0,1fr)}.csrc .cgo{grid-column:2}.ckw{grid-template-columns:18px minmax(0,1fr)}.ckw .cgo{grid-column:2}}
         .secgrid{position:relative;display:flex;flex-direction:column;gap:12px;padding-left:36px}.secgrid::before{content:'';position:absolute;left:11px;top:18px;bottom:18px;width:2px;background:var(--line2)}
         .secgrid details.sec{position:relative;min-width:0;container:sec/inline-size;scroll-margin-top:12px}.secgrid details.sec+details.sec{margin:0}.secgrid .sec>summary .ord{position:absolute;left:-36px;top:11px}
         .scols{display:flex;gap:16px;align-items:flex-start}.ssteps{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:10px}.scols .player{flex:0 0 240px;padding:10px;gap:8px;position:sticky;top:12px}.scols .caption{font-size:10.5px}.scols .play{width:28px;height:28px}

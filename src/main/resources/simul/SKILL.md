@@ -587,7 +587,8 @@ The title just rated comes first in the area.
   being looked at, or leave what was written undeleted. The scenario is FAILED all the same.
 - The report reads and counts that check only on the screen it shows on: in **"Change checks"** at the top of the place it was seen, by the
   name of the section that made the change (`Title detail › Rate`) and the sentence seen there. The screen that makes the change keeps only
-  the sections that happen there (Rate, Delete).
+  the sections that happen there (Rate, Delete). The check's steps and its part of the video are on a page of its own, which starts with
+  the change it came to see; the page of the scenario that makes the change has a line for it where it ran, with whether it passed.
 - Whether a screen that was open **has changed when come back to** is a scenario of the screen that shows it. Leave that screen, make the
   change, and come back.
 - What happens **when what showed there is tapped** is a scenario of the screen that shows it too. Do not chain it to the scenario that

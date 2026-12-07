@@ -87,6 +87,13 @@ sealed class ReportText(
     abstract fun openThen(address: String, moves: String): String
     abstract val changes: String
     abstract val changeScenario: String
+    /** The block of a check's own page that says what it came to see: the change made on another screen. */
+    abstract val change: String
+    abstract val checkStepsVideo: String
+    abstract val seenElsewhere: String
+    abstract val showsElsewhere: String
+    abstract val afterChecks: String
+    abstract val afterFailedCheck: String
     abstract fun asAccount(account: String): String
     abstract val preparation: String
     abstract fun opensByEntryOf(screen: String): String
@@ -241,6 +248,12 @@ sealed class ReportText(
         override fun openThen(address: String, moves: String) = "open $address, then $moves"
         override val changes = "Change checks"
         override val changeScenario = "The scenario that makes this change"
+        override val change = "Change"
+        override val checkStepsVideo = "This check's steps and video"
+        override val seenElsewhere = "seen on other screens · open one for its steps and video"
+        override val showsElsewhere = "whether the change shows on other screens"
+        override val afterChecks = "then, after the checks"
+        override val afterFailedCheck = "then, though a check failed"
         override fun asAccount(account: String) = "as $account"
         override val preparation = "Preparation"
         override fun opensByEntryOf(screen: String) = "opens by the entry of $screen"
@@ -387,6 +400,12 @@ sealed class ReportText(
         override fun openThen(address: String, moves: String) = "$address 를 열고 $moves"
         override val changes = "변경 확인"
         override val changeScenario = "이 변경을 하는 시나리오"
+        override val change = "변경"
+        override val checkStepsVideo = "이 확인의 스텝과 영상"
+        override val seenElsewhere = "다른 화면에서 본 것 · 누르면 그 확인의 스텝과 영상"
+        override val showsElsewhere = "바꾼 것이 다른 화면에 나오는지"
+        override val afterChecks = "확인이 끝난 뒤 이어서"
+        override val afterFailedCheck = "확인이 실패해도 이어서"
         override fun asAccount(account: String) = "$account 계정으로"
         override val preparation = "준비"
         override fun opensByEntryOf(screen: String) = "${screen}의 진입으로 연다"

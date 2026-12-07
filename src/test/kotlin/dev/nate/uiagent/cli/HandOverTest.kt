@@ -357,7 +357,7 @@ class HandOverTest {
         // the place the check is of heads with it: where the change is made, the sentence seen here, what it was handed
         val page = day.walkTopDown().filter { it.name == "_screen.html" }.map { it.readText() }.first { "<b class=fn>포스터</b>" in it }
         assertTrue("<span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>" +
-            "<a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a>" +
+            "<a class=ip href=\"../작품상세/rating.check1.html\" title=\"이 확인의 스텝과 영상\">작품상세 › <b>평가</b></a>" +
             "<span class=it>영역 맨 앞에 나온다.<span class=cgv>작품 치이카와</span></span></div>" in page, page.substringAfter("변경 확인").take(700))
         assertTrue("다른 화면의 변경 반영" !in page && "이 화면 집계에서 제외" !in page, "it is this place's check, counted here")
         // the file beside the check is a scenario of its own: it says nothing of where its data came from
@@ -368,9 +368,25 @@ class HandOverTest {
         // where the change is made, the scenario is one line: what it does there, and how many places it was seen on
         val source = File(day, "작품상세/_screen.html").readText()
         assertTrue("변경 확인 <b>1</b>" in source && "영역 맨 앞에" !in source.substringBefore("<script>").substringAfter("</nav>"), "the check is read on its place, not here")
-        // the scenario's own page has every step it did, the check's under the check's name
-        val steps = File(day, "작품상세/rating.html").readText()
-        assertTrue("<span class=stitle>활동 › 평가 › 새 평가</span>" in steps, steps.substringAfter("stitle").take(300))
+        // the scenario's own page reads what it does on its screen, in order — and where the check ran, a line that
+        // says the place, what was seen there and whether it passed, and goes to the check's own page
+        val steps = File(day, "작품상세/rating.html").readText().substringBefore("<script>")
+        assertTrue("<span class=stitle>활동 › 평가 › 새 평가</span>" !in steps && "\"치이카와\"" !in steps, "the check's steps are not read here")
+        assertTrue("<span class=\"chip passed\">PASSED · 구간 2/2</span><span class=\"chip chgc\">변경 확인 1/1</span>" in steps, steps.substringAfter("<h1>").take(300))
+        assertTrue("<a class=\"passed\" href=\"#sec-0\"><b>1</b>평가<span>0.5s</span></a><i>→</i><a class=\"chg\" href=\"#chk-1\">변경 확인 <b>1</b></a><i>→</i><a class=\"passed\" href=\"#sec-2\"><b>2</b>삭제" in steps, steps.substringAfter("<nav class=flow").take(500))
+        val line = "<div class=\"conn\" aria-hidden=false><span>바꾼 것이 다른 화면에 나오는지</span></div><section class=\"blk chg ckb\" id=chk-1><h3><span class=cgt>변경 확인</span><span class=hn>1</span>"
+        assertTrue(line in steps, steps.substringAfter("secgrid").take(200))
+        assertTrue("<a class=\"ckw passed\" href=\"../작품상세/rating.check1.html\"><i class=\"ic passed\">✓</i><span class=ckm><span class=ckp>활동 › 평가 › <b>새 평가</b></span>" +
+            "<span class=cks>영역 맨 앞에 나온다.<span class=cgv>작품 치이카와</span></span></span><span class=cgo>0.5s →</span></a>" in steps, steps.substringAfter("ckr").take(500))
+        assertTrue("<div class=\"conn\" aria-hidden=false><span>확인이 끝난 뒤 이어서</span></div><details class=\"sec passed\" id=sec-2" in steps, "then the section that puts it back")
+        // the check's own page: the change it came to see — a link to the section that made it — then the check, started at its place
+        val check = File(day, "작품상세/rating.check1.html").readText().substringBefore("<script>")
+        assertTrue("<nav class=crumbs><a href=\"../index.html\">app</a><span>/</span><a href=\"../활동/_screen.html#s:평가\">활동 › 평가</a><span>/</span><b>새 평가</b></nav>" in check, check.substringAfter("crumbs").take(300))
+        assertTrue("<h1>새 평가</h1><span class=\"chip passed\">PASSED · 1/1</span>" in check && "<span class=dim>.simul/scenarios/활동/평가/새 평가.md</span>" in check, check.substringAfter("<h1>").take(300))
+        assertTrue("<div class=chain><a class=\"csrc passed\" href=\"../작품상세/rating.html#sec-0\"><span class=cgt>변경</span><span class=csm><span class=csp><i class=\"ic passed\">✓</i>작품상세 › 평가하고 지우기 › <b>평가</b></span>" +
+            "<span class=css>별을 누르면 저장된다.<span class=cgv>작품 치이카와</span></span></span><span class=cgo>이 변경을 하는 시나리오 →</span></a>" +
+            "<div class=\"conn\" aria-hidden=false><span>앱을 다시 열어 활동의 진입에서 시작 · 앞 구간이 바꾼 것은 그대로</span></div><div class=cols data-scope><section class=steps><h2>STEPS</h2>" in check, check.substringAfter("<div class=chain>").take(900))
+        assertTrue("<span class=q>&quot;치이카와&quot;</span>를 찾는다" in check && "&quot;4점&quot;" !in check.substringAfter("<h2>STEPS</h2>"), "its steps only")
     }
 
     private companion object {
