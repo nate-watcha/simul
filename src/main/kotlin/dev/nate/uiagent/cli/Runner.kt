@@ -515,12 +515,14 @@ class ScenarioRunner(
      * looks reads ([Evidence.orLeftBy]). Nothing once the app was started over: that screen is gone.
      */
     private var leftByAction: List<String> = emptyList()
+    /** The states that step turned off ([StateEvidence.on] false) — what a step that only looks at them is held by. */
+    private var turnedOff: List<StateEvidence> = emptyList()
 
     private fun runLlmStep(n: Int, written: String): StepReport {
         // The session carries the screen state across steps via each action's diff, so a fresh
         // full observation (and its ~1k prompt tokens) is only needed at conversation start.
         val initial = if (controller.currentElements.isEmpty()) firstObservation() else null
-        if (initial != null) leftByAction = emptyList()
+        if (initial != null) { leftByAction = emptyList(); turnedOff = emptyList() }
         val before = controller.currentElements
         val text = filled(written, before)
         val spec = StepSpec.parse(text)
@@ -533,10 +535,11 @@ class ScenarioRunner(
         val after = controller.currentElements
         val acted = recorder.actions.isNotEmpty()
         val ev = extractEvidence(text, before, after, controller.volatileKeys,
-            scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" })
+            scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" },
+            turnedOff = if (!acted && verdict.passed) turnedOff else emptyList())
             // a step that only looked has no diff of its own: it read the screen the action before it left
-            .let { if (!acted && verdict.passed) it.orLeftBy(leftByAction, after) else it }
-        if (acted) leftByAction = ev.newIds
+            .let { if (!acted && verdict.passed) it.orLeftBy(leftByAction, after, turnedOff) else it }
+        if (acted) { leftByAction = ev.newIds; turnedOff = ev.states.filterNot { it.on } }
         var status = if (verdict.passed) StepStatus.PASSED else StepStatus.FAILED
         var reason = verdict.reason
         val anchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()

@@ -175,4 +175,52 @@ class RecorderTest {
         assertEquals(listOf(StateEvidence("tab_library", "selected")), ev.states)
     }
 
+    @Test
+    fun `a state turned off is evidence — the element is there without it`() {
+        // stone 인물상세/like: 좋아요 pressed again; the layout writes a state only while it is on
+        val liked = listOf(
+            el("좋아요", resourceId = "textLike", id = 0, state = listOf("selected")),
+            el(resourceId = "imgLike", id = 1, state = listOf("checked"), center = Point(1, 1)),
+        )
+        val plain = listOf(el("좋아요", resourceId = "textLike", id = 0), el(resourceId = "imgLike", id = 1, center = Point(1, 1)))
+        val off = listOf(StateEvidence("textLike", "selected", on = false), StateEvidence("imgLike", "checked", on = false))
+
+        val cancel = extractEvidence("\"좋아요\"를 누른다", liked, plain, emptySet())
+        assertEquals(off.toSet(), cancel.states.toSet())
+        assertEquals(setOf("textLike≠selected", "imgLike≠checked"), cancel.states.map { it.toString() }.toSet())
+
+        // the step that looks at it afterwards changes nothing: it is held by what the tap turned off, by the quote
+        val look = extractEvidence("\"좋아요\"가 selected 상태가 아닌지 확인한다", plain, plain, emptySet(), turnedOff = off)
+        assertEquals(listOf(StateEvidence("textLike", "selected", on = false)), look.states, "the quoted element only")
+        assertEquals(emptyList(), extractEvidence("\"좋아요\"가 selected 상태가 아닌지 확인한다", plain, plain, emptySet()).states)
+        assertEquals(emptyList(), extractEvidence("\"좋아요\"를 본다", liked, liked, emptySet(), turnedOff = off).states.filterNot { it.on },
+            "on again: not off")
+        // …and without a quote, as the ids the action left are
+        val bare = Evidence(emptyList(), emptyList()).orLeftBy(emptyList(), plain, off)
+        assertEquals(off, bare.states)
+        assertEquals(emptyList(), Evidence(emptyList(), emptyList()).orLeftBy(emptyList(), liked, off).states)
+    }
+
+    @Test
+    fun `a state that left is not evidence when it moved, went with its screen, or the step scrolled`() {
+        val liked = listOf(el("좋아요", resourceId = "textLike", id = 0, state = listOf("selected")))
+        val plain = listOf(el("좋아요", resourceId = "textLike", id = 0))
+        // moved: the tab that got it says so
+        val tabs = listOf(el("홈", resourceId = "tab_home", id = 0, state = listOf("selected")), el("활동", resourceId = "tab_activity", id = 1, center = Point(1, 1)))
+        val moved = listOf(el("홈", resourceId = "tab_home", id = 0), el("활동", resourceId = "tab_activity", id = 1, state = listOf("selected"), center = Point(1, 1)))
+        assertEquals(listOf(StateEvidence("tab_activity", "selected")), extractEvidence("\"활동\"을 누른다", tabs, moved, emptySet()).states)
+        // …while a state of another name gained beside it does not hide it (stone 좋아한 코멘트: the tab is 좋아요 too)
+        val cell = listOf(el("좋아요", id = 0, state = listOf("checked")), el("활동", resourceId = "tab_activity", id = 1, center = Point(1, 1)))
+        val cellOff = listOf(el("좋아요", id = 0), el("활동", resourceId = "tab_activity", id = 1, state = listOf("selected"), center = Point(1, 1)))
+        assertEquals(setOf("tab_activity=selected", "좋아요≠checked"), extractEvidence("누른다", cell, cellOff, emptySet()).states.map { it.toString() }.toSet())
+        // the element is gone: another screen
+        assertEquals(emptyList(), extractEvidence("뒤로 간다", liked, listOf(el("검색", id = 0)), emptySet()).states)
+        // one of two cells with the id still carries it
+        val two = listOf(el("a", resourceId = "like", id = 0, state = listOf("checked")), el("b", resourceId = "like", id = 1, state = listOf("checked"), center = Point(1, 1)))
+        val one = listOf(el("a", resourceId = "like", id = 0), el("b", resourceId = "like", id = 1, state = listOf("checked"), center = Point(1, 1)))
+        assertEquals(emptyList(), extractEvidence("첫 번째 좋아요를 누른다", two, one, emptySet()).states)
+        // scrolled: which cells are in view differs by run
+        assertEquals(emptyList(), extractEvidence("아래로 스크롤한다", liked, plain, emptySet(), scrolled = true).states)
+    }
+
 }

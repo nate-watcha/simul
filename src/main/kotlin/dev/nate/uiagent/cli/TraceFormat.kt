@@ -46,8 +46,9 @@ data class TraceStep(
     val evidence: List<String>,
     /**
      * Structural evidence: elements that gained a stable state (selected/checked) during the
-     * step, e.g. the bottom-nav tab that became selected. Immune to dynamic content churn,
-     * so it is the strongest replay proof for navigation/toggle steps.
+     * step, e.g. the bottom-nav tab that became selected — or lost one and gained none, e.g. a
+     * like pressed again ([StateEvidence.on] false). Immune to dynamic content churn, so it is
+     * the strongest replay proof for navigation/toggle steps.
      */
     val stateEvidence: List<StateEvidence> = emptyList(),
     /**
@@ -58,9 +59,13 @@ data class TraceStep(
     val section: String? = null,
 )
 
-/** [ref] is the element's resourceId when it has one, else its label. */
-data class StateEvidence(val ref: String, val state: String) {
-    override fun toString() = "$ref=$state"
+/**
+ * [ref] is the element's resourceId when it has one, else its label. [on] false says the element is on screen
+ * and does not carry [state] — what turning something off leaves (`textLike≠selected`). A layout writes a state
+ * only while it is on, so "off" is never read off one screen: it is a state the screen before had on this element.
+ */
+data class StateEvidence(val ref: String, val state: String, val on: Boolean = true) {
+    override fun toString() = if (on) "$ref=$state" else "$ref≠$state"
 }
 
 /**
@@ -121,12 +126,11 @@ object TraceJson {
         put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
         put("evidence", buildJsonObject {
             put("appeared", buildJsonArray { s.evidence.forEach { add(JsonPrimitive(it)) } })
-            if (s.stateEvidence.isNotEmpty()) {
-                put("states", buildJsonArray {
-                    s.stateEvidence.forEach { se ->
-                        add(buildJsonObject { put("ref", se.ref); put("state", se.state) })
-                    }
-                })
+            // states turned off are a list of their own: a runner from before them reads `states` as states
+            // that are on, and one that does not know `off` replays the step as it did before
+            for ((key, on) in listOf("states" to true, "off" to false)) {
+                val of = s.stateEvidence.filter { it.on == on }
+                if (of.isNotEmpty()) put(key, buildJsonArray { of.forEach { se -> add(buildJsonObject { put("ref", se.ref); put("state", se.state) }) } })
             }
         })
     }
@@ -174,10 +178,12 @@ object TraceJson {
             text = o.str("text") ?: "",
             actions = o.arr("actions")?.map { parseAction(it.jsonObject) } ?: emptyList(),
             evidence = evidence?.strList("appeared") ?: emptyList(),
-            stateEvidence = evidence?.arr("states")?.mapNotNull { el ->
-                val se = el as? JsonObject ?: return@mapNotNull null
-                StateEvidence(se.str("ref") ?: return@mapNotNull null, se.str("state") ?: return@mapNotNull null)
-            } ?: emptyList(),
+            stateEvidence = listOf("states" to true, "off" to false).flatMap { (key, on) ->
+                evidence?.arr(key)?.mapNotNull { el ->
+                    val se = el as? JsonObject ?: return@mapNotNull null
+                    StateEvidence(se.str("ref") ?: return@mapNotNull null, se.str("state") ?: return@mapNotNull null, on)
+                } ?: emptyList()
+            },
             section = o.str("section"),
         )
     }

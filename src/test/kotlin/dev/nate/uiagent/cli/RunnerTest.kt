@@ -500,6 +500,28 @@ class RunnerTest {
     }
 
     @Test
+    fun `a like pressed again is recorded as the state it turned off, and the look after it is held by the same`() {
+        fun like(vararg state: String) = el("좋아요", resourceId = "textLike", interactions = listOf("clickable"), state = state.toList(), center = Point(360, 428))
+        val liked = layout(like("selected"))
+        val plain = layout(like())
+        val cancel = Scenario("like", emptyList(), Scenario.Setup(deeplink = "app://person", launch = false), listOf(
+            "\"좋아요\"를 누른다",
+            "\"좋아요\"가 selected 상태가 아닌지 확인한다",
+        ))
+        val h = Harness(FakeDevice(liked, liked, plain, plain)) { c, text ->
+            if (text.endsWith("누른다")) c.tap("좋아요")
+            ScenarioSession.Verdict(true, "ok")
+        }
+
+        val steps = assertNotNull(h.runner.run(cancel, trace = null, mode = RunMode.LLM).updatedTrace).steps
+
+        val off = listOf(StateEvidence("textLike", "selected", on = false))
+        assertEquals(off, steps[0].stateEvidence, "the tap: the element is there without the state it had")
+        assertTrue(steps[1].actions.isEmpty())
+        assertEquals(off, steps[1].stateEvidence, "the look: what the tap turned off, named by the quote")
+    }
+
+    @Test
     fun `nothing is left for a look when no action came before it, when it failed, or when what appeared is gone`() {
         val asList = layout(el(resourceId = "activity_list"))
         val look = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf("목록이 리스트로 보이는지 확인한다"))
