@@ -183,7 +183,7 @@ The report's own words are English, or Korean with `report: lang: ko` in config.
 steps are shown as written.
 
 How screens relate — a screen's way in (`_entry.md`), mentions of another screen (`@Screen`), a change on one
-screen checked on another (hand-over lines), a screen's parts and tabs (`_screen.md`), and one screen behaving in
+screen checked on another (`shows:` blocks), a screen's parts and tabs (`_screen.md`), and one screen behaving in
 several modes — is written in the scenarios and described in the
 [authoring guide](../src/main/resources/simul/SKILL.md). The report follows that structure: parts down the page in
 the order they are drawn, tabs as tabs, screens opened from a screen as cards with pages of their own, and the tree

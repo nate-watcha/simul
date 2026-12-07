@@ -204,8 +204,8 @@ class SimulProject(val appRoot: File) {
     /** A file as the hand-overs name it: its path under the scenarios directory, in one Unicode form. */
     private fun keyOf(md: File): String = Mentions.norm(md.absoluteFile.relativeTo(scenariosDir.absoluteFile).path)
 
-    /** One hand-over as the project has it: the section [section] of the scenario [host] hands [values] to a check. */
-    class Giver(val host: File, val section: String, val values: Map<String, String>)
+    /** One hand-over as the project has it: the section [section] of the scenario [host] hands over to a check. */
+    class Giver(val host: File, val section: String)
 
     private var handsRead: Pair<List<Triple<String, Long, Long>>, Map<String, List<Giver>>>? = null
 
@@ -220,12 +220,11 @@ class SimulProject(val appRoot: File) {
         handsRead?.takeIf { it.first == print }?.let { return it.second }
         val found = LinkedHashMap<String, MutableList<Giver>>()
         for (f in files) {
-            if (f.readLines().none { it.startsWith("@") }) continue
+            if (f.readLines().none { it.startsWith("@") || it.trim() == Scenario.Hand.BLOCK }) continue
             val written = runCatching { ScenarioMd.parse(f, modeDataOf(screenOf(f)).values.firstOrNull()?.keys.orEmpty()) }.getOrNull() ?: continue
-            for (sec in written.sections) for (line in sec.hands) {
-                val hand = runCatching { Scenario.Hand.parse(line, f.name) }.getOrNull() ?: continue
+            for (sec in written.sections) for (hand in sec.hands) {
                 val to = scenarioFile(hand.ref) ?: continue
-                found.getOrPut(keyOf(to)) { mutableListOf() } += Giver(f, sec.title, hand.values)
+                found.getOrPut(keyOf(to)) { mutableListOf() } += Giver(f, sec.title)
             }
         }
         return found.also { handsRead = print to it }
@@ -248,12 +247,12 @@ class SimulProject(val appRoot: File) {
         for (sec in host.sections) {
             sections += sec.copy(first = defs.size)
             defs += host.stepDefs.subList(sec.first, sec.first + sec.size)
-            for (line in sec.hands) {
+            for (hand in sec.hands) {
                 val where = "$name: section '${sec.title}'"
+                val line = hand.written
                 require(!sec.preparation) { "$where: a preparation hands nothing over" }
-                val hand = Scenario.Hand.parse(line, where)
                 val to = scenarioFile(hand.ref)
-                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. A line under a section's steps that starts with `@` hands over to a check of another screen: `@Screen/…/file (name: value)`")
+                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. Under a section's steps, `${Scenario.Hand.BLOCK}` and indented under it `Screen/…/file: value` hand over to a check of another screen")
                 require(to.absoluteFile != md.absoluteFile) { "$where: `$line` hands over to the scenario itself" }
                 val check = handedTo(to, hand, "$where: `$line`")
                 sections += check.first.copy(first = defs.size)
@@ -276,9 +275,19 @@ class SimulProject(val appRoot: File) {
         require(check.setup?.launch != true && check.setup?.clearData != true) { "$where — $its is run in the account the change was made in, at its place: drop setup.launch/clearData" }
         val modeUsed = check.written.flatMap { ModeData.used(it, modeNames) }.distinct()
         require(modeUsed.isEmpty()) { "$where — $its names a value of its screen's modes (${modeUsed.joinToString(", ") { "\$$it" }}); what it looks for is what it is handed" }
-        val unused = hand.values.keys.filter { n -> check.written.none { n in ModeData.used(it, listOf(n)) } }
+        // what a `shows:` line hands has no name of its own: it is the one thing the check names
+        val values = hand.value?.let { value ->
+            val named = Handed.named(check.written)
+            require(named.isNotEmpty()) { "$where — $its names nothing (`\$name`) for what it is handed to go in" }
+            require(named.size == 1) { "$where — $its names ${named.joinToString(", ") { "\$$it" }}: a check is handed one thing, and names it once" }
+            mapOf(named.single() to value)
+        } ?: hand.values
+        if (values.isEmpty()) Handed.named(check.written).let { named ->
+            require(named.isEmpty()) { "$where — $its names ${named.joinToString(", ") { "\$$it" }} and is handed nothing: write what it is to look for after the path, `${hand.ref}: value`" }
+        }
+        val unused = values.keys.filter { n -> check.written.none { n in ModeData.used(it, listOf(n)) } }
         require(unused.isEmpty()) { "$where — $its names no ${unused.joinToString(", ") { "\$$it" }}" }
-        fun fill(text: String) = Handed.into(text, hand.values)
+        fun fill(text: String) = Handed.into(text, values)
         val open = check.setup?.deeplink?.let { Scenario.Open(deeplink = it, appState = check.setup.appState) }
             ?: Scenario.Open(
                 screen = check.setup?.entry ?: entryFileOf(to)?.let(::entryKeyOf)
@@ -287,7 +296,7 @@ class SimulProject(val appRoot: File) {
             )
         val section = Scenario.Section(
             handedTitle(to), fill(check.description), 0, check.stepDefs.size, open = open,
-            mentions = (listOf(screenOf(to)) + check.mentions).distinct(), from = to.relativeTo(scenariosDir).path, given = hand.values,
+            mentions = (listOf(screenOf(to)) + check.mentions).distinct(), from = to.relativeTo(scenariosDir).path, given = values,
         )
         return section to check.stepDefs.map { d -> d.copy(command = fill(d.command), criteria = d.criteria.map { it.copy(text = fill(it.text)) }) }
     }
@@ -469,6 +478,17 @@ class SimulProject(val appRoot: File) {
 internal object Handed {
     private val PAIRS = listOf("으로" to "로", "을" to "를", "이" to "가", "은" to "는", "과" to "와")
     private val PARTICLE = Regex("""^(["”’']?)(으로|로|을|를|이|가|은|는|과|와)(?=\s|$)""")
+    private val NAME = Regex("""\$([A-Za-z_][A-Za-z0-9_]*|[\p{L}\p{N}_]+)""")
+
+    /**
+     * What a check names for what it is handed, read off its text ([written]) — a `shows:` line hands a value
+     * without saying what the check calls it. A name is the letters after `$`; one written without quotes runs
+     * into its particle (`$작품은`), so of two that start alike the shorter is the name (`"$작품"`).
+     */
+    fun named(written: List<String>): List<String> {
+        val all = written.flatMap { t -> NAME.findAll(Mentions.norm(t)).map { it.groupValues[1] } }.distinct()
+        return all.filter { n -> all.none { it != n && n.startsWith(it) } }
+    }
 
     fun into(text: String, values: Map<String, String>): String {
         if (values.isEmpty() || '$' !in text) return text
