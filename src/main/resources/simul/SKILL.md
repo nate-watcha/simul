@@ -20,7 +20,7 @@ matched. Even when they are in the spec they are not turned into scenarios, and 
 
 Actions (one step = one action):
 
-- Tap — `Tap the "Library" tab`
+- Tap — `Tap the Library tab`, `Tap Save`. A control is called what a person calls it, without quotes.
 - Type — `Type "Dune" into the "Search" field`. The value goes in whole (accessibility set-text, not through the keyboard).
 - Scroll — `Scroll down to find "Settings"`. If it is already visible, the step goes on without scrolling.
 - Back — `Go back`
@@ -58,7 +58,7 @@ setup:
 After typing a query, tapping the "Titles" tab selects that tab.
 
 1. Type "Dune" into the "Search" field
-2. Tap the "Titles" tab
+2. Tap the Titles tab
 3. Verify the "Titles" tab is selected
 ```
 
@@ -151,31 +151,38 @@ Note: this account's link is empty.
 ## Step sentences
 
 A step is one sentence, in whatever language the team writes in. **Steps are read by people.** They are shown in the report next to the video,
-and someone who does not know that screen's code has to know what is done from the steps alone. A label goes in quotes **exactly as it shows on
-screen**. A quoted string is matched against an element's `text`, `contentDesc` and `resourceId` alike.
+and someone who does not know that screen's code has to know what is done from the steps alone.
+
+**A control that is acted on is called what a person calls it, without quotes**: `Tap the Library tab`, `Tap Save`, `Tap the applied filter`.
+The model finds a control by its name the way a person does, so quotes add nothing to a tap, and they make the sentence one nobody would
+write: a button that reads "Show 12 results" would have to be `Tap "results"`, the part of its label that stays.
+
+**Quotes are for text the step means exactly**: the value typed, the text a check looks for, the text a scroll looks for, an item told from
+the others only by its text (`Tap "simul comment"`). What is in quotes is written exactly as it shows on screen, and is matched against an
+element's `text`, `contentDesc` and `resourceId` alike.
 
 1. **One step = one action.** "Search and tap the first result" is two steps. A sentence is self-contained, readable without the steps around
    it.
-2. **Unambiguous.** Not "choose the one near the close button" but `Tap "Close"`. Not "type it" but `Type "Dune" into the "Search" field`. The
+2. **Unambiguous.** Not "choose the one near the close button" but `Tap Close`. Not "type it" but `Type "Dune" into the "Search" field`. The
    model does only what is written and does not tap a similar element instead.
 3. **Do not guess labels.** Whether a string in the code appears on screen as it is is not known until checked. When unsure, put the device on
    that screen and run `simul --dump-layout --no-trace`. It prints the layout the model sees (labels, `resourceId`, states), and the strings
-   there are the anchors that can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not work round it by a
+   there are what a control is called and what can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not work round it by a
    neighbour or a position: give that element a contentDescription in the app and go on. Write what a screen reader should say
    (`"Change profile photo"`), and when everything is done report together which element got what.
-4. **Anchors are names people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag) grounds well
-   but only developers read it: not `Tap "my_tab_likes"` but `Tap the "Likes" tab`.
-5. **Only fixed things are anchors.** Content titles, banner copy and count badges are used neither as targets nor as checks. If only part of
-   a label is fixed, quote that part only (partial match): `Tap the "Change payment method" row`. A cell of a list is named by its order,
-   without quotes: `Tap the first collection card`. A replay finds it again not by the text in the cell but by which one it is among the cells
+4. **A control's name is the one people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag)
+   grounds well but only developers read it: not `Tap my_tab_likes` but `Tap the Likes tab`.
+5. **Only fixed things are quoted.** Content titles, banner copy and count badges are used neither as targets nor as checks. If only part of
+   a label a check looks for is fixed, quote that part only (partial match): `Verify "'s collections" is visible`. A cell of a list is named
+   by its order: `Tap the first collection card`. A replay finds it again not by the text in the cell but by which one it is among the cells
    with the same id. If the cells have no id, give every cell of that list the same testTag in the app.
-6. **Several elements with the same label stop the step as AMBIGUOUS.** Use more specific text. If the screen has none (the "Home" of the
-   bottom navigation and a "Home" tab inside the screen), do not fall back to an id: give that element a distinguishing contentDescription in
-   the same way.
+6. **Several elements with the same label stop the step as AMBIGUOUS.** Say which one, in words: `Tap Delete in the confirmation dialog`.
+   If the screen has nothing to tell them by (the "Home" of the bottom navigation and a "Home" tab inside the screen), do not fall back to an
+   id: give that element a distinguishing contentDescription in the same way.
 7. **Write the scroll.** The model does scroll to find a target that is not visible, but with the direction written it does not wander:
    `Scroll down to find "Settings"`. If it is already visible, the step goes on without scrolling.
 8. **Find what is to be tapped, then tap it.** Find and tap name the same element: `Scroll down to find "Title poster"` →
-   `Tap the first "Title poster"`. That is what tells, on a failure, not found from tapped to no effect. Do not find another element nearby
+   `Tap the first title poster`. That is what tells, on a failure, not found from tapped to no effect. Do not find another element nearby
    (that row's header, the next row) to line the screen up. The element found is brought to the middle of the screen.
 
 ## Check steps: what this scenario is there to check
@@ -190,9 +197,9 @@ the scenario has to be visible from the steps alone.
 ```markdown
 Redeeming a coupon code puts it on the list of redeemed coupons.
 
-1. Tap the "Coupons" menu
+1. Tap the Coupons menu
 2. Type "WELCOME" into the "Coupon code" field
-3. Tap "Redeem"
+3. Tap Redeem
 4. Verify "WELCOME" is visible in the "Redeemed coupons" list
 ```
 
@@ -206,7 +213,7 @@ that instead.
 ```markdown
 Tapping the view switch shows the titles as a list.
 
-1. Tap "View as list"
+1. Tap View as list
 2. Verify the titles are shown as a list
 ```
 
@@ -247,10 +254,10 @@ values:
 
 Changing the name and the bio and saving shows them on the profile at once.
 
-1. Tap "Edit profile"
+1. Tap Edit profile
 2. Type "$name" into the "Name" field
 3. Type "$bio" into the "Bio" field
-4. Tap "Done"
+4. Tap Done
 5. Verify "$name" and "$bio" are visible on the profile
 ```
 
@@ -291,20 +298,20 @@ The follow button of the profile.
 
 setup:
   ensure: This user is followed
-  by: Tap "Follow"
+  by: Tap Follow
 
 ## Unfollow
 
 When following, the button is "Unfollow", and tapping it turns it into "Follow".
 
-1. Tap "Unfollow"
+1. Tap Unfollow
 2. Verify "Follow" is visible
 
 ## Follow
 
 When not following, the button is "Follow", and tapping it turns it into "Unfollow".
 
-1. Tap "Follow"
+1. Tap Follow
 2. Verify "Unfollow" is visible
 ```
 
@@ -323,9 +330,9 @@ opposite state, and a run that stopped halfway leaves it flipped. Both ways have
     ensure: My comment "simul comment" is not there
     by:
       - Tap "simul comment"
-      - Tap "More"
-      - Tap "Delete comment"
-      - Tap "Delete"
+      - Tap More
+      - Tap Delete comment
+      - Tap Delete
   ```
 
   After `by` the runner asks `ensure` again on the entry screen, with the app closed and reopened. So `by` needs no steps to come back to the
@@ -449,7 +456,7 @@ parts: [Top bar, Profile header, [Taste match, Home, Likes]]
 ```
 Tapping "See all" goes to the detail of $owner's taste analysis.
 
-1. Tap "See all of taste analysis"
+1. Tap See all on the taste analysis
 2. Verify "$owner's taste analysis" is visible
 ```
 
@@ -521,7 +528,7 @@ setup:
 
 Opens by tapping the "Activity" tab on the profile.
 
-1. Tap the "Activity" tab
+1. Tap the Activity tab
 2. Verify the "Activity" tab is selected
 ```
 
@@ -552,7 +559,7 @@ name that file in a `shows:` block under its steps, with what to look for.
 
 Tapping a star saves that score.
 
-1. Tap "4 stars"
+1. Tap 4 stars
 2. Verify "Log a rewatch" is visible
 
 shows:
@@ -625,7 +632,9 @@ When writing, it follows that:
 - A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. Text that changes every
   time put in quotes passes the recording and breaks only the replay.
 - The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
-  tapped element again by its id first. A Compose testTag shows as `resourceId` only on a screen with `testTagsAsResourceId = true`.
+  tapped element again by its id first, and by the label it had in the recording when it has none. A control with no id whose label
+  changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
+  on a screen with `testTagsAsResourceId = true`.
 - The trace is committed together with the md. After changing steps, record again.
 
 ## Checks after writing
