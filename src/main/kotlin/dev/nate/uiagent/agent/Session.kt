@@ -24,6 +24,11 @@ import dev.nate.uiagent.device.DeviceController
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
 
+/** What a step is told when the model answered in text instead of calling report() ([ScenarioSession.runStep] asks once). */
+internal const val NO_REPORT =
+    "Your last message was text. A step ends only with the report() tool call, and a tool acts only when it is called as a tool. " +
+        "Call the tool you meant, or call report() now with your verdict."
+
 /**
  * One LLM conversation for a WHOLE scenario, held by Koog's ChatMemory. Each step is one
  * `agent.run(command, sessionId)`: ChatMemory loads the scenario's history at strategy start,
@@ -137,7 +142,12 @@ class ScenarioSession(
             if (initialLayout != null) append("\n\nINITIAL LAYOUT:\n").append(initialLayout)
         }
         return try {
-            val said = runBlocking { agent.run(command, sessionId) }
+            var said = runBlocking { agent.run(command, sessionId) }
+            // An answer in text where report() was due is asked for once more, in the same conversation: the model
+            // had judged — `"보는중"이 checked 상태인지 확인한다` came back as the element's line and "is present in
+            // the initial layout", five runs in five — and only the call was missing. A second text answer fails the
+            // step as before.
+            if (controller.verdict == null && turns.turns < maxTurnsPerStep) said = runBlocking { agent.run(NO_REPORT, sessionId) }
             turns.flush()
             val v = controller.verdict
             val llm = turns.stats
