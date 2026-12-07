@@ -20,6 +20,9 @@ sealed class ReportText(
     /** A step the model could not judge from the screen: neither passed nor failed. */
     abstract val unverifiable: String
     abstract val toRewrite: String
+    /** The label of the element the recording's model pointed at as why a step passed. */
+    abstract val because: String
+    abstract fun groupOf(n: Int): String
     abstract val toRewriteNote: String
     abstract val didNotRun: String
     abstract val none: String
@@ -185,6 +188,8 @@ sealed class ReportText(
         override val recordFailed = "recording failed"
         override val unverifiable = "unverifiable"
         override val toRewrite = "Scenarios to rewrite"
+        override val because = "why"
+        override fun groupOf(n: Int) = "a group of $n"
         override val toRewriteNote = "a step asks what the screen does not say — it neither passed nor failed, and checks nothing as written"
         override val didNotRun = "did not run"
         override val none = "none"
@@ -340,6 +345,8 @@ sealed class ReportText(
         override val recordFailed = "녹화 실패"
         override val unverifiable = "판단 불가"
         override val toRewrite = "고칠 시나리오"
+        override val because = "근거"
+        override fun groupOf(n: Int) = "${n}개를 묶은 영역"
         override val toRewriteNote = "화면이 말해 주지 않는 것을 묻는 스텝 — 통과도 실패도 아니고, 지금 문장으로는 아무것도 확인하지 않는다"
         override val didNotRun = "돌지 않음"
         override val none = "없음"

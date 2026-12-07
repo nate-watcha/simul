@@ -6,6 +6,11 @@ import dev.nate.uiagent.device.DeviceSettings
 import dev.nate.uiagent.device.AdbOps
 import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.Bounds
+import dev.nate.uiagent.depthsOf
+import dev.nate.uiagent.device.computeDiff
+import dev.nate.uiagent.device.elementJson
+import dev.nate.uiagent.device.handleOf
 import dev.nate.uiagent.ProcessError
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.agent.ScenarioSession
@@ -57,6 +62,15 @@ data class StepReport(
     val expectedEvidence: List<String> = emptyList(),
     /** `layout/NN.json` of the screen when the step ended, relative to the report dir; null when not captured. */
     val layout: String? = null,
+    /**
+     * The line of the screen a question of its own picked as why the step passed — 0 for "nothing on screen" — and
+     * that element. A replay asks nothing: it has the element from the trace ([TraceStep.because]) and no line.
+     */
+    val pointLine: Int? = null,
+    val pointHandle: String? = null,
+    val pointBounds: Bounds? = null,
+    /** How many lines are under the picked one: 0 for a single element, more for a group. */
+    val pointInside: Int = 0,
 )
 
 /**
@@ -395,7 +409,8 @@ class ScenarioRunner(
                     if (done.mode == "replay" && n in coordDirtySteps) coordDirty = true
                     // the trace keeps the step as the scenario wrote it — `$name`, not the value this run picked
                     newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned },
-                        unverifiable = done.status == StepStatus.UNVERIFIABLE))
+                        unverifiable = done.status == StepStatus.UNVERIFIABLE,
+                        because = done.pointHandle?.let { Because(it, done.pointBounds, done.pointInside) }))
                 }
             }
             touched = !part.preparation || controller.meter.cost.gestures > (freshAt ?: gestures0)
@@ -570,9 +585,24 @@ class ScenarioRunner(
         // a step that only looked and could not tell saw nothing a replay could hold it by: the quoted labels being on
         // screen is not what it asked
         val told = status != StepStatus.UNVERIFIABLE || acted
+        // after a pass, a call of its own asks which line of the screen shows it ([pointAt]) — for the report, never a gate
+        var line: Int? = null
+        if (status == StepStatus.PASSED && after.isNotEmpty()) {
+            val diff = computeDiff(before, after, controller.volatileKeys)
+            val added = diff.added.map { it.id }.toSet()
+            val changed = diff.changed.map { it.id }.toSet()
+            val depths = depthsOf(after)
+            val screen = after.mapIndexed { i, e ->
+                "%3d %s %s%s".format(i + 1, if (e.id in added) "+" else if (e.id in changed) "~" else " ", "  ".repeat(depths[i]), elementJson(e))
+            }.joinToString("\n")
+            line = llm.point(text, reason ?: "", screen, after.size)
+        }
+        val picked = line?.takeIf { it > 0 }?.let { after[it - 1] }
         return StepReport(n, text, status, "llm", recorder.actions.toList(), if (told) ev.appeared else emptyList(),
             reason, 0, recorder.screenshots.toList(), stateEvidence = if (told) ev.states else emptyList(), llm = verdict.llm,
-            marks = recorder.marks.toList(), expectedEvidence = anchors)
+            marks = recorder.marks.toList(), expectedEvidence = anchors,
+            pointLine = line, pointHandle = picked?.let(::handleOf), pointBounds = picked?.bounds,
+            pointInside = picked?.let { p -> generateSequence(listOf(p.id)) { ids -> after.filter { it.parentId in ids }.map { it.id }.ifEmpty { null } }.drop(1).sumOf { it.size } } ?: 0)
     }
 
     /**
@@ -662,7 +692,9 @@ class ScenarioRunner(
             // what the recording could not tell, a replay — which only repeats it — cannot either: the step stays what it was
             return StepReport(n, text, if (ts.unverifiable) StepStatus.UNVERIFIABLE else StepStatus.PASSED, "replay", updated.actions, updated.evidence,
                 if (ts.unverifiable) UNVERIFIABLE_IN_RECORDING else null, 0, emptyList(), stateEvidence = updated.stateEvidence,
-                marks = marker.marks.toList(), expectedEvidence = expected)
+                marks = marker.marks.toList(), expectedEvidence = expected,
+                // why the recording passed it, carried as it is: the report shows it, nothing here checks it
+                pointHandle = ts.because?.ref, pointBounds = ts.because?.bounds, pointInside = ts.because?.inside ?: 0)
         }
         return StepReport(n, text, StepStatus.FAILED, "replay", emptyList(), expected - replay.missing.toSet(),
             "replay broken: ${replay.broken.why}", 0, emptyList(),

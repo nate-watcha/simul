@@ -28,7 +28,7 @@ class SiteTest {
             startedMs = startedMs, marks = marks, expectedEvidence = listOf("list", "toast"), layout = "layout/0$n.json")
 
     /** One scenario directory under [date] with two steps, their layouts and screenshots. */
-    private fun scenario(date: String, feature: String, name: String, state: String?, status: StepStatus, layouts: List<List<dev.nate.uiagent.LogicalElement>>, video: Boolean = false, traceAt: String? = "2026-10-14", setupFailed: Boolean = false, os: String? = null, traceOs: String? = null) {
+    private fun scenario(date: String, feature: String, name: String, state: String?, status: StepStatus, layouts: List<List<dev.nate.uiagent.LogicalElement>>, video: Boolean = false, traceAt: String? = "2026-10-14", setupFailed: Boolean = false, os: String? = null, traceOs: String? = null, each: (StepReport) -> StepReport = { it }) {
         val dir = File(runs, "$date/$feature/$name${state?.let { ".$it" } ?: ""}").apply { mkdirs() }
         val t0 = 1_792_000_000_000L
         layouts.forEachIndexed { i, els ->
@@ -39,7 +39,7 @@ class SiteTest {
         else listOf(
             step(1, StepStatus.PASSED, marks = listOf(ActionMark("tap", "btn1", t0 + 300))),
             step(2, if (status == StepStatus.FAILED) StepStatus.FAILED else StepStatus.PASSED, if (status == StepStatus.FAILED) "replay broken: evidence not on screen: toast" else null, marks = listOf(ActionMark("tap", "btn2", t0 + 1200))),
-        )
+        ).map(each)
         val vid = if (video) { File(dir, "replay.mp4").writeText("mp4"); VideoInfo(File(dir, "replay.mp4"), t0 - 2500, 9000) } else null
         if (status == StepStatus.FAILED) File(dir, "logcat.txt").writeText(
             "--------- beginning of main\n" +
@@ -115,6 +115,24 @@ class SiteTest {
         SitePages.build(day, day, KO)
         val ko = File(day, "index.html").readText()
         assertTrue("판단 불가 1</span>" in ko && "<h2>고칠 시나리오</h2>" in ko)
+    }
+
+    @Test
+    fun `what the recording's model pointed at as why a step passed is a chip on the replayed step, and a box the player can draw`() {
+        // a replay has it from its trace, with no line of a screen: the list item for step 2, nothing for step 1
+        scenario("2026-12-09", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB), video = true) {
+            if (it.index == 2) it.copy(pointHandle = "coupon_list_item", pointBounds = Bounds(0, 0, 100, 50), pointInside = 3) else it
+        }
+        val day = File(runs, "2026-12-09")
+        val read = assertNotNull(ResultJson.read(File(day, "coupon/list/result.json")))
+        assertEquals(listOf(null, ResultJson.Point("coupon_list_item", listOf(0, 0, 100, 50), 3)), read.steps.map { it.point })
+
+        SitePages.build(day, day)
+
+        val page = File(day, "coupon/list.html").readText()
+        assertTrue("<button type=button class=\"ev why\" data-k=\"why\" title=\"a group of 3\">coupon_list_item</button>" in page, "a chip under the step, labelled, saying it is a group")
+        assertEquals(1, Regex("class=\"ev why\"").findAll(page).count(), "only where the model pointed at something on screen")
+        assertTrue(Regex("\"of\":\\[[^\\]]*\"coupon_list_item\"").containsMatchIn(page), "and a box of that name for the player")
     }
 
     @Test

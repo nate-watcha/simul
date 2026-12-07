@@ -1,5 +1,6 @@
 package dev.nate.uiagent.cli
 
+import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.arr
 import dev.nate.uiagent.json
@@ -62,7 +63,16 @@ data class TraceStep(
      * false. A replay does what the step did and reports it as the recording did — it has no evidence to hold it by.
      */
     val unverifiable: Boolean = false,
+    /**
+     * The element the recording's model pointed at as why the step passed ([dev.nate.uiagent.agent.pointAt]); null —
+     * and omitted from JSON — when it named nothing on screen. For the report only: a replay carries it into its
+     * result and holds the step by [evidence] as ever, so a trace without it replays the same.
+     */
+    val because: Because? = null,
 )
+
+/** [ref] is the element's resourceId when it has one, else its label; [bounds] where the recording saw it; [inside] how many elements it groups (0 for one). */
+data class Because(val ref: String, val bounds: Bounds? = null, val inside: Int = 0)
 
 /**
  * [ref] is the element's resourceId when it has one, else its label. [on] false says the element is on screen
@@ -129,6 +139,13 @@ object TraceJson {
         s.section?.let { put("section", it) }
         if (s.unverifiable) put("unverifiable", true)
         put("text", s.text)
+        s.because?.let { b ->
+            put("because", buildJsonObject {
+                put("ref", b.ref)
+                b.bounds?.let { r -> put("bounds", buildJsonArray { listOf(r.x0, r.y0, r.x1, r.y1).forEach { add(JsonPrimitive(it)) } }) }
+                if (b.inside > 0) put("inside", b.inside)
+            })
+        }
         put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
         put("evidence", buildJsonObject {
             put("appeared", buildJsonArray { s.evidence.forEach { add(JsonPrimitive(it)) } })
@@ -192,6 +209,10 @@ object TraceJson {
             },
             section = o.str("section"),
             unverifiable = o.str("unverifiable") == "true",
+            because = o.obj("because")?.let { b ->
+                val at = b.arr("bounds")?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }?.takeIf { it.size == 4 }
+                Because(b.str("ref") ?: return@let null, at?.let { Bounds(it[0], it[1], it[2], it[3]) }, b.str("inside")?.toIntOrNull() ?: 0)
+            },
         )
     }
 

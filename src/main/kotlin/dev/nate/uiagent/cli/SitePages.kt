@@ -106,6 +106,14 @@ object SitePages {
     private var unsureWhy: Map<Pair<String, Int>, String> = emptyMap()
     private fun whyUnsure(r: ResultJson.Result, s: ResultJson.Step) = unsureWhy[r.id to s.n] ?: s.reason ?: ""
 
+    /** The element the recording's model pointed at as why a step passed — a replayed step has it from its trace. */
+    private fun pointOf(s: ResultJson.Step): ResultJson.Point? = s.point.takeIf { s.status == "PASSED" }
+    /** The chip of [pointOf]: a button where the frame can show it ([boxed]), told apart from the runner's evidence by its label. */
+    private fun whyChip(p: ResultJson.Point, boxed: Boolean): String {
+        val a = " data-k=\"${attr(tx.because)}\"" + if (p.inside > 0) " title=\"${attr(tx.groupOf(p.inside))}\"" else ""
+        return if (boxed) "<button type=button class=\"ev why\"$a>${esc(p.handle)}</button>" else "<span class=\"ev why\"$a>${esc(p.handle)}</span>"
+    }
+
     /** The words of the pages being built ([Options.text]) — set by [build], like [known] and [tree]. */
     private var tx: ReportText = ReportText.En
 
@@ -242,6 +250,15 @@ object SitePages {
                 ?: nodes.firstOrNull { named(it, ref) }
                 ?: nodes.firstOrNull { it.label?.contains(ref, true) == true } ?: continue
             at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += e
+        }
+        // what the model pointed at: the element of that name nearest to where the recording saw it (a list has many of one id)
+        pointOf(s)?.let { p ->
+            fun far(n: LayoutJson.Node): Long = if (p.bounds.size < 4) 0 else n.bounds!!.let { b ->
+                val dx = (b.x0 + b.x1 - p.bounds[0] - p.bounds[2]).toLong(); val dy = (b.y0 + b.y1 - p.bounds[1] - p.bounds[3]).toLong(); dx * dx + dy * dy
+            }
+            nodes.filter { named(it, p.handle) }.minByOrNull(::far)?.let { node ->
+                at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of.let { if (p.handle !in it) it += p.handle }
+            }
         }
         return at.values.toList()
     }
@@ -1670,7 +1687,9 @@ object SitePages {
             prep && s.status == "PASSED" -> (s.actions.takeIf { it.isNotEmpty() }?.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} $t" } ?: it.tool) } ?: tx.nothingDone) +
                 (s.reason?.let { " · ${esc(it)}" } ?: "") + " · " + "%.1fs".format(s.durationMs / 1000.0)
             else -> when (s.status) {
-            "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0)
+            "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0) +
+                // why it passed, as the recording's model pointed at it: a click stops the video on the step's last frame with that element outlined
+                (pointOf(s)?.let { p -> "<br>" + whyChip(p, interactive && boxesOf(r, s).any { p.handle in it.of }) } ?: "")
             "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
             // neither: the screen does not say what the step asks — the reason is what it lacks
             "UNVERIFIABLE" -> target + "${esc(tx.unverifiable)} · ${esc(whyUnsure(r, s))}"
@@ -1721,10 +1740,13 @@ object SitePages {
         sb.append("<div class=chk><div class=\"line sub\"$attrs><span class=kind>${tx.kindCheck}</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
         val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
+        // what the model pointed at comes first — it is what the line shows when it is opened — unless the runner's evidence already names it
+        val why = pointOf(s)?.takeIf { it.handle !in s.found }
         val held = when {
-            s.found.isEmpty() -> tx.noEvidence
-            !interactive -> s.found.joinToString(", ", prefix = "+ ") { esc(it) }
-            else -> s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
+            s.found.isEmpty() && why == null -> tx.noEvidence
+            !interactive -> (why?.let { "${esc(tx.because)} ${esc(it.handle)} · " } ?: "") + s.found.joinToString(", ", prefix = "+ ") { esc(it) }
+            else -> (why?.let { whyChip(it, it.handle in boxed) } ?: "") +
+                s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
         }
         sb.append("</div><div class=meta>$held</div></div></div>")
         eventsBlock(sb, s.events, s.startedMs)
@@ -1784,6 +1806,11 @@ object SitePages {
                     put("boxes", buildJsonArray {
                         boxesOf(r, s).forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { b.of.forEach { add(JsonPrimitive(it)) } }) }) }
                     })
+                } else pointOf(s)?.let { p ->
+                    // a step that acted plays; its chip stops it on its last frame, and there only what the model pointed at is drawn
+                    put("boxes", buildJsonArray {
+                        boxesOf(r, s).filter { p.handle in it.of }.forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { add(JsonPrimitive(p.handle)) }) }) }
+                    })
                 }
             })
         }
@@ -1834,12 +1861,12 @@ object SitePages {
                 d.style.left=(ox+b.x0*k)+'px';d.style.top=(oy+b.y0*k)+'px';d.style.width=((b.x1-b.x0)*k)+'px';d.style.height=((b.y1-b.y0)*k)+'px';l.textContent=pick;d.appendChild(l);frame.appendChild(d)})}
             // one piece of evidence at a time (a list and its first cell start on one corner, and two names there cover each other): the chip that is
             // picked on the step's line — the first that has a place on the screen, until another is clicked
-            function chips(s){return s?[].slice.call(sc.querySelectorAll('.sub[data-step="'+s.n+'"] button.ev')):[]}
+            function chips(s){return s?[].slice.call(sc.querySelectorAll('.sub[data-step="'+s.n+'"] button.ev,.step[data-step="'+s.n+'"]>.line button.ev')):[]}
             function hold(s,e){[].slice.call(sc.querySelectorAll('button.ev.on')).forEach(function(c){c.classList.remove('on')});held=s;var cs=chips(s);pick=s?(e!=null?e:cs.length?cs[0].textContent:null):null;
               cs.forEach(function(c){c.classList.toggle('on',c.textContent===pick)});if(frame)boxes(s);
               if(heldCap)heldCap.textContent=s?(s.rides>0?T.after[0]+s.rides+T.after[1]:s.rides===0?T.open:T.seen)+' · '+(pick!=null?pick:s.ev&&s.ev.length?'+ '+s.ev.join(', '):T.none):''}
             function seek(ms){v.currentTime=ms/1000;v.play().catch(function(){})}
-            function show(s,e){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s,e)}else{hold(null);seek(s.videoMs)}}
+            function show(s,e){if(s.look||e!=null){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s,e)}else{hold(null);seek(s.videoMs)}}
             function go(n,e){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)show(s,e);else v.addEventListener('loadedmetadata',function(){show(s,e)},{once:true})}
             rows.forEach(function(r){r.addEventListener('click',function(e){var x=e.target.closest('a,details,code,pre');if(x&&r.contains(x))return;var sub=e.target.closest('.sub[data-step]');if(sub&&sub!==r)return;var chip=e.target.closest('button.ev');chained(false);go(+r.dataset.step,chip&&r.contains(chip)?chip.textContent:null)})});
             segs.forEach(function(s){s.addEventListener('click',function(){chained(false);go(+s.dataset.step)})});
@@ -2014,6 +2041,8 @@ $EV_JS
         .evbox{position:absolute;box-sizing:border-box;border:3px solid #12C27A;border-radius:4px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.5)}.evbox b{position:absolute;left:-3px;bottom:100%;white-space:nowrap;background:#12C27A;color:#04130C;font:600 11.5px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 7px;border-radius:4px 4px 0 0}.evbox.r b{left:auto;right:-3px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 4px 4px}
         .caption.held{margin-top:-8px;color:var(--okfg)}.caption.held:empty{display:none}
         .sub .meta .ev{display:inline-block;font:inherit;line-height:1.5;color:var(--dim);background:none;border:1px solid var(--line2);border-radius:10px;padding:0 8px;margin:2px 6px 0 0;white-space:nowrap}.sub .meta button.ev{cursor:pointer}.sub .meta button.ev:hover{color:var(--fg)}.sub .meta button.ev.on{border-color:var(--ok);color:var(--okfg);background:var(--okbg)}.sub .meta span.ev{border-style:dashed}
+        .step>.line .meta .ev{display:inline-block;font:inherit;line-height:1.5;color:var(--dim);background:none;border:1px solid var(--line2);border-radius:10px;padding:0 8px;margin:4px 6px 0 0;white-space:nowrap}.step>.line .meta button.ev{cursor:pointer}.step>.line .meta button.ev:hover{color:var(--fg)}.step>.line .meta button.ev.on{border-color:var(--ok);color:var(--okfg);background:var(--okbg)}.step>.line .meta span.ev{border-style:dashed}
+        .ev.why::before{content:attr(data-k) ' ';color:var(--faint);font-size:11px;margin-right:2px}
         details.events{margin:8px 0 0 34px;cursor:auto}details.events summary{cursor:pointer;overflow-wrap:anywhere;font-size:12px;color:var(--dim);list-style:none;display:flex;gap:8px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace}details.events summary::-webkit-details-marker{display:none}details.events summary .k{color:var(--faint);flex-shrink:0}details.events summary .k::before{content:'▸ '}details.events[open] summary .k::before{content:'▾ '}
         .evlist{margin-top:6px;background:var(--code);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.ev{display:flex;gap:10px;align-items:baseline;font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5}.ev .at{color:var(--faint);min-width:44px;text-align:right;flex-shrink:0}.ev b{font-weight:500;flex-shrink:0}.ev b.auto{color:var(--faint);font-weight:400}.ev .params{color:var(--dim);overflow-wrap:anywhere}.ev .params .ga{color:var(--faint)}
         pre.log{margin:0;background:var(--logbg);color:var(--logfg);padding:10px 12px;border-radius:6px;font-size:11.5px;line-height:1.5;overflow:auto;max-height:260px;white-space:pre-wrap}

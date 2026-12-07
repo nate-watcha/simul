@@ -217,6 +217,14 @@ object ResultJson {
                         put("status", s.status.name)
                         put("mode", s.mode?.let(::JsonPrimitive) ?: JsonNull)
                         put("reason", s.reason?.let(::JsonPrimitive) ?: JsonNull)
+                        if (s.pointLine != null || s.pointHandle != null) {
+                            put("point", buildJsonObject {
+                                s.pointLine?.let { put("line", it) }
+                                s.pointHandle?.let { put("handle", it) }
+                                put("inside", s.pointInside)
+                                s.pointBounds?.let { b -> put("bounds", buildJsonArray { listOf(b.x0, b.y0, b.x1, b.y1).forEach { add(JsonPrimitive(it)) } }) }
+                            })
+                        }
                         put("started_ms", s.startedMs)
                         put("duration_ms", s.durationMs)
                         if (s.status != StepStatus.SKIPPED) put("video_ms", videoMs(r.startedAtMs + s.startedMs)?.let(::JsonPrimitive) ?: JsonNull)
@@ -359,7 +367,12 @@ object ResultJson {
         val screenshots: List<String> = listOfNotNull(screenshot),
         /** The app's Firebase Analytics events that fell in this step, in log order. */
         val events: List<Event> = emptyList(),
+        /** What the recording's model pointed at as why the step passed ([dev.nate.uiagent.agent.pointAt]) — a replay has it from the trace; null when it was not asked or named nothing on screen. */
+        val point: Point? = null,
     )
+
+    /** One element of the step's screen, by its handle (resourceId, else label) and where it was; [inside] elements are under it when it is a group. */
+    data class Point(val handle: String, val bounds: List<Int>, val inside: Int)
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
 
@@ -448,6 +461,10 @@ object ResultJson {
                     screen = s.strList("screen"),
                     screenshots = s.strList("screenshots").ifEmpty { listOfNotNull(s.str("screenshot")) },
                     events = events(s, "events"),
+                    point = s.obj("point")?.let { p ->
+                        val handle = p.str("handle") ?: return@let null
+                        Point(handle, p.arr("bounds")?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() } ?: emptyList(), p.int("inside") ?: 0)
+                    },
                 )
             } ?: emptyList(),
             setupEvents = events(o, "setup_events"),

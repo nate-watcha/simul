@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 class RunnerTest {
 
     private val tabA = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
-    private val home = el("웹툰 홈", id = 1, center = Point(360, 300))
+    private val home = el("웹툰 홈", id = 1, center = Point(360, 300), bounds = dev.nate.uiagent.Bounds(0, 250, 720, 350))
     private val screenA = layout(tabA)
     private val screenB = layout(tabA.copy(state = listOf("selected")), home)
 
@@ -292,6 +292,47 @@ class RunnerTest {
         assertEquals(listOf(StepStatus.PASSED, StepStatus.UNVERIFIABLE, StepStatus.PASSED), replayed.steps.map { it.status })
         assertEquals(UNVERIFIABLE_IN_RECORDING, replayed.steps[1].reason)
         assertNull(replayed.updatedTrace, "a replay writes no trace")
+    }
+
+    // ------------------------------------------------------------------ why a step passed
+
+    @Test
+    fun `after a step passes the model is asked which line of the screen shows it — the trace keeps the element, and a replay reports it without asking`() {
+        val h = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { c, text ->
+            if (text.startsWith("Tap")) c.tap("웹툰")
+            ScenarioSession.Verdict(true, "ok")
+        }
+        val screens = mutableListOf<String>()
+        // the line whose element is "웹툰 홈": what the tap made appear
+        h.executor.pointer = { _, numbered -> screens += numbered; numbered.lines().indexOfFirst { "웹툰 홈" in it } + 1 }
+
+        val recorded = h.runner.run(scenario, trace = null, mode = RunMode.LLM)
+
+        assertEquals(StepStatus.PASSED, recorded.status)
+        assertEquals(listOf("웹툰 홈", "웹툰 홈"), recorded.steps.map { it.pointHandle })
+        assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
+        val trace = assertNotNull(recorded.updatedTrace)
+        assertEquals(listOf("웹툰 홈", "웹툰 홈"), trace.steps.map { it.because?.ref })
+        // through the file and back: the element, where it was, nothing about the line of a screen
+        val reread = TraceJson.parse(TraceJson.render(trace))
+        assertEquals(trace.steps.map { it.because }, reread.steps.map { it.because })
+        assertEquals(dev.nate.uiagent.Bounds(0, 250, 720, 350), reread.steps[0].because?.bounds)
+
+        // a replay asks nothing and reports what the trace has; what holds the step is its evidence, as ever
+        val again = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { _, _ -> error("a replay asks no model") }
+        again.executor.pointer = { _, _ -> error("a replay asks no model") }
+        val replayed = again.runner.run(scenario, trace = reread, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.PASSED, replayed.status)
+        assertEquals(listOf<String?>("웹툰 홈", "웹툰 홈"), replayed.steps.map { it.pointHandle })
+        assertEquals(listOf<Int?>(null, null), replayed.steps.map { it.pointLine })
+
+        // a trace from before this replays the same, with nothing to show
+        val before = reread.copy(steps = reread.steps.map { it.copy(because = null) })
+        assertTrue("because" !in TraceJson.render(before))
+        val old = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { _, _ -> error("a replay asks no model") }
+        val plain = old.runner.run(scenario, trace = before, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.PASSED, plain.status)
+        assertEquals(listOf<String?>(null, null), plain.steps.map { it.pointHandle })
     }
 
     // ------------------------------------------------------------------ device settings

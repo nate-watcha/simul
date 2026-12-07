@@ -1,0 +1,46 @@
+package dev.nate.uiagent.agent
+
+import ai.koog.prompt.dsl.prompt
+import ai.koog.prompt.executor.model.PromptExecutor
+import ai.koog.prompt.llm.LLModel
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Not a gate and not in the trace: for the report. After a step passed, a question of its own: which ONE line of the
+ * screen shows it? The judge is not asked — what is appended to its work it reads badly (the `::` clause under a
+ * diff was mostly ignored, and a `because` argument of report() came back as a sentence in 43 of 102 steps), while a
+ * question that is the whole of a call it answers. The screen is given with line numbers and the answer is a number,
+ * so there is nothing to copy wrong, and a line that is a group (a dialog, a card, a list) is a region.
+ */
+val POINTER_PROMPT = """
+You are shown one step of an Android UI test that has ALREADY PASSED, and the screen it ended on.
+Your only job: say which ONE line of the screen is the evidence that the step did what it says.
+
+## Input
+
+- STEP: the step as the test wrote it.
+- WHY IT PASSED: what the tester said.
+- SCREEN: one element per line, numbered. An indented line is inside the nearest less-indented line above it, so a line with lines under it is a GROUP (a dialog, a card, a list, a row).
+- `+` marks a line that appeared in this step, `~` one whose state changed in this step.
+
+## Choosing
+
+- Pick the line a person would circle on a screenshot to show "here, this is why it passed".
+- The evidence is the RESULT of the step, not the thing that was tapped — unless the tapped thing itself changed (it became checked or selected).
+- When the result is a whole group (a screen that opened, a sheet, a list, a card that was added), pick the GROUP's line, not one text inside it.
+- When the step says something is gone or not there, nothing on screen shows it: answer 0.
+
+## Answer
+
+Answer with the line number only. No words.
+""".trimIndent()
+
+/** The line (1-based) the model picked, 0 for "nothing on screen", null when the answer was not a number in range. */
+fun pointAt(executor: PromptExecutor, model: LLModel, step: String, reason: String, numberedScreen: String, lines: Int): Int? {
+    val p = prompt("simul-point", params = SimulLlm.PARAMS) {
+        system(POINTER_PROMPT)
+        user("STEP: $step\nWHY IT PASSED: $reason\n\nSCREEN:\n$numberedScreen")
+    }
+    val said = runBlocking { executor.execute(p, model) }.textContent()
+    return Regex("-?\\d+").find(said)?.value?.toIntOrNull()?.takeIf { it in 0..lines }
+}

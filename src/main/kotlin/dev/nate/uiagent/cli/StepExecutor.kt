@@ -33,6 +33,9 @@ interface StepExecutor {
      * asks before a scenario's `setup: ensure` — the one part of it that needs the model.
      */
     fun unavailable(): String? = null
+
+    /** The line of [numberedScreen] that shows why [stepText] passed ([dev.nate.uiagent.agent.pointAt]); null when not asked or not answered. */
+    fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): Int? = null
 }
 
 /**
@@ -77,4 +80,7 @@ class SessionStepExecutor(
     override fun newSession(preparation: Boolean, account: String?) { session = null; preparing = preparation; this.account = account }
 
     override fun unavailable(): String? = problem()
+
+    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): Int? =
+        runCatching { dev.nate.uiagent.agent.pointAt(client, model, stepText, reason, numberedScreen, lines) }.getOrNull()
 }
