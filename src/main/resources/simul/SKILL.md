@@ -1,472 +1,516 @@
 ---
 name: simul-scenario
-description: simul(자연어 Android UI 테스트 러너) 시나리오 .md를 새로 쓰거나 고치거나 리뷰할 때 사용한다. 자연어로 할 수 있는 동작과 확인, 파일 형식, 리포트에 스펙으로 실리는 설명문 쓰는 법, 스텝 문장 규칙, 한 흐름을 한 파일에 구간으로 쓰고 시작 상태를 맞추는 법, 결과를 확인하는 법, 쓴 뒤 돌려 보는 방법.
+description: Use when writing, changing or reviewing a simul (natural-language Android UI test runner) scenario .md. Covers the actions and checks natural language can express, the file format, how to write the description that the report shows as the spec, the rules for step sentences, how to write one flow in one file as sections and bring about its starting state, how to check a result, and how to run what you wrote.
 ---
 
-simul 시나리오는 유저가 앱에서 하는 흐름 하나를 **자연어 스텝**으로 쓴 .md 파일이다. 모델이 스텝을 한 줄씩 읽고 기기를 조작해 스텝마다
-PASSED/FAILED를 판정하고, 그 과정이 trace로 녹화된다. 녹화된 trace는 엔드투엔드로 돌려 봐야 할 때 모델 없이 재생된다. 시나리오가 기준이다.
-앱이 스텝과 다르게 움직이면 앱이 틀린 것이고, 모델은 길을 찾아 고쳐 가지 않고 그 스텝을 FAILED로 보고한다. 한 스텝이 FAILED면 뒤는 전부
-SKIPPED다.
+A simul scenario is a .md file that writes one flow a user goes through in the app as **natural-language steps**. The model reads the steps one
+line at a time, operates the device, and judges each step PASSED or FAILED, and the run is recorded as a trace. The recorded trace is replayed
+without the model when the flow has to be run end to end. The scenario is the reference. If the app behaves differently from a step, the app is
+wrong: the model does not find another way round, it reports that step FAILED. When one step is FAILED, every step after it is SKIPPED.
 
-시나리오가 다루는 것은 유저가 무언가를 했을 때 앱이 **어떻게 움직이는가**다. 누르면 어디로 가는지, 저장한 값이 반영되는지, 상태에 따라 무엇이
-달라지는지처럼 앱이 실제로 떠서 움직여야 볼 수 있는 것. 누르는 것이 없어도 된다. 빈 계정으로 들어가면 빈 화면이 제대로 나오는지처럼, 그 상태의
-유저가 그 화면에 도착하는 것도 시나리오다.
+What a scenario covers is **how the app behaves** when the user does something: where a tap leads, whether a saved value shows up, what differs
+by state. The things that can only be seen with the app actually running. Nothing has to be tapped. A user in some state arriving at a screen is
+a scenario too, such as an empty account getting the right empty screen.
 
-화면이 값을 어떻게 그리는가는 simul의 범위가 아니다. 수치에 1,000 단위 쉼표가 찍히는지, 색·크기·간격이 시안과 같은지는 그 화면에 값만 넣어
-보면 알 수 있어 흐름을 돌려 확인할 일이 아니고, 디자인을 맞추는 단계에서 챙겨진다. 스펙에 있어도 시나리오로 옮기지 않고, 못 쓴 항목으로 세지도
-않는다.
+How a screen draws a value is outside simul's scope. Whether a number gets a thousands separator, whether colour, size and spacing match the
+design: those show as soon as a value is put on that screen, so there is no flow to run for them, and they are taken care of when the design is
+matched. Even when they are in the spec they are not turned into scenarios, and they are not counted as items left unwritten.
 
-## 자연어로 할 수 있는 것
+## What natural language can do
 
-동작 (스텝 하나 = 동작 하나):
+Actions (one step = one action):
 
-- 탭 — `"보관함" 탭을 누른다`
-- 입력 — `"검색" 필드에 "타짜"를 입력한다`. 값은 통째로 들어간다(접근성 set-text, 키보드를 거치지 않는다).
-- 스크롤 — `아래로 스크롤해 "설정"을 찾는다`. 이미 보이면 스크롤 없이 넘어간다.
-- 뒤로 가기 — `뒤로 간다`
+- Tap — `Tap the "Library" tab`
+- Type — `Type "Dune" into the "Search" field`. The value goes in whole (accessibility set-text, not through the keyboard).
+- Scroll — `Scroll down to find "Settings"`. If it is already visible, the step goes on without scrolling.
+- Back — `Go back`
 
-확인 (현재 화면만 본다, 조작하지 않는다):
+Checks (they look at the current screen only and operate nothing):
 
-- 라벨·상태 — `"보관함" 탭이 selected 상태인지 확인한다`, `"등록된 쿠폰" 목록이 보이는지 확인한다`
-- 한 문장에 기대 여럿을 묶을 수 있다. 하나라도 거짓이면 그 스텝은 FAILED.
+- Label, state — `Verify the "Library" tab is selected`, `Verify the "Redeemed coupons" list is visible`
+- One sentence may hold several expectations. If any one is false, the step is FAILED.
 
-못 하는 것 (스텝으로 쓰지 않는다):
+What it cannot do (do not write these as steps):
 
-- 롱프레스, 더블탭, 두 손가락 제스처, 드래그, 화면 회전.
-- 콘텐츠 정합성("영화만 나오는가", 특정 작품 제목, 가격). 매번 바뀌어 재생이 판정하지 못한다. 사람이 봐야 하면 설명문 끝에
-  `영상에서 볼 것: …`으로 따로 적고 스텝은 거기까지 가는 조작만.
-- 개수 세기, 조건 분기("…이면 …한다"), 앞 스텝의 값을 기억해 비교하기. 지난 실행이 남긴 상태에 따라 달라지는 일은 스텝이 아니라 본문의 `setup:` 블록에 쓴다(아래 "한 흐름을 한 파일에").
-- 없음 확인("…이 없는지"). 재생이 가리지 못한다. 대신 나타나는 것을 쓴다.
-- 기다리기, 앱 켜기. 러너가 앱을 띄우고 화면이 그려질 때까지 기다린 뒤 첫 스텝을 시작한다.
+- Long press, double tap, two-finger gestures, drag, screen rotation.
+- Content correctness ("are only films listed", a particular title, a price). It changes every time and a replay cannot judge it. If a person
+  has to look, write it separately at the end of the description as `To watch in the video: …` and let the steps only get there.
+- Counting, branching ("if … then …"), remembering a value from an earlier step to compare. What depends on the state the last run left is
+  written in the body's `setup:` block, not as a step ("One flow in one file" below).
+- Checking absence ("… is not there"). A replay cannot tell. Write what appears instead.
+- Waiting, starting the app. The runner launches the app and waits for the screen to be drawn before the first step starts.
 
-## 파일 형식
+## File format
 
-`.simul/scenarios/<그룹>/<이름>.md`. 파일 하나 = 상태 하나 + 흐름 하나. 그룹 디렉토리는 화면 하나(또는 이슈 묶음)이고, 그 이름이
-리포트에 화면 이름으로 그대로 나온다. 팀이 그 화면을 부르는 이름으로 짓는다(`나의 왓챠`, `프로필 수정`). 한글과 공백을 써도 된다.
+`.simul/scenarios/<group>/<name>.md`. One file = one state + one flow. The group directory is one screen (or a bundle for an issue), and its
+name appears in the report as the screen's name as it is. Name it what the team calls that screen (`Profile`, `Edit profile`). Spaces and
+non-ASCII names are fine.
 
 ```markdown
 ---
-name: 검색어로 좁히기
+name: Narrow by query
 tags: [search]
 setup:
   appState: member-basic
   deeplink: example://search
 ---
 
-검색어를 입력한 뒤 "작품" 탭을 누르면 그 탭이 선택된다.
+After typing a query, tapping the "Titles" tab selects that tab.
 
-1. "검색" 필드에 "타짜"를 입력한다
-2. "작품" 탭을 누른다
-3. "작품" 탭이 selected 상태인지 확인한다
+1. Type "Dune" into the "Search" field
+2. Tap the "Titles" tab
+3. Verify the "Titles" tab is selected
 ```
 
-- `name`은 그 화면의 무엇에 대한 것인지 단어 몇 개로 적는다(`팔로우`, `탭 이동`, `빈 계정`). 화면은 그룹 디렉토리가 이미 말하니
-  되풀이하지 않는다. 리포트에서 그 화면 아래의 제목이 되고 로그에도 이 이름으로 나온다. `/`, `@`, `#`는 쓰지 않는다.
-- `tags`는 `simul list`에 쓰인다. `title`, `owner`는 선택.
-- `setup`이 진입이다. `appState`(또는 `clearData: true`)로 전제 상태를, `deeplink` · `launch: true` · `entry: 화면` 가운데 하나로 시작
-  화면을 정한다. 모든 시나리오가 전제 상태를 선언한다. 스냅샷 만들기, 딥링크·런치 선택은 [setup.md](references/setup.md). 기기 설정·앱
-  언어·계정 설명처럼 시나리오에 맞춰 환경을 조절하는 방법은 [config.md](references/config.md). 시작 화면을 안 쓰면 그 화면 디렉토리의
-  `_entry.md`가 정한다(아래 "화면 사이").
-- **번호 리스트만 실행된다.** 첫 스텝 위의 글이 설명문이고 리포트에 그대로 실린다. 쓰는 법은 바로 아래 절. 스텝 뒤에 쓴 글은 실행되지도
-  리포트에 실리지도 않는다. 구간의 스텝 아래에 `@`로 시작하는 줄만 다르다: 다른 화면의 확인에 넘기는 줄이다("화면 사이").
+- `name` says in a few words what of that screen this is about (`Follow`, `Tab switching`, `Empty account`). The group directory already
+  names the screen, so do not repeat it. It becomes the title under that screen in the report and is the name in the logs. Do not use `/`, `@`,
+  `#`.
+- `tags` are used by `simul list`. `title` and `owner` are optional.
+- `setup` is the way in. `appState` (or `clearData: true`) sets the state it assumes, and one of `deeplink` · `launch: true` · `entry: screen`
+  sets the screen it starts on. Every scenario declares the state it assumes. Making snapshots and choosing between deeplink and launch are in
+  [setup.md](references/setup.md). How to adjust the environment to a scenario (device settings, app language, what an account is) is in
+  [config.md](references/config.md). When no starting screen is written, the `_entry.md` of that screen's directory decides it ("Between
+  screens" below).
+- **Only the numbered list is run.** The text above the first step is the description and goes into the report as it is. How to write it is
+  the next section. Text written after the steps is neither run nor shown in the report. Only a line starting with `@` under a section's steps
+  is different: it hands over to a check of another screen ("Between screens").
 
-### 어디에 무엇을 쓰나
+### What is written where
 
-설정은 `setup` 하나고, 쓰는 자리가 범위를 정한다. 파일 맨 위에 쓰면 모든 구간의 기본값이고, 구간 제목 아래에 쓰면 그 구간만 바뀐다.
+There is one setting, `setup`, and where it is written is its scope. At the top of the file it is the default of every section; under a
+section's title it changes that section only.
 
-| 자리 | 쓰는 것 | 범위 |
+| Place | What is written | Scope |
 |---|---|---|
-| frontmatter | `name`, `tags`, `values`, `states` | 파일 전체. 구간에서는 못 바꾼다 |
-| frontmatter의 `setup:` | `appState`(누구로), `deeplink` · `launch` · `entry`(어디서), `clearData`, `device` | 모든 구간의 기본값 |
-| 구간 제목 아래 `setup:` | `appState`, `deeplink`, `entry` | 그 구간만. 안 쓴 키는 파일의 것 |
-| `_screen.md`의 frontmatter | `parts`, `modes` | 그 화면이 무엇으로 이루어졌는지(그려지는 순서대로), 몇 가지 모드로 동작하는지. 실행되지 않는다 |
-| 파일 이름의 `@모드` | 그 화면의 모드 하나 | 그 파일은 그 모드에서만 돈다 ("한 화면의 두 모습") |
-| 설명문, 구간 설명 | 스펙 한 줄, `@화면` | 리포트에만 쓰인다 |
-| 구간의 스텝 아래 | `@화면/…/파일 (이름: 값)` | 그 구간이 바꾼 것을 저 화면의 확인에 넘긴다 |
-| 번호 리스트 | 스텝, `$값` | 실행된다 |
+| frontmatter | `name`, `tags`, `values`, `states` | The whole file. A section cannot change them |
+| `setup:` in the frontmatter | `appState` (as whom), `deeplink` · `launch` · `entry` (from where), `clearData`, `device` | The default of every section |
+| `setup:` under a section's title | `appState`, `deeplink`, `entry` | That section only. A key not written is the file's |
+| frontmatter of `_screen.md` | `parts`, `modes` | What the screen is made of (in the order it is drawn), how many modes it behaves in. Not run |
+| `@mode` in a file name | One mode of that screen | The file runs in that mode only ("Two faces of one screen") |
+| Description, section description | One line of spec, `@screen` | Used by the report only |
+| Under a section's steps | `@screen/…/file (name: value)` | Hands what the section changed over to a check of that screen |
+| Numbered list | Steps, `$value` | Run |
 
-구간의 `setup:`은 파일의 것과 같은 모양이다. 제목 바로 아래, 설명보다 먼저 쓴다.
+A section's `setup:` has the same shape as the file's. It goes right under the title, before the description.
 
 ```markdown
-## 남이 보면
+## Seen by someone else
 
 setup:
   appState: member-other
 
-다른 계정으로 보면 내 코멘트에 "수정"이 없다.
+Seen from another account, my comment has no "Edit".
 
-1. "$comment"가 보이는지 확인한다
-2. "수정"이 없는지 확인한다
+1. Verify "$comment" is visible
+2. Verify there is no "Edit"
 ```
 
-## 설명문: 리포트에서 스펙으로 읽힌다
+## The description: read as the spec in the report
 
-리포트는 그룹 디렉토리를 화면 하나로 묶고, 그 화면의 페이지에 시나리오를 한 줄씩 싣는다. 줄에는 `name`과 설명문이, 구간이 있는 시나리오는
-`name`과 구간 제목들이 나오고, 줄을 펼치면 설명문과 구간 설명이 차례로 나온다. 스텝은 그 아래에 접혀 있다. 기획자도 개발자도 그 페이지를 위에서
-아래로 훑어 이 화면이 어떻게 동작하는지를 읽는다.
+The report groups a group directory into one screen and lists that screen's scenarios on its page, a line each. A line shows `name` and the
+description, or for a scenario with sections `name` and the section titles; opening the line shows the description and the section descriptions
+in turn. The steps are folded under those. Planners and developers alike read that page from top to bottom to learn how the screen behaves.
 
 ```
-타인의 왓챠                                            ← 그룹 디렉토리
-  ✓ 캘린더 월 이동   화살표로 이전·다음 달로 이동한다.       ← name + 설명문 (구간이 없을 때)
-  ✓ 팔로우           팔로우 취소 · 팔로우 추가              ← name + 구간 제목들
-      프로필의 팔로우 버튼.                                  ← 펼치면: 설명문
-      ✓ 팔로우 취소   누르면 버튼이 "팔로우"로 바뀐다.        ←         ## 제목 + 구간 설명
-      ✓ 팔로우 추가   누르면 버튼이 "팔로우 취소"로 바뀐다.
+Someone else's profile                                     ← group directory
+  ✓ Calendar months   The arrows move to the previous and next month.   ← name + description (no sections)
+  ✓ Follow            Unfollow · Follow                    ← name + section titles
+      The follow button of the profile.                    ← opened: description
+      ✓ Unfollow   Tapping it turns the button into "Follow".      ←         ## title + section description
+      ✓ Follow     Tapping it turns the button into "Unfollow".
 ```
 
-그래서 설명문은 테스트를 소개하는 글이 아니라 **앱의 동작 한 줄**이다. 무엇을 하면(어떤 상태면) 무엇이 되는지를, 리포트의 한 줄에 들어오는
-길이(40자 안팎)로 쓴다.
+So the description is not an introduction to the test but **one line of the app's behaviour**. What happens when what is done (or in what
+state), at a length that fits one line of the report (around 80 characters).
 
-- **위 줄이 말한 것은 다시 쓰지 않는다.** 화면은 디렉토리가, 대상은 `name`이, 단계는 구간 제목이 이미 말했다.
-  `타인 왓챠 홈 탭의 캘린더 헤더 "전체 보기"는 …`처럼 줄마다 같은 머리가 붙으면 줄끼리 다른 부분이 묻힌다.
-- **구간이 있으면 동작은 구간 설명이 말한다.** 구간 제목은 흐름의 단계(`팔로우 취소`, `팔로우 추가`), 구간 설명은 그 단계의 결과다. 시나리오 설명문은
-  구간들이 함께 딛는 것, 곧 그 대상이 화면 어디의 무엇인지만 적는다. 구간의 결과를 미리 간추리면 같은 말을 두 번 읽게 된다. 구간이 없으면
-  설명문이 그 한 줄이다.
-- **동작이 아닌 것은 스텝 아래에 적는다.** 이 테스트 계정이 어떤 데이터를 가졌는지, 왜 어떤 경우는 쓰지 않았는지는 다음에 이 파일을 고칠
-  사람이 볼 메모다. 스텝이 밟는 순서(`A → B → C 순으로 누른다`)는 스텝이 말하고, 이번 실행에 넣은 값(`$name`)은 동작이 아니다.
+- **Do not repeat what the line above said.** The directory already said the screen, `name` the subject, the section title the stage.
+  When every line starts with the same head, as in `The "See all" of the calendar header on the home tab of someone else's profile …`, what
+  differs between the lines is buried.
+- **With sections, the section descriptions say the behaviour.** A section title is a stage of the flow (`Unfollow`, `Follow`), and a section
+  description is that stage's result. The scenario's description says only what the sections stand on together: what the subject is and where
+  on the screen. Summarising the sections' results ahead of them makes the reader read the same thing twice. Without sections, the description
+  is that one line.
+- **What is not behaviour goes under the steps.** What data this test account has, why some case was left out: those are notes for whoever
+  changes this file next. The order the steps go in (`tap A → B → C in turn`) is said by the steps, and a value put in for this run (`$name`)
+  is not behaviour.
 
-줄이 길어지면 줄이기 전에 위 셋 중 무엇이 섞였는지를 본다.
+When a line grows long, look at which of the three got mixed in before shortening it.
 
 ```markdown
-링크에 주소 형식이 아닌 값을 넣고 완료하면 저장하지 않고 입력칸 아래에 "유효하지 않은 링크 주소예요."를 안내한다. 이 계정의 링크는 비어 있다.
+Entering a value that is not an address in the link and tapping Done does not save it and shows "That link address is not valid." under the field. This account's link is empty.
 ```
 
 ```markdown
-주소 형식이 아니면 저장하지 않고 "유효하지 않은 링크 주소예요."를 보여 준다.
+A value that is not an address is not saved and "That link address is not valid." is shown.
 
 1. …
 
-메모: 이 계정의 링크는 비어 있다.
+Note: this account's link is empty.
 ```
 
-## 스텝 문장
+## Step sentences
 
-스텝은 한국어나 영어 문장 하나. **스텝은 사람이 읽는다.** 리포트에 영상과 나란히 실리고, 그 화면의 코드를 모르는 사람도 스텝만 읽고 무엇을
-하는지 알아야 한다. 라벨은 **화면에 보이는 그대로** 따옴표에 넣는다. 따옴표는 요소의 `text`, `contentDesc`, `resourceId`에 동등하게
-매칭된다.
+A step is one sentence, in whatever language the team writes in. **Steps are read by people.** They are shown in the report next to the video,
+and someone who does not know that screen's code has to know what is done from the steps alone. A label goes in quotes **exactly as it shows on
+screen**. A quoted string is matched against an element's `text`, `contentDesc` and `resourceId` alike.
 
-1. **한 스텝 = 한 동작.** "검색하고 첫 결과를 누른다"는 두 스텝. 문장은 앞뒤 스텝 없이도 읽히게 자기완결적으로.
-2. **애매하지 않게.** "닫기 버튼 쪽을 선택한다"가 아니라 `"닫기"를 누른다`. "입력한다"가 아니라 `"검색" 필드에 "타짜"를 입력한다`. 모델은 쓴
-   대로만 하고 비슷한 요소로 바꿔 누르지 않는다.
-3. **라벨은 추측하지 않는다.** 코드의 문구가 화면에 그대로 나오는지는 확인 전까지 모른다. 모르면 기기를 그 화면에 두고
-   `simul --dump-layout --no-trace`를 친다. 모델이 보는 레이아웃(라벨, `resourceId`, 상태)이 그대로 나오고, 거기 보이는 문자열이 곧
-   따옴표에 넣을 수 있는 앵커다. 문구가 없는 요소(아이콘 버튼)는 지목할 수 없다. 이웃이나 위치로 우회하지 말고 앱의 그 요소에
-   contentDescription을 넣고 이어 간다. 스크린 리더가 읽어 줄 말로 쓰고(`"프로필 사진 변경"`), 다 끝난 뒤 어느 요소에 무엇을 넣었는지
-   모아서 보고한다.
-4. **앵커는 사람이 읽는 이름으로.** 화면에 보이는 문구, 없으면 contentDescription. resourceId(testTag)는 잘 잡히지만 개발자만 읽는다:
-   `"my_tab_likes"를 누른다`가 아니라 `"좋아요" 탭을 누른다`.
-5. **앵커는 고정된 것만.** 콘텐츠 제목, 배너 문구, 개수 배지는 타겟으로도 확인으로도 쓰지 않는다. 라벨 일부만 고정이면 그 부분만 따옴표에(부분
-   일치): `"Change payment method" 행을 누른다`. 목록의 칸은 따옴표 없이 순서로 부른다: `첫 번째 컬렉션 카드를 누른다`. 재생은 칸에 적힌
-   문구가 아니라 같은 id를 가진 칸 중 몇 번째인지로 다시 찾는다. 칸에 id가 없으면 앱에서 그 목록의 칸마다 같은 testTag를 넣는다.
-6. **같은 라벨이 여러 개면 AMBIGUOUS로 멈춘다.** 더 구체적인 문구로. 화면에 그런 문구가 없으면(하단 내비의 "홈"과 화면 안 탭 "홈") id로
-   돌아가지 말고, 같은 방식으로 그 요소에 구분되는 contentDescription을 넣는다.
-7. **스크롤은 써 준다.** 안 보이는 타겟을 모델이 스크롤해 찾긴 하지만, 방향을 적어 주면 헤매지 않는다: `아래로 스크롤해 "설정"을 찾는다`.
-   이미 보이면 스크롤 없이 넘어간다.
-8. **누를 것을 찾고, 그것을 누른다.** 찾기와 누르기를 같은 요소로 쓴다: `아래로 스크롤해 "작품 포스터"를 찾는다` →
-   `첫 번째 "작품 포스터"를 누른다`. 그래야 실패했을 때 못 찾은 것인지 눌러도 안 되는 것인지가 갈린다. 근처의 다른 요소(그 줄의 헤더, 다음
-   줄)를 찾아 자리를 맞추지 않는다. 찾은 요소는 화면 가운데까지 들어온다.
+1. **One step = one action.** "Search and tap the first result" is two steps. A sentence is self-contained, readable without the steps around
+   it.
+2. **Unambiguous.** Not "choose the one near the close button" but `Tap "Close"`. Not "type it" but `Type "Dune" into the "Search" field`. The
+   model does only what is written and does not tap a similar element instead.
+3. **Do not guess labels.** Whether a string in the code appears on screen as it is is not known until checked. When unsure, put the device on
+   that screen and run `simul --dump-layout --no-trace`. It prints the layout the model sees (labels, `resourceId`, states), and the strings
+   there are the anchors that can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not work round it by a
+   neighbour or a position: give that element a contentDescription in the app and go on. Write what a screen reader should say
+   (`"Change profile photo"`), and when everything is done report together which element got what.
+4. **Anchors are names people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag) grounds well
+   but only developers read it: not `Tap "my_tab_likes"` but `Tap the "Likes" tab`.
+5. **Only fixed things are anchors.** Content titles, banner copy and count badges are used neither as targets nor as checks. If only part of
+   a label is fixed, quote that part only (partial match): `Tap the "Change payment method" row`. A cell of a list is named by its order,
+   without quotes: `Tap the first collection card`. A replay finds it again not by the text in the cell but by which one it is among the cells
+   with the same id. If the cells have no id, give every cell of that list the same testTag in the app.
+6. **Several elements with the same label stop the step as AMBIGUOUS.** Use more specific text. If the screen has none (the "Home" of the
+   bottom navigation and a "Home" tab inside the screen), do not fall back to an id: give that element a distinguishing contentDescription in
+   the same way.
+7. **Write the scroll.** The model does scroll to find a target that is not visible, but with the direction written it does not wander:
+   `Scroll down to find "Settings"`. If it is already visible, the step goes on without scrolling.
+8. **Find what is to be tapped, then tap it.** Find and tap name the same element: `Scroll down to find "Title poster"` →
+   `Tap the first "Title poster"`. That is what tells, on a failure, not found from tapped to no effect. Do not find another element nearby
+   (that row's header, the next row) to line the screen up. The element found is brought to the middle of the screen.
 
-## 확인 스텝: 이 시나리오가 확인하려는 것
+## Check steps: what this scenario is there to check
 
-액션 스텝은 그 자체로 판정된다. 모델이 액션 뒤의 화면 변화를 보고 그 동작이 됐는지를 가린다. 눌러서 화면이 넘어갔는지, 입력이 들어갔는지는
-거기서 이미 판정됐고, 화면이 안 바뀌면 그 스텝이 FAILED다. 그래서 액션을 했다는 이유로 뒤에 확인을 붙이지 않는다.
+An action step is judged by itself. The model looks at how the screen changed after the action and decides whether the action took. Whether a
+tap moved to another screen, whether the text went in, is already judged there, and if the screen does not change that step is FAILED. So a
+check is not added just because an action was made.
 
-확인 스텝은 **이 시나리오가 무엇을 확인하려고 있는지**를 적는 자리다. 설명문에 쓴 그것이 스텝으로 드러나야 하고, 스텝만 읽어도 이 시나리오의
-요점이 보여야 한다.
+A check step is where **what this scenario is there to check** is written. What the description says has to show as a step, and the point of
+the scenario has to be visible from the steps alone.
 
 ```markdown
-쿠폰 코드를 등록하면 등록된 쿠폰 목록에 올라온다.
+Redeeming a coupon code puts it on the list of redeemed coupons.
 
-1. "쿠폰" 메뉴를 누른다
-2. "쿠폰 코드" 필드에 "WELCOME"을 입력한다
-3. "등록"을 누른다
-4. "등록된 쿠폰" 목록에 "WELCOME"이 보이는지 확인한다
+1. Tap the "Coupons" menu
+2. Type "WELCOME" into the "Coupon code" field
+3. Tap "Redeem"
+4. Verify "WELCOME" is visible in the "Redeemed coupons" list
 ```
 
-1번에서 쿠폰 화면이 열린 것은 가는 길이라 확인하지 않는다. 4번이 이 시나리오가 있는 이유다. 같은 "화면이 열렸다"도 그 이동이 시나리오의
-요점이면("친구 찾기 아이콘을 누르면 친구 찾기 화면으로 간다") 확인 스텝으로 쓰고, 가는 길일 뿐이면 쓰지 않는다.
+That the coupon screen opened at step 1 is on the way and is not checked. Step 4 is why this scenario exists. The same "the screen opened" is
+written as a check step when that move is the point of the scenario ("tapping the find-friends icon goes to the find-friends screen"), and is
+not when it is only on the way.
 
-확인은 **확인하려는 것을 그대로** 쓴다. 결과에 따옴표에 넣을 문구가 없다고, 곁에서 같이 바뀌는 문구를 찾아 그것을 확인하지 않는다.
+A check is written **as what is to be checked**. When the result has no text to quote, do not look for text that changes beside it and check
+that instead.
 
 ```markdown
-보기 전환을 누르면 작품이 리스트로 보인다.
+Tapping the view switch shows the titles as a list.
 
-1. "리스트로 보기"를 누른다
-2. 목록이 리스트로 보이는지 확인한다
+1. Tap "View as list"
+2. Verify the titles are shown as a list
 ```
 
-`2. "그리드로 보기"가 보이는지 확인한다`로 쓰지 않는다. 버튼 문구만 바뀌고 목록은 그대로여도 통과하고, 리포트는 목록이 바뀌는 것을 본 적
-없이 그렇다고 말한다. 따옴표 없는 확인이 재생에서 가릴 것이 없던 때에 그렇게 돌려 쓴 시나리오가 남아 있다. 지금은 따옴표 없는 확인도 재생이
-가린다(바로 앞 동작이 화면에 나타나게 한 id로). 남아 있는 것을 따라 쓰지 않고, 고칠 일이 있으면 바로 쓴다. 확인할 수 있는 것에 맞춰 설명문을
-고쳐 쓰지도 않는다(`누르면 버튼 문구가 "그리드로 보기"로 바뀐다`).
+Do not write `2. Verify "View as grid" is visible`. It passes when only the button's text changed and the list stayed as it was, and the
+report says so without ever having seen the list change. Scenarios written round it that way remain from when a check without quotes had
+nothing for a replay to tell it by. A replay now tells a check without quotes too (by the ids the action right before it made appear). Do not
+copy the ones that remain, and when one has to be changed, write it straight. Do not rewrite the description to fit what can be checked either
+(`Tapping it changes the button text to "View as grid"`).
 
-- `… 확인한다` / `Verify …`로 시작한다. 현재 화면에 대한 assert다. 모델은 탭도 스크롤도 하지 않고 지금 레이아웃만 보고 판정한다. 지금
-  화면에 없으면 없는 것이다.
-- 결과에 고정된 문구가 있으면 따옴표에 넣는다: `"등록된 쿠폰" 목록에 "WELCOME"이 보이는지 확인한다`. 없으면 따옴표 없이 쓴다. 재생이 두
-  상태를 가리지 못하면(`simul --dump-layout`에 같은 id만 나온다) 문구를 찾아 넣지 말고 앱의 그 자리에 상태마다 다른 testTag를 준다.
-- 시나리오 맨 앞에 도착 확인을 두지 않는다. 딥링크가 그 화면을 열었는지, 맞는 계정인지는 판정하지 않는다. 도착하지 못했으면 첫 스텝이 어차피
-  FAILED다. 첫 스텝은 그 시나리오가 보여 주려는 일로 시작한다.
-- 모델이 배경을 몰라 정상인 화면을 오류로 볼 만한 전환(비구독자가 감상하기를 누르면 구독 화면이 나온다)은 스텝에 풀어 쓰지 않는다. 그 사실을
-  config.yaml의 `context`나 `states`에 한 줄 적는다. [config.md](references/config.md).
+- Starts with `Verify …` (or ends with the Korean `… 확인한다`): that is how the runner and the report recognise a check. Steps may otherwise
+  be written in any language, with labels quoted as they appear on screen. It is an assert about the current screen. The model neither taps
+  nor scrolls and judges from the layout as it is now. What is not on the screen now is not there.
+- If the result has fixed text, quote it: `Verify "WELCOME" is visible in the "Redeemed coupons" list`. If it has none, write it without
+  quotes. If a replay cannot tell the two states apart (`simul --dump-layout` shows the same ids), do not find text to put in: give that place
+  in the app a testTag that differs by state.
+- Do not put an arrival check at the start of a scenario. Whether the deeplink opened that screen and whether the account is the right one are
+  not judged. If it did not arrive, the first step is FAILED anyway. The first step starts with what the scenario is there to show.
+- A transition the model, not knowing the background, could take for an error on a normal screen (a non-subscriber taps Play and gets the
+  subscription screen) is not spelled out in the steps. Write that fact as one line of `context` or `states` in config.yaml.
+  [config.md](references/config.md).
 
-## 매번 달라야 하는 값: `values`
+## Values that must differ every run: `values`
 
-저장한 값은 서버에 남는다. 이름을 "노을"로 바꾸는 시나리오는 한 번 통과하면 서버의 이름이 "노을"이라, 다음 실행에서 같은 값을 넣으면 아무것도
-바뀌지 않아 저장이 되지 않는다. 이런 값은 스텝에 직접 쓰지 않고, frontmatter의 `values`에 이름을 붙여 후보를 몇 개 적어 두고 스텝에서
-`$`와 그 이름으로 부른다.
+A saved value stays on the server. A scenario that changes the name to "Dusk" leaves the server's name "Dusk" once it passes, and the next run
+entering the same value changes nothing, so nothing is saved. Such a value is not written into the step directly: give it a name under `values`
+in the frontmatter with a few candidates, and call it in the steps by `$` and that name.
 
 ```markdown
 ---
-name: 이름과 소개 저장
+name: Save name and bio
 setup:
   appState: member
   deeplink: example://profile
 values:
-  name: [노을, 바다, 구름]
-  bio: [영화를 좋아합니다, 주말엔 산책]
+  name: [Dusk, Tide, Cloud]
+  bio: [I like films, Walks on weekends]
 ---
 
-이름과 소개를 바꿔 저장하면 프로필에 바로 반영된다.
+Changing the name and the bio and saving shows them on the profile at once.
 
-1. "프로필 수정"을 누른다
-2. "이름" 필드에 "$name"을 입력한다
-3. "소개" 필드에 "$bio"를 입력한다
-4. "완료"를 누른다
-5. 프로필에 "$name"과 "$bio"가 보이는지 확인한다
+1. Tap "Edit profile"
+2. Type "$name" into the "Name" field
+3. Type "$bio" into the "Bio" field
+4. Tap "Done"
+5. Verify "$name" and "$bio" are visible on the profile
 ```
 
-- 정해진 이름은 없다. `values`에 적은 이름이 곧 `$`로 부를 수 있는 이름이고, 필요한 만큼 추가한다. 이름은 영문·숫자·`_`로 짓고, 이름마다
-  후보를 둘 이상 적는다. 후보에는 쉼표와 따옴표를 쓸 수 없다. 그 필드가 받아 주는 값으로 적는다.
-- 러너가 실행마다 이름별로 후보 하나를 골라 스텝의 그 자리에 넣는다. 한 실행 안에서는 끝까지 같은 값이고, 리포트에는 그 값이 들어간
-  스텝으로 보인다.
-- 지금 화면에 보이는 후보는 고르지 않는다. 수정 화면은 현재 값을 보여 주므로 지난 실행이 남긴 값을 피하게 되고, 그래서 원래 값으로 되돌리는
-  스텝을 쓰지 않아도 된다.
-- 입력해 저장하는 값에만 쓴다. 검색어처럼 서버에 남지 않는 값은 스텝에 그대로 쓴다.
+- There are no fixed names. A name written under `values` is a name that can be called with `$`, and as many are added as needed. Names are
+  made of ASCII letters, digits and `_`, and each name has two or more candidates. A candidate cannot contain a comma or a quote. Write values
+  that field accepts.
+- On every run the runner picks one candidate per name and puts it in that place of the steps. Within one run it is the same value to the
+  end, and the report shows the steps with that value in them.
+- A candidate that is visible on the screen now is not picked. An edit screen shows the current value, so what the last run left is avoided,
+  and that is why no step to put the original value back has to be written.
+- Use it only for values that are entered and saved. A value that does not stay on the server, such as a search query, is written into the
+  step as it is.
 
-## 한 흐름을 한 파일에: `##` 구간과 시작 상태
+## One flow in one file: `##` sections and the starting state
 
-앞 단계가 바꾼 것을 다음 단계가 딛는 흐름은 한 파일에 쓰고, 스텝을 `## 제목`으로 나눠 단계마다 구간으로 둔다. 서로 기대지 않는 확인은
-구간으로 묶지 않고 파일을 따로 둔다(아래 "화면 안의 화면"). 러너는 구간을 **파일 순서대로, 구간마다 앱을 껐다 다시 켜
-`setup`의 진입 화면에서** 돌린다. 리포트는 구간 하나를 확인 하나로 세고, 화면의 페이지에 구간 제목과 설명을 한 줄씩 통과·실패와 함께 싣는다.
-시나리오의 페이지에는 구간마다 순서 번호가 붙은 카드로 나란히 나오고, 카드마다 제목, 설명, 그 구간의 영상과 스텝이 있다.
-한 구간이 FAILED면 뒤 구간은 돌지 않는다. 자기 `setup`이 있거나 `@화면`을 적은 구간은 예외다(아래 "화면 사이").
+A flow where the next stage stands on what the stage before changed is written in one file, with the steps split by `## title` into a section
+per stage. Checks that do not lean on each other are not put together as sections: each gets its own file ("Screens within a screen" below).
+The runner runs the sections **in file order, each one after closing and reopening the app, from the entry screen of `setup`**. The report
+counts one section as one check and lists, on the screen's page, the section titles and descriptions a line each with passed or failed. On the
+scenario's page they are cards side by side, numbered in order, each with its title, description, the video of that section and its steps.
+When one section is FAILED the sections after it do not run. A section with its own `setup` or with an `@screen` is the exception ("Between
+screens" below).
 
-구간들이 시작할 상태는 구간이 아니라 **첫 구간 위의 `setup:` 블록**에 쓴다. 테스트가 아니라서 제목도 번호 스텝도 없다. `ensure`는
-있어야 할 상태를 말하는 한 문장이고, `by`는 그 상태가 아닐 때 하는 일이다. 러너는 실행할 때마다, 재생에서도, 모델에게 `ensure`가 지금
-화면에서 맞는지만 묻는다. 맞으면 아무것도 건드리지 않고, 아니면 `by`를 한 뒤 앱을 다시 켜서 묻는다. 지난 실행이 무엇을 남겼는지는 그때 봐야 알기 때문이다.
+The state the sections start from is written not as a section but in **a `setup:` block above the first section**. It is not a test, so it
+has no title and no numbered steps. `ensure` is one sentence saying the state that has to hold, and `by` is what is done when it does not. On
+every run, in a replay too, the runner asks the model only whether `ensure` holds on the screen now. If it does, nothing is touched; if not,
+it does `by`, reopens the app and asks again. What the last run left can only be known by looking then.
 
 ```markdown
 ---
-name: 팔로우
+name: Follow
 setup:
   appState: member
   deeplink: example://users/42
 ---
 
-프로필의 팔로우 버튼.
+The follow button of the profile.
 
 setup:
-  ensure: 이 유저를 팔로우하고 있다
-  by: "팔로우"를 누른다
+  ensure: This user is followed
+  by: Tap "Follow"
 
-## 팔로우 취소
+## Unfollow
 
-팔로우 중이면 버튼이 "팔로우 취소"이고, 누르면 "팔로우"로 바뀐다.
+When following, the button is "Unfollow", and tapping it turns it into "Follow".
 
-1. "팔로우 취소"를 누른다
-2. "팔로우"가 보이는지 확인한다
+1. Tap "Unfollow"
+2. Verify "Follow" is visible
 
-## 팔로우 추가
+## Follow
 
-팔로우하지 않았으면 버튼이 "팔로우"이고, 누르면 "팔로우 취소"로 바뀐다.
+When not following, the button is "Follow", and tapping it turns it into "Unfollow".
 
-1. "팔로우"를 누른다
-2. "팔로우 취소"가 보이는지 확인한다
+1. Tap "Follow"
+2. Verify "Unfollow" is visible
 ```
 
-팔로우나 차단처럼 켜고 끄는 동작은 서버에 남는다. 한 방향만 쓰면 다음 실행은 반대 상태에서 시작하고, 중간에 멈춘 실행은 뒤집힌 채로 남는다.
-어차피 두 방향을 다 확인해야 하니 한 파일에 둘 다 쓰고, `setup`이 시작 상태를 맞춘다. 구간은 그 상태를 믿고 쓴다.
+An action that turns something on and off, like following or blocking, stays on the server. Written one way only, the next run starts from the
+opposite state, and a run that stopped halfway leaves it flipped. Both ways have to be checked anyway, so write both in one file and let
+`setup` bring about the starting state. The sections are written trusting that state.
 
-- `ensure`는 **화면을 보고 맞는지 아닌지 말할 수 있는 한 문장**으로 쓴다: `"좋아요"가 눌려 있지 않다`, `내 코멘트 "simul 코멘트"가 없다`.
-  가리키는 것은 화면 문구를 따옴표에 넣는다. 조건("…이면")이나 할 일은 여기에 쓰지 않는다.
-- `by`는 그 상태가 아닐 때 하는 일을 **구간의 스텝처럼 한 동작씩** 쓴다. 하나면 `by:` 뒤에, 여럿이면 그 아래 `- ` 줄로 차례대로:
+- `ensure` is written as **one sentence that can be said to hold or not by looking at the screen**: `"Like" is not pressed`,
+  `My comment "simul comment" is not there`. What it points at is screen text in quotes. A condition ("if …") or something to do is not
+  written here.
+- `by` is what is done when the state does not hold, written **one action at a time like a section's steps**. One goes after `by:`, several
+  go under it as `- ` lines in order:
 
   ```markdown
   setup:
-    ensure: 내 코멘트 "simul 코멘트"가 없다
+    ensure: My comment "simul comment" is not there
     by:
-      - "simul 코멘트"를 누른다
-      - "더보기"를 누른다
-      - "코멘트 삭제"를 누른다
-      - "삭제"를 누른다
+      - Tap "simul comment"
+      - Tap "More"
+      - Tap "Delete comment"
+      - Tap "Delete"
   ```
 
-  `by`를 하고 나면 러너가 앱을 껐다 다시 켠 진입 화면에서 `ensure`를 다시 묻는다. 그래서 `by`는 시작 화면으로 돌아오는 스텝을 쓰지
-  않아도 된다. 지울 것이 여러 개일 수 있으면 하나를 지우는 스텝만 쓴다. 맞을 때까지 러너가 `by`를 되풀이한다(다섯 번까지).
-- `by`로도 그 상태가 되지 않으면 거기서 FAILED가 되고 구간은 돌지 않는다.
-- 필요한 시나리오에만 쓴다. 실행마다 모델을 한 번 부르므로 그만큼 느리고, 재생만 하는 환경에도 모델(LLM 키)이 있어야 한다. 서버에 남는
-  상태가 시작 화면을 바꾸는 시나리오가 그 대상이다.
-- 구간은 앞 구간이 끝난 화면에서 이어지지 않는다. 앱을 껐다 다시 켠 진입 화면에서 시작하므로, 앞 구간이 바꾼 것이 거기 보이면 그것은 저장된
-  것이다. 계정 상태(`appState`)는 시나리오를 시작할 때 한 번만 복원한다. 구간 사이에는 앱만 다시 켜서, 앞 구간이 앱에 남긴 것은 그대로다.
-- 구간이 자기 `setup`에 `appState`를 쓰면 그 구간은 그 계정으로 복원해서 돈다. 내가 바꾼 것을 남이 보면 어떤지 확인할 때 쓴다. 다음 구간은
-  다시 파일의 계정으로 복원한다. 복원은 앱을 새로 깔고 로그인한 것과 같아서, 앱에만 남아 있던 것(임시 저장)은 그때 없어진다.
-- 제목 아래, 첫 스텝 위의 문장이 그 구간의 설명이다. 제목은 단계를, 설명은 그 단계의 결과를 적는다(위 "설명문"). 구간 제목은 서로 달라야 한다.
-- trace는 파일 하나고, `setup`의 `ensure`와 `by`는 trace에 남지 않는다.
+  After `by` the runner asks `ensure` again on the entry screen, with the app closed and reopened. So `by` needs no steps to come back to the
+  starting screen. If there may be several things to delete, write only the steps that delete one. The runner repeats `by` until it holds (up
+  to five times).
+- If `by` does not bring the state about either, it is FAILED there and the sections do not run.
+- Use it only in scenarios that need it. It calls the model once on every run, so it is that much slower, and an environment that only
+  replays needs the model (an LLM key) too. Scenarios where a state that stays on the server changes the starting screen are what it is for.
+- A section does not go on from the screen the section before ended on. It starts from the entry screen with the app closed and reopened, so
+  if what the section before changed shows there, it was saved. The account state (`appState`) is restored once, when the scenario starts.
+  Between sections only the app is reopened, so what the section before left in the app is still there.
+- When a section writes `appState` in its own `setup`, that section runs restored to that account. Use it to check how what I changed looks
+  to someone else. The next section is restored to the file's account again. A restore is the same as a fresh install and a login, so what
+  was only in the app (a draft) is gone then.
+- The sentence under the title and above the first step is that section's description. The title says the stage and the description that
+  stage's result ("The description" above). Section titles must differ from each other.
+- There is one trace per file, and `ensure` and `by` of `setup` are not kept in the trace.
 
-## 화면 안의 화면: 부분, 탭, 여기서 열리는 화면
+## Screens within a screen: parts, tabs, screens opened from here
 
-화면은 디렉토리고, 디렉토리를 화면이 생긴 대로 중첩한다. 리포트가 그 모양대로 읽히게 하려는 것이다. 상단 바와 헤더가 있고 그 아래 탭이 있는
-화면이면 리포트도 그 순서로 내려가고 탭은 탭으로 나온다.
+A screen is a directory, and directories are nested the way the screen is made. It is so that the report reads in that shape. For a screen with
+a top bar and a header and tabs below them, the report goes down in that order and tabs come out as tabs.
 
 ```
-.simul/scenarios/나의 왓챠/
-  _screen.md         parts: [상단 바, 프로필 헤더, [홈, 활동, 좋아요, 캘린더]]
-  _entry.md          들어오는 길
-  tabs.md            탭 이동
-  상단 바/           알림 · 설정
-  프로필 헤더/       소개 글 · 링크 · 평가 수 …
-  홈/  활동/  좋아요/  캘린더/
-  프로필 수정/
+.simul/scenarios/Profile/
+  _screen.md         parts: [Top bar, Profile header, [Home, Activity, Likes, Calendar]]
+  _entry.md          the way in
+  tabs.md            tab switching
+  Top bar/           notifications · settings
+  Profile header/    bio · link · rating count …
+  Home/  Activity/  Likes/  Calendar/
+  Edit profile/
 ```
 
-**`_screen.md`: 그 화면이 무엇으로 이루어졌는지.** `parts:`에 화면에 놓인 순서대로, 위에서 아래로 적는다. 시나리오가 아니라서 실행되지 않고,
-스텝도 쓰지 않는다. 어떻게 들어오는지는 `_entry.md`의 몫이다.
+**`_screen.md`: what that screen is made of.** `parts:` lists it in the order it is laid out on the screen, top to bottom. It is not a
+scenario, so it is not run and has no steps. How the screen is entered is `_entry.md`'s business.
 
 ```markdown
 ---
-parts: [상단 바, 프로필 헤더, [홈, 활동, 좋아요, 캘린더]]
+parts: [Top bar, Profile header, [Home, Activity, Likes, Calendar]]
 ---
 ```
 
-- **부분**: 이름 하나. 그 이름의 아래 디렉토리다. 위 화면이 열리면 이미 보이는 것이라 자기 `_entry.md`를 두지 않고, 시나리오는 위 화면의
-  진입에서 시작한다. 리포트에서는 위 화면의 페이지에 적힌 순서로 쌓인다.
-- **탭**: 대괄호로 묶은 한 줄. 묶음 안의 순서가 탭의 순서고, 줄의 위치가 탭 줄의 위치다. 눌러야 열리는 탭은 자기 `_entry.md`를 두고, 처음부터
-  열려 있는 탭은 두지 않는다. 탭 줄 아래에 또 부분이 있으면 그 뒤에 이어 적는다.
-- **여기서 열리는 화면**: `parts:`에 적지 않은 아래 디렉토리. 리포트에서 위 화면에는 카드로, 내용은 자기 페이지로 나온다.
+- **Part**: a single name. It is the directory of that name underneath. It is already visible once the screen above opens, so it has no
+  `_entry.md` of its own, and its scenarios start from the way in of the screen above. In the report it is stacked on the page of the screen
+  above in the order written.
+- **Tabs**: one bracketed row. The order inside the brackets is the order of the tabs, and where the row stands is where the tab row is. A
+  tab that has to be tapped to open has its own `_entry.md`; a tab that is open from the start has none. If there are more parts below the
+  tab row, write them after it.
+- **Screen opened from here**: a directory underneath that is not written in `parts:`. In the report it is a card on the screen above and
+  its content is on its own page.
 
-무엇으로 묶는지는 셋이 각자 다른 일을 한다.
+The three ways of grouping each do a different job.
 
-| | 묶는 것 | 순서를 정하는 것 |
+| | What it groups | What sets the order |
 |---|---|---|
-| 디렉토리 | 자리: 화면, 화면의 부분 | `_screen.md`의 `parts:` (화면에 놓인 순서) |
-| 파일 | 독립인 확인 하나, 또는 흐름 하나 | 없음 (이름순) |
-| `##` 구간 | 한 흐름 안의 단계 | 파일에 적힌 순서 (실행 순서) |
+| Directory | A place: a screen, a part of a screen | `parts:` of `_screen.md` (the order on the screen) |
+| File | One independent check, or one flow | Nothing (by name) |
+| `##` section | A stage within one flow | The order written in the file (the order run) |
 
-- 부분은 언제나 디렉토리다. 확인이 하나뿐인 조각도 디렉토리를 두고 그 안에 시나리오 하나를 넣는다.
-- 구간으로 묶는 것은 **앞 구간에 기대는 흐름**일 때만이다. 쓰고, 다른 화면에서 보이는지 보고, 지우는 것. `setup`으로 상태를 맞춘 뒤 켜고 끄는 것.
-  구간은 순서대로 돌고 앞이 실패하면 뒤가 돌지 않으며, 값과 계정을 함께 쓴다. 리포트는 구간마다 순서 번호를 붙여 보여 준다.
-- 서로 기대지 않는 확인은 구간이 아니라 파일을 따로 둔다. 한 조각의 "포스터를 누르면"과 "헤더를 누르면"은 독립이다.
+- A part is always a directory. A piece with only one check still gets a directory with one scenario in it.
+- Grouping as sections is only for **a flow that leans on the section before**. Writing something, seeing whether it shows on another
+  screen, deleting it. Turning something on and off after `setup` brought about the state. Sections run in order, those after a failed one do
+  not run, and they share values and account. The report shows each section with its number in order.
+- Checks that do not lean on each other get separate files, not sections. "Tapping the poster" and "tapping the header" of one piece are
+  independent.
 
 ```
-.simul/scenarios/나의 왓챠/활동/
-  _screen.md        parts: [평가, 재감상, 보고싶어요, 보는중, 코멘트]
-  평가/             포스터.md   헤더.md
-  재감상/           포스터.md   헤더.md
+.simul/scenarios/Profile/Activity/
+  _screen.md        parts: [Ratings, Rewatches, Watchlist, Watching, Comments]
+  Ratings/          poster.md   header.md
+  Rewatches/        poster.md   header.md
   …
-  back-keeps-tab.md    조각이 아니라 탭 전체에 대한 것: 탭 디렉토리에 둔다
+  back-keeps-tab.md    not about a piece but about the whole tab: it goes in the tab's directory
 ```
 
-동작(포스터 누르기)으로 파일을 만들고 조각을 구간으로 두면 리포트가 화면 모양대로 읽히지 않는다. 조각이 디렉토리고 동작이 파일이다.
+Making the file by the action (tapping a poster) and the pieces its sections makes the report not read in the shape of the screen. The piece
+is the directory and the action is the file.
 
-부분은 디렉토리라서 화면처럼 멘션한다: `@나의 왓챠/활동/평가`. 다른 화면에서 바꾼 것이 어느 조각에 나오는지는 그 조각의 디렉토리에 확인
-파일을 두고 넘기는 줄로 가리킨다(`@나의 왓챠/활동/평가/새 평가 (작품: 치이카와)`, 아래 "화면 사이"). 리포트는 그 확인을 그 조각 아래에 싣는다.
+A part is a directory, so it is mentioned like a screen: `@Profile/Activity/Ratings`. Which piece shows what was changed on another screen is
+said by putting a check file in that piece's directory and pointing at it with a hand-over line
+(`@Profile/Activity/Ratings/new rating (title: Dune)`, "Between screens" below). The report shows that check under that piece.
 
-`_screen.md`가 없는 화면은 파일로 가른다. 자기 `_entry.md`가 있는 아래 디렉토리는 여기서 열리는 화면이고, 없으면 부분이며 이름순으로 쌓인다.
-탭은 `_screen.md`에 적어야만 탭이 된다.
+A screen without `_screen.md` is told apart by its files. A directory underneath with its own `_entry.md` is a screen opened from here; without
+one it is a part, stacked by name. Tabs are tabs only when written in `_screen.md`.
 
-화면의 이름은 경로다. 멘션과 `setup.entry`에 `@나의 왓챠/활동`, `entry: 나의 왓챠/프로필 헤더`처럼 쓴다. 위 화면 디렉토리에 직접 둔
-시나리오(탭 이동처럼 화면 전체에 대한 것)는 탭 줄 바로 위에 나온다.
+A screen's name is its path. It is written in mentions and `setup.entry` as `@Profile/Activity`, `entry: Profile/Profile header`. A scenario
+placed directly in the directory of the screen above (one about the whole screen, like tab switching) comes out right above the tab row.
 
-## 한 화면의 두 모습: 모드
+## Two faces of one screen: modes
 
-내 프로필과 남의 프로필처럼 같은 화면이 누구에게 보이느냐에 따라 조금씩 다르게 동작하면, 화면을 둘로 나누지 않고 한 화면의 **모드**로 쓴다.
-둘로 나누면 같은 확인을 두 번 쓰고 두 번 검수하게 되고, 무엇이 다른지는 어디에도 남지 않는다. 한 화면으로 쓰면 리포트가 그 화면의 맨 앞에
-모드별 차이를 표로 보여 주고, 나머지는 한 번만 읽으면 된다.
+When the same screen behaves a little differently by who is looking, like my profile and someone else's, it is written not as two screens
+but as **modes** of one screen. Split in two, the same check is written twice and reviewed twice, and what differs is recorded nowhere. Written
+as one screen, the report shows the differences by mode as a table at the very top of that screen, and the rest is read once.
 
-**모드 차이는 규칙이 달라질 때만이다.** 같은 규칙에 들어가는 데이터가 다른 것은 차이가 아니다. 팔로워 수를 누르면 두 모드 모두 "프로필 주인의
-팔로워 목록으로 간다". 본인이면 그 주인이 나일 뿐이다. 가르는 기준은 "본인이면"이라는 말 없이 한 문장으로 쓸 수 있는가다. 쓸 수 있으면 공통이고,
-못 쓰면 모드 차이다(본인은 프로필 수정 버튼, 타인은 팔로우 버튼). 누구의 목록인지까지 모드로 가르면 숫자 하나, 목록 하나가 전부 둘로 나뉘어
-정작 다르게 동작하는 곳이 묻힌다.
+**A mode difference is only where the rule differs.** Different data going into the same rule is not a difference. Tapping the follower
+count "goes to the follower list of the profile's owner" in both modes. For the owner that owner just happens to be me. The test is whether
+it can be written in one sentence without saying "if it is the owner". If it can, it is common; if not, it is a mode difference (the owner
+gets an edit-profile button, a visitor a follow button). Splitting by mode down to whose list it is splits every number and every list in two
+and buries the places that actually behave differently.
 
-도착한 화면 안에서 달라지는 것은 그 화면의 것이다. 내 팔로워 목록에서는 삭제가 되고 남의 목록에서는 안 된다면, 프로필이 아니라 팔로워 목록
-화면의 시나리오로 쓴다.
+What differs inside the screen arrived at is that screen's. If a follower can be removed from my follower list and not from someone else's,
+write it as a scenario of the follower list screen, not of the profile.
 
-**데이터만 다른 것은 그 데이터에 이름을 붙여 쓴다.** 모드마다 달라지는 데이터(누구의 프로필인가)를 `_screen.md`에 한 번 적고, 시나리오는 그
-이름을 `$주인`처럼 쓴다. 그 이름을 쓴 공통 파일은 모드마다 한 번씩, 그 모드의 진입에서 그 모드의 값으로 돈다. 리포트에는 여전히 한 줄이고, 그
-아래에 어떤 값으로 돌려 봤는지가 나온다(`주인: 구름 · WATCHA`). 같은 동작이 데이터만 바뀌어도 그대로라는 것을 돌려서 보여 주는 것이다.
+**What differs only in data is written with a name for that data.** The data that differs by mode (whose profile it is) is written once in
+`_screen.md`, and scenarios use that name as `$owner`. A common file that uses the name runs once per mode, from that mode's way in, with that
+mode's value. In the report it is still one line, and under it is which values it was run with (`owner: Robin · Cinephile`). It shows, by
+running it, that the same behaviour holds when only the data changes.
 
 ```
 ---
 modes:
-  본인:
-    주인: 구름
-  타인:
-    주인: WATCHA
-parts: [상단 바, 프로필 헤더, [취향 매칭, 홈, 좋아요]]
+  owner:
+    owner: Robin
+  visitor:
+    owner: Cinephile
+parts: [Top bar, Profile header, [Taste match, Home, Likes]]
 ---
 ```
 
 ```
-"전체 보기"를 누르면 $주인의 취향분석 상세로 간다.
+Tapping "See all" goes to the detail of $owner's taste analysis.
 
-1. "취향분석 전체 보기"를 누른다
-2. "$주인님의 취향분석"이 보이는지 확인한다
+1. Tap "See all of taste analysis"
+2. Verify "$owner's taste analysis" is visible
 ```
 
-설명문에는 이름이 그대로 읽히고("주인의 취향분석 상세로 간다"), 스텝에는 값이 들어가 돈다("구름님의 취향분석"). 도착한 화면에 그 값이 보이지
-않으면 설명문에만 써도 모드마다 돈다. 프로필 주인과 상관없는 동작(소개 글 펼치기, 포스터를 누르면 그 작품으로)에는 쓰지 않는다: 그런 파일은
-한 번만 돈다.
+The description is read with the name as it is ("goes to the detail of owner's taste analysis"), and the steps run with the value in ("Robin's
+taste analysis"). If the screen arrived at does not show the value, writing it in the description alone still runs the file per mode. Do not
+use it for behaviour that has nothing to do with the profile's owner (expanding the bio, a poster leading to that title): such a file runs
+once.
 
 ```
-.simul/scenarios/프로필/
-  _screen.md              modes: 본인(주인: 구름), 타인(주인: WATCHA)   parts: [상단 바, 프로필 헤더, [취향 매칭, 홈, 좋아요]]
-  _entry@본인.md           본인으로 들어오는 길
-  _entry@타인.md           타인으로 들어오는 길
-  상단 바/
-    알림@본인.md            본인에만 있는 확인
-    차단@타인.md            타인에만 있는 확인
-  프로필 헤더/
-    소개.md                표시 없음, 값도 안 쓴다: 한 번 돈다
-    팔로워 목록.md          표시 없음, `$주인`을 쓴다: 모드마다 한 번씩 돈다
-  홈/
-    _entry@본인.md   _entry@타인.md
-    이번 주/
-      헤더@본인.md          규칙이 다르다: 가는 곳이 모드마다 다르다
-      헤더@타인.md
-  좋아요/
-    _entry@본인.md          진입이 하나: 본인에만 있는 탭
-    좋아한 인물/행.md        아무것도 붙이지 않는다
+.simul/scenarios/Profile/
+  _screen.md              modes: owner (owner: Robin), visitor (owner: Cinephile)   parts: [Top bar, Profile header, [Taste match, Home, Likes]]
+  _entry@owner.md         the way in as the owner
+  _entry@visitor.md       the way in as a visitor
+  Top bar/
+    notifications@owner.md   a check only the owner has
+    block@visitor.md         a check only a visitor has
+  Profile header/
+    bio.md                 no mark, no value used: runs once
+    follower list.md       no mark, uses `$owner`: runs once per mode
+  Home/
+    _entry@owner.md   _entry@visitor.md
+    This week/
+      header@owner.md      the rule differs: where it leads differs by mode
+      header@visitor.md
+  Likes/
+    _entry@owner.md        one way in: a tab only the owner has
+    Liked people/row.md    nothing is attached
 ```
 
-- **모드의 이름과 순서**는 `_screen.md`의 `modes:`에 적는다. 값이 없으면 한 줄로(`modes: [본인, 타인]`), 있으면 위처럼 모드마다 그 아래에
-  적는다. 값의 이름은 모든 모드가 같아야 한다. 이름은 리포트에 그대로 나온다. `parts:`에는 어느 모드에든 있는 자리를 화면 순서대로 다 적는다.
-- **규칙이 다른 것만 파일을 나눈다.** 파일 이름 끝에 `@모드`를 붙인다. 같은 자리의 `헤더@본인.md`와 `헤더@타인.md`는 리포트에서 이름 하나
-  아래 모드별 문장 두 줄로 읽히고, 차이 표의 한 줄이 된다. 한 모드에만 있는 확인은 그 모드의 파일 하나다. 파일 안은 여느 시나리오와 같고,
-  값을 쓰면 그 모드의 값이 들어간다.
-- **표시가 없는 파일은 공통이다.** 리포트에 모드 표시 없이 한 줄로 나온다. 모드의 값을 쓰지 않으면 첫 모드에서 한 번 돌고, 쓰면 모드마다 한
-  번씩 돈다(trace도 모드마다: `헤더@본인.trace.json`, `헤더@타인.trace.json`). 모드마다 도는 파일은 그 모드의 진입에서 시작하므로 자기
-  `setup.deeplink`를 두지 않고, `states:`와 같이 쓰지 않는다.
-- **값은 모든 모드의 계정에 실제로 있어야 한다.** 타인 계정에 코멘트가 없으면 "`$주인`의 코멘트 목록으로 간다"는 그 모드에서 돌 수 없다. 그런
-  확인은 값을 쓰지 않은 공통(한 번)으로 두거나, 데이터가 있는 계정을 그 모드로 쓴다.
-- **들어오는 길도 모드마다 하나다**: `_entry@본인.md`, `_entry@타인.md`. 주소와 계정은 여느 진입처럼 각자의 `setup`에 적는다. 시나리오는 자기
-  모드의 진입에서, 공통 시나리오는 첫 모드의 진입에서 시작한다.
-- **한 모드에만 있는 자리**(탭, 여기서 열리는 화면)는 진입을 그 모드 것만 둔다. 그 아래 시나리오에는 아무것도 붙이지 않는다. 그 모드에서
-  처음부터 열려 있는 탭이라도 진입을 둔다(주소를 열고 그 탭이 선택돼 있는지 확인하는 스텝 하나): 진입이 있어야 그 모드의 자리가 된다.
-- **두 모드에 다 있는 탭이 한쪽에서만 눌러야 열리면** 두 모드의 진입을 다 쓴다. 이미 열려 있는 쪽은 확인하는 스텝 하나다. 한쪽 진입만 있으면
-  그 탭은 그 모드에만 있는 것으로 읽힌다.
-- 다른 화면의 시나리오나 구간이 이 화면의 한 모드에서 시작하려면 `entry: 프로필/홈@타인`처럼 모드를 붙인다. 안 붙이면 첫 모드다.
-- **멘션에는 모드를 붙이지 않는다**: `@프로필/활동/평가`. 멘션은 어느 자리 얘기인지만 말하고, 어느 모드에서 본 것인지는 그 구간이 어디서
-  시작했는지(`entry:`)가 정한다. 리포트가 그 줄에 그 모드를 표시하고, 다른 모드로 읽을 때는 보여 주지 않는다.
+- **The names and order of the modes** are written in `modes:` of `_screen.md`. Without values it is one line (`modes: [owner, visitor]`);
+  with values each mode has them under it as above. The names of the values must be the same in every mode. The names appear in the report as
+  they are. `parts:` lists every place that exists in any mode, in screen order.
+- **Only what differs in rule gets separate files.** `@mode` is put at the end of the file name. `header@owner.md` and `header@visitor.md`
+  in the same place read in the report as two sentences by mode under one name, and become one row of the difference table. A check only one
+  mode has is one file of that mode. Inside, the file is like any scenario, and a value used gets that mode's value.
+- **A file without a mark is common.** It appears in the report as one line with no mode mark. If it uses no mode value it runs once, in the
+  first mode; if it does, it runs once per mode (a trace per mode too: `header@owner.trace.json`, `header@visitor.trace.json`). A file that
+  runs per mode starts from that mode's way in, so it has no `setup.deeplink` of its own, and is not used together with `states:`.
+- **The values must actually exist in every mode's account.** If the visitor account has no comments, "goes to `$owner`'s comment list"
+  cannot run in that mode. Leave such a check common without the value (once), or use an account that has the data for that mode.
+- **There is one way in per mode too**: `_entry@owner.md`, `_entry@visitor.md`. Address and account are written in each one's `setup` like
+  any way in. A scenario starts from its own mode's way in, a common scenario from the first mode's.
+- **A place only one mode has** (a tab, a screen opened from here) has the way in of that mode only. Nothing is attached to the scenarios
+  under it. Even a tab that is open from the start in that mode gets a way in (one step that opens the address and checks that the tab is
+  selected): it is the way in that makes it a place of that mode.
+- **When a tab both modes have needs a tap to open in one only**, write the way in of both modes. The one where it is already open is one
+  check step. With one way in only, the tab reads as existing in that mode only.
+- For a scenario or a section of another screen to start in one mode of this screen, attach the mode as in `entry: Profile/Home@visitor`.
+  Without it, it is the first mode.
+- **A mention carries no mode**: `@Profile/Activity/Ratings`. A mention says only which place it is about, and which mode it was seen in is
+  set by where that section started (`entry:`). The report marks that line with that mode and does not show it when read in another mode.
 
-모드로 쓸지 화면을 나눌지는 겹치는 양으로 정한다. 구성과 동작이 대부분 같고 몇 군데만 다르면 모드고, 이름만 비슷하고 하는 일이 다르면 다른
-화면이다.
+Whether to write modes or split the screen is decided by how much overlaps. If the make-up and the behaviour are mostly the same and differ in
+a few places, it is modes; if only the names are alike and what they do differs, they are different screens.
 
-## 화면 사이: 진입, 멘션, 넘기는 줄
+## Between screens: way in, mentions, hand-over lines
 
-화면은 따로 있지 않다. 들어오는 길이 있고, 한 화면에서 바꾼 것이 다른 화면에 나온다. 이 관계를 세 가지로 적는다.
+Screens do not stand alone. Each has a way in, and what is changed on one shows on another. These relations are written in three ways.
 
-**`_entry.md`: 그 화면에 들어오는 길.** 화면의 디렉토리에 한 번만 쓴다. `setup`으로 앱을 열고, 거기서 그 화면까지 가는 스텝을 적는다. 주소가
-그 화면을 바로 열면 도착을 확인하는 스텝 하나면 된다.
+**`_entry.md`: the way in to that screen.** It is written once, in the screen's directory. `setup` opens the app, and the steps from there to
+the screen follow. If the address opens that screen directly, one step checking the arrival is enough.
 
 ```markdown
 ---
@@ -475,142 +519,158 @@ setup:
   deeplink: example://my
 ---
 
-나의 왓챠에서 "활동" 탭을 누르면 열린다.
+Opens by tapping the "Activity" tab on the profile.
 
-1. "활동" 탭을 누른다
-2. "활동" 탭이 selected 상태인지 확인한다
+1. Tap the "Activity" tab
+2. Verify the "Activity" tab is selected
 ```
 
-같은 디렉토리의 시나리오는 `setup`에 `deeplink`(나 `launch`)를 쓰지 않으면 이 길로 들어온 뒤에 시작한다. `_entry.md`가 없는 아래 디렉토리(화면의
-부분)의 시나리오도 그렇다. 러너가 `_entry.md`의 trace를 모델
-없이 재생해 주므로, 시나리오의 스텝은 그 화면에서 할 일부터 쓰고 영상도 그 화면부터 찍힌다. 들어오는 길이 바뀌면 고칠 곳이 한 곳이고, 그 길이
-깨지면 실패도 한 건이다. 그 화면의 시나리오들은 돌지 않고 리포트에 그렇게 적힌다.
+A scenario in the same directory that writes no `deeplink` (or `launch`) in its `setup` starts after coming in this way. So does a scenario in
+a directory underneath that has no `_entry.md` (a part of the screen). The runner replays the trace of `_entry.md` without the model, so the
+scenario's steps start with what is done on that screen, and the video starts from that screen too. When the way in changes there is one place
+to fix, and when it breaks there is one failure. That screen's scenarios do not run and the report says so.
 
-- 다른 계정으로 보는 시나리오는 `setup`에 `appState`만 적는다. 같은 길을 그 계정으로 들어온다.
-- 다른 주소에서 출발해야 하는 시나리오는 지금처럼 자기 `deeplink`를 쓴다. 그 시나리오는 이 길을 거치지 않는다.
-- 다른 디렉토리의 시나리오(이슈 묶음처럼)가 이 길로 시작하려면 `setup`에 `entry: 화면`을 쓴다.
-- `_entry.md`는 스텝만 쓴다. 구간, `values`, `states`는 없다. 먼저 녹화돼 있어야 하고, 녹화(`--mode llm`)는 필요하면 이 파일부터 돌린다.
+- A scenario seen from another account writes only `appState` in `setup`. It comes in the same way as that account.
+- A scenario that has to start from another address writes its own `deeplink` as before. That scenario does not go through this way in.
+- For a scenario in another directory (a bundle for an issue, say) to start this way, write `entry: screen` in `setup`.
+- `_entry.md` has steps only. No sections, `values` or `states`. It has to be recorded first, and a recording (`--mode llm`) runs this file
+  first when needed.
 
-**`@화면`: 이 확인은 저 화면 얘기이기도 하다.** 설명문이나 구간 설명에 다른 화면의 이름(그 디렉토리 이름)을 `@` 뒤에 적는다. 이름에 공백이
-있어도 되고 조사를 붙여 써도 된다(`@프로필 수정의 링크`). 없는 화면을 적으면 러너가 읽을 때 알려 준다. 시나리오는 행동이 일어나는 화면에
-한 번만 쓰고, 리포트가 그 확인을 적힌 화면의 페이지에도 보여 준다. 스텝에는 쓰지 않는다.
+**`@screen`: this check is about that screen too.** In the description or a section description, write another screen's name (its directory
+name) after `@`. The name may contain spaces and text may follow it directly (`@Edit profile's link`). A screen that does not exist is reported
+when the runner reads the file. The scenario is written once, on the screen where the action happens, and the report shows that check on the
+page of the screen written too. Do not write it in steps.
 
-눌러서 걸어간 확인은 적힌 화면의 **"들어오는 길"**에 나온다: `포스터를 누르면 그 작품의 @작품 상세로 간다.`
+A check that walked there by tapping appears under **"Ways in"** of the screen written: `Tapping a poster goes to that title's @Title detail.`
 
-**넘기는 줄: 여기서 바꾼 것이 저 화면에 나온다.** 평가 하나가 활동 탭에도, 캘린더에도 나온다. 거기 나오는지는 **나오는 화면의 확인**이다.
-그 화면의 자리에 파일로 쓰고, 바꾸는 구간은 스텝 아래에서 그 파일을 가리키며 무엇을 찾을지 넘긴다.
+**Hand-over line: what is changed here shows on that screen.** One rating shows on the activity tab and on the calendar too. Whether it
+shows there is **a check of the screen it shows on**. Write it as a file in that screen's place, and let the section that makes the change
+point at that file under its steps, handing over what to look for.
 
 ```markdown
-## 평가
+## Rate
 
-별을 누르면 그 점수로 저장된다.
+Tapping a star saves that score.
 
-1. "4점"을 누른다
-2. "재감상 기록하기"가 보이는지 확인한다
+1. Tap "4 stars"
+2. Verify "Log a rewatch" is visible
 
-@프로필/활동/평가/새 평가 (작품: 치이카와)
-@프로필/캘린더/새 기록
+@Profile/Activity/Ratings/new rating (title: Dune)
+@Profile/Calendar/new entry
 
-## 삭제
+## Delete
 
-같은 점수를 다시 누르면 평가가 지워진다.
+Tapping the same score again removes the rating.
 
 1. …
 ```
 
-`프로필/활동/평가/새 평가.md`는 그 자리에서 보이는 것만 쓴다.
+`Profile/Activity/Ratings/new rating.md` writes only what is seen in that place.
 
 ```markdown
-평가한 작품이 영역 맨 앞에 나온다.
+The title just rated comes first in the area.
 
-1. 아래로 스크롤해 "$작품"을 찾는다
-2. "$작품"이 보이는지 확인한다
+1. Scroll down to find "$title"
+2. Verify "$title" is visible
 ```
 
-- 넘기는 줄은 `@` 뒤에 그 파일의 경로(`.simul/scenarios/` 아래, `.md` 없이)와 괄호 안의 `이름: 값`이다. 넘길 것이 없는 확인은 경로만 쓴다.
-  한 구간이 여러 곳에 넘겨도 된다.
-- 받는 파일은 넘겨받은 것을 `$이름`으로 쓴다. 조사는 이름에 맞춰 쓰면 값에 맞게 읽힌다(`"$작품"을` → `"치이카와"를`). 구간, `values`,
-  `states`는 없다.
-- 러너는 그 구간이 끝나면 받는 파일을 그 자리의 `_entry.md`로 열어 돌리고, 남은 구간(삭제)을 마저 돈다. 받는 파일은 혼자 돌지 않고,
-  넘기는 시나리오마다 한 번씩 돈다. 스텝은 넘기는 시나리오의 trace에 함께 남는다.
-- 그 확인이 FAILED여도 뒤 구간은 돈다. 한 화면에 안 나왔다고 다른 화면을 안 보거나, 쓴 것을 안 지우고 끝나지 않게 하려는 것이다.
-  시나리오는 그래도 FAILED다.
-- 리포트는 그 확인을 나오는 화면에서만 읽고 센다: 본 자리 맨 위의 **"변경 확인"**에, 바꾼 구간의 이름(`작품상세 › 평가`)과 거기서 본
-  문장으로. 바꾸는 화면에는 거기서 일어나는 구간(평가, 삭제)만 남는다.
-- 열려 있던 화면이 **돌아왔을 때 바뀌어 있는지**는 보여 주는 화면의 시나리오다. 그 화면에서 나갔다가 바꾸고 뒤로 온다.
-- 거기 나온 것을 **누르면 어떻게 되는지**도 보여 주는 화면의 시나리오다. 바꾸는 시나리오에 잇지 않고 그 화면에서 순서로 누른다: `첫 번째 작품을 누른다`.
+- A hand-over line is `@` followed by that file's path (under `.simul/scenarios/`, without `.md`) and `name: value` in parentheses. A check
+  with nothing to be handed is the path alone. One section may hand over to several places.
+- The receiving file uses what it is handed as `$name`. Korean particles written after `$name` are fitted to the value automatically. It
+  has no sections, `values` or `states`.
+- When that section ends, the runner opens the receiving file by the `_entry.md` of its place and runs it, then runs the remaining sections
+  (Delete). The receiving file does not run by itself; it runs once for each scenario that hands over to it. Its steps are kept in the trace
+  of the scenario that hands over.
+- The sections after it run even when that check is FAILED. It is so that not showing on one screen does not stop the other screen from
+  being looked at, or leave what was written undeleted. The scenario is FAILED all the same.
+- The report reads and counts that check only on the screen it shows on: in **"Change checks"** at the top of the place it was seen, by the
+  name of the section that made the change (`Title detail › Rate`) and the sentence seen there. The screen that makes the change keeps only
+  the sections that happen there (Rate, Delete).
+- Whether a screen that was open **has changed when come back to** is a scenario of the screen that shows it. Leave that screen, make the
+  change, and come back.
+- What happens **when what showed there is tapped** is a scenario of the screen that shows it too. Do not chain it to the scenario that
+  makes the change: tap by order on that screen: `Tap the first title`.
 
-**구간의 `setup`: 이 구간은 다른 데서, 또는 다른 계정으로 시작한다.** 흐름의 한 단계가 시나리오의 시작과 다른 곳에서 일어날 때 쓴다.
-`appState: 계정`은 그 계정으로 보고, `entry: 화면`은 그 화면의 `_entry.md`로 들어가고, `deeplink: 주소`는 그 주소를 연다. 다른 화면에
-나오는지를 보려고 쓰지 않는다: 그것은 넘기는 줄이다.
+**A section's `setup`: this section starts somewhere else, or as another account.** Use it when one stage of the flow happens somewhere
+other than where the scenario starts. `appState: account` sees it as that account, `entry: screen` goes in by that screen's `_entry.md`, and
+`deeplink: address` opens that address. Do not use it to see whether something shows on another screen: that is a hand-over line.
 
-## trace: 재생이 보는 것
+## trace: what a replay looks at
 
-모델이 시나리오를 끝까지 통과시키면 그 실행이 md 옆에 `<이름>.trace.json`으로 남는다. 스텝마다 모델이 한 액션(무엇을 누르고 입력했는지)과,
-그 스텝 전후 화면의 **layout diff에서 뽑은 증거**가 적힌다. 재생은 모델 없이 액션을 그대로 다시 하고, 스텝이 끝났을 때 증거가 화면에
-있는지만 본다. 하나라도 없으면 그 스텝은 FAILED다.
+When the model takes a scenario through to the end, that run is kept next to the md as `<name>.trace.json`. For every step it holds the
+actions the model made (what it tapped and typed) and **the evidence taken from the layout diff** between the screens before and after the
+step. A replay makes the same actions again without the model and looks only at whether the evidence is on the screen when the step ends. If
+any one is missing, that step is FAILED.
 
-증거가 되는 것은 화면의 내용이 바뀌어도 그대로인 신호뿐이다.
+Only signals that stay the same when the screen's content changes are evidence.
 
-- **스텝 문장의 따옴표.** 그중 스텝이 끝난 화면에 있던 것. 작성자가 직접 고르는 유일한 증거다.
-- **새로 나타난 요소의 resourceId.** 스텝으로 화면에 생긴 요소들의 id가 자동으로 잡힌다. 스크롤한 스텝은 예외다. 어디서 멈추는지가 매번 달라
-  id를 뽑지 않고, 따옴표로 쓴 스크롤 타겟만 증거다.
-- **새로 생긴 selected/checked 상태.** 탭을 눌러 그 탭이 selected가 된 것.
+- **The quotes of the step sentence.** Those that were on the screen when the step ended. The only evidence the author chooses directly.
+- **The resourceId of elements that newly appeared.** The ids of the elements the step brought onto the screen are picked up automatically.
+  A step that scrolled is the exception. Where it stops differs every time, so no ids are taken, and only a quoted scroll target is evidence.
+- **A newly gained selected/checked state.** A tab that became selected by being tapped.
 
-따옴표에 넣지 않은 화면 문구는 증거가 되지 않는다. 배너처럼 매번 바뀌는 문구가 섞이면 이후의 재생이 전부 깨진다.
+Screen text that is not in quotes is not evidence. If text that changes every time, like a banner, got in, every later replay would break.
 
-쓸 때는 이렇게 이어진다.
+When writing, it follows that:
 
-- 확인 스텝은 화면을 바꾸지 않아 diff가 없다. 따옴표도 없는 확인은 바로 앞 동작이 나타나게 한 id를 증거로 물려받고, 앞 동작이 아무 id도
-  나타나게 하지 않았으면 재생이 그 확인에서 가릴 것이 없다. 반대로 매번 바뀌는 문구를 따옴표에 넣으면 녹화는 통과하고 재생만 깨진다.
-- 앱의 id(testTag)는 스텝에 적지 않아도 일한다. 도착한 화면의 id들이 diff에 새로 나타나 도착의 증거가 되고, 누른 요소도 재생이 id로 먼저
-  다시 찾는다. Compose의 testTag는 `testTagsAsResourceId = true`인 화면에서만 `resourceId`로 보인다.
-- trace는 md와 함께 커밋한다. 스텝을 고쳤으면 다시 녹화한다.
+- A check step does not change the screen, so it has no diff. A check without quotes too inherits as evidence the ids the action right
+  before it made appear, and if that action made no id appear, a replay has nothing to tell that check by. Conversely, text that changes every
+  time put in quotes passes the recording and breaks only the replay.
+- The app's ids (testTag) work without being written in steps. The ids of the screen arrived at newly appear in the diff and become the
+  evidence of arrival, and a replay finds the tapped element again by its id first. A Compose testTag shows as `resourceId` only on a screen
+  with `testTagsAsResourceId = true`.
+- The trace is committed together with the md. After changing steps, record again.
 
-## 쓴 뒤 체크
+## Checks after writing
 
-- 스텝마다: **이 액션이 안 먹혔다면 이 스텝은 FAILED가 됐을까?** 가장 위험한 건 실패가 아니라 통과하는 오탐이다.
-- 확인마다: **설명문이 말한 일이 일어나지 않았어도 이 확인은 통과할까?** 따옴표에 넣으려고 고른 곁의 문구, 누르기 전에도 화면에 있던 것, 갔다가 되돌아온
-  처음 화면은 통과한다.
-- 마지막 스텝은 고정 앵커로 결과를 확인하며 닫는다.
-- 이전 화면에도 있던 라벨은 도착의 증거가 못 된다. 도착한 화면에만 있는 문구로.
-- 기존 시나리오와 화면·동작·상태가 겹치지 않는다. 그 화면까지 가는 스텝이 시나리오마다 되풀이되면 `_entry.md`로 옮긴다.
-- 스텝을 가리고 `name`, 설명문, 구간 제목과 설명만 차례로 읽는다. 그 화면을 모르는 사람이 이 동작을 그릴 수 있고, 같은 말이 두 번 나오지 않는다.
-- **서버에 남는 변경을 본다.** 상태 스냅샷은 앱 데이터만 되돌리고 계정의 서버 데이터는 그대로다. 입력해 저장하는 값은 `values`에 후보를 두고
-  쓴다(위 "매번 달라야 하는 값"). 팔로우나 차단처럼 켜고 끄는 동작은 두 방향을 구간으로 나눠 한 파일에 쓰고, 본문의 `setup:` 블록(`ensure` / `by`)으로
-  시작 상태를 맞춘다(위 "한 흐름을 한 파일에").
+- For every step: **had this action not taken, would this step have been FAILED?** The most dangerous thing is not a failure but a false
+  pass.
+- For every check: **had what the description says not happened, would this check still pass?** Text beside it picked to have something to
+  quote, something that was on the screen before the tap, and the first screen come back to after going away all pass.
+- The last step closes by checking the result with a fixed anchor.
+- A label that was on the previous screen too is no evidence of arrival. Use text only the screen arrived at has.
+- Screen, behaviour and state do not overlap with an existing scenario. If the steps that get to the screen are repeated in every scenario,
+  move them to `_entry.md`.
+- Cover the steps and read only `name`, the description, and the section titles and descriptions in turn. Someone who does not know the
+  screen can picture the behaviour, and nothing is said twice.
+- **Look at changes that stay on the server.** A state snapshot puts back the app's data only, and the account's server data stays as it
+  is. A value that is entered and saved gets candidates under `values` ("Values that must differ every run" above). An action that turns
+  something on and off, like following or blocking, is written both ways as sections in one file, with the body's `setup:` block
+  (`ensure` / `by`) bringing about the starting state ("One flow in one file" above).
 
-## 돌려 보기
+## Running it
 
 ```bash
-simul run search/search-query.md --mode both   # 모델이 녹화하고, 통과하면 그 trace를 모델 없이 바로 재생. 경로는 .simul/scenarios/ 기준
+simul run search/search-query.md --mode both   # the model records, and if it passes that trace is replayed at once without the model. Paths are relative to .simul/scenarios/
 ```
 
-녹화와 재생이 **둘 다 PASSED여야 끝난 것**이다. 매일 도는 것은 재생이고, 모델이 해낸 것과 그 trace가 재생되는 것은 다른 문제다. HTML도
-영상도 만들지 않는다. stdout에 스텝별 모델의 턴 로그(툴 호출과 report 이유)가 흐르고, 런마다
-`PASSED|FAILED: <name> (…ms, report: <dir>)` 한 줄이 나온다. 파일을 여럿 주면 끝에 통과 수와, 실패한 시나리오마다 멈춘
-스텝·이유·리포트 경로가 다시 나온다. `--mode`를 빼면 trace가 있을 때 재생만 하고 없으면 SKIP하므로, 쓰거나 고치는 중에는 항상
-`--mode both`.
+It is done only when the recording and the replay are **both PASSED**. What runs every day is the replay, and the model getting through and
+that trace replaying are different matters. No HTML and no video are made. The model's turn log for each step (tool calls and the reason
+reported) streams on stdout, and each run prints one line, `PASSED|FAILED: <name> (…ms, report: <dir>)`. Given several files, the number
+passed and, for every failed scenario, the step it stopped at, the reason and the report path are printed again at the end. Without `--mode`
+it only replays when there is a trace and SKIPs when there is none, so while writing or changing, always `--mode both`.
 
-**여러 개를 쓸 때는 종류마다 하나를 먼저 재생까지 통과시킨다.** 탭 전환, 스크롤해 찾기, 입력 후 저장, 들어갔다 뒤로 나오기처럼 같은 모양의
-시나리오는 같은 이유로 깨진다. 전부 쓰고 한꺼번에 돌리면 같은 실패를 개수만큼 본다.
+**When writing several, get one of each kind through the replay first.** Scenarios of the same shape (switching tabs, scrolling to find,
+typing then saving, going in and coming back) break for the same reason. Writing all of them and running them at once shows the same failure
+as many times as there are.
 
-**돌리는 것은 쓰거나 고친 시나리오뿐이다.** 전체 시나리오는 스스로 돌리지 않는다. 오래 걸리므로, 작업을 마무리하며 전부 확인해 보고 싶거나 앱을
-고쳐 다른 시나리오가 걱정되더라도 돌릴지 먼저 묻는다.
+**Only the scenarios written or changed are run.** Do not run all the scenarios on your own. It takes long, so even when you want to check
+everything while wrapping up, or changed the app and worry about other scenarios, ask first whether to run them.
 
-실패하면 `<dir>`(`.simul/reports/<stamp>/`)에서 본다:
+When it fails, look in `<dir>` (`.simul/reports/<stamp>/`):
 
-- `result.json` — `steps[]`의 `status`, `reason`(모델이 15단어로 적은 이유), `evidence_expected`/`evidence_found`. 멈춘 스텝이
-  어디고 모델이 뭘 봤는지는 여기서 끝난다. 재생의 `reason`이 `replay broken: evidence not on screen: …`이면 녹화 때 그 스텝 끝에 있던
-  것이 재생 때는 없었다는 뜻이다.
-- `layout/NN.json` — 그 스텝이 끝난 시점의 레이아웃. 라벨을 틀리게 썼으면 여기 실제 `text`/`contentDesc`/`resourceId`가 있다.
-- `steps/NN.png`, `screenshots/` — 스텝 끝 화면과 액션마다의 화면. 모델이 어디서 헤맸는지.
-- `logcat.txt` — 크래시, 딥링크 수신, `Fully drawn`.
+- `result.json` — `status`, `reason` (the reason the model wrote in 15 words) and `evidence_expected`/`evidence_found` of `steps[]`. Which
+  step it stopped at and what the model saw ends here. A replay's `reason` of `replay broken: evidence not on screen: …` means that what was
+  there at the end of that step when recorded was not there when replayed.
+- `layout/NN.json` — the layout when that step ended. If a label was written wrong, the actual `text`/`contentDesc`/`resourceId` is here.
+- `steps/NN.png`, `screenshots/` — the screen at the end of each step and at each action. Where the model wandered.
+- `logcat.txt` — crashes, the deeplink being received, `Fully drawn`.
 
-고칠 곳은 셋 중 하나다. 라벨·앵커가 틀렸으면 시나리오. 스텝 하나에 동작이 여럿이라 모델이 헤맸으면 스텝을 쪼갠다. 시나리오대로 썼는데 앱이
-다르게 움직였으면 앱이고, 시나리오는 그대로 둔다.
+What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
+the step. If it was written as the scenario and the app behaved differently, the app, and the scenario stays as it is.
 
-녹화는 통과하는데 재생만 깨지면 먼저 그 스텝의 따옴표 앵커가 매번 바뀌는 문구가 아닌지 본다. 앵커가 고정인데도 깨지면 러너의 문제다. 스텝을
-빼거나 돌아가는 길을 만들어 통과시키지 말고, 리포트 경로와 함께 보고한다.
+When the recording passes and only the replay breaks, first see whether that step's quoted anchor is text that changes every time. If the
+anchor is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it
+with the report path.
 
-사람에게 보여줄 HTML 리포트는 `simul report <파일>`, 수동으로 돌리거나 상태 스냅샷을 만들 때는 `simul`(TUI).
+The HTML report to show people is `simul report <file>`; to run by hand or to make a state snapshot, `simul` (the TUI).

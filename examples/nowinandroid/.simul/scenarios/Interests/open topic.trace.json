@@ -1,0 +1,71 @@
+{
+  "scenario": "open a topic",
+  "recordedWith": {
+    "agentVersion": "0.2.0",
+    "appVersionName": "0.1.2",
+    "display": "720x1280@320",
+    "androidCli": "1.1.16717390",
+    "os": "API 35"
+  },
+  "steps": [
+    {
+      "text": "Tap \"Accessibility\"",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Accessibility",
+            "lastCoords": [
+              360,
+              280
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Accessibility",
+          "newsResourceCard:3"
+        ]
+      }
+    },
+    {
+      "text": "Verify the \"Accessibility\" topic is open",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Accessibility"
+        ]
+      }
+    },
+    {
+      "text": "Go back",
+      "actions": [
+        {
+          "tool": "back"
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "interests:topics"
+        ]
+      }
+    },
+    {
+      "text": "Verify the \"Interests\" tab is selected",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Interests"
+        ],
+        "states": [
+          {
+            "ref": "Interests",
+            "state": "selected"
+          }
+        ]
+      }
+    }
+  ]
+}

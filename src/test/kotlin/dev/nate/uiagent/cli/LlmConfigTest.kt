@@ -35,4 +35,27 @@ class LlmConfigTest {
         assertEquals("k1", c.apiKey)
     }
 
+    @Test
+    fun `a url and a model the file leaves out come from the environment, then the local default`() {
+        val env = mapOf(LlmConfig.URL_ENV to "http://gpu-box:8080", LlmConfig.MODEL_ENV to "gemma")
+        assertEquals("http://gpu-box:8080" to "gemma", load("app: x\n", env).let { it.url to it.model })
+        assertEquals("http://localhost:9000" to "qwen-big", load("llm:\n  url: http://localhost:9000\n  model: qwen-big\n", env).let { it.url to it.model }, "what the file says wins")
+        assertEquals(LlmConfig.DEFAULT_URL, load("app: x\n").url)
+    }
+
+    @Test
+    fun `an endpoint nothing listens on is said in one message that names it and what to do - any answer counts as there`() {
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        val said = LlmConfig(url = "http://127.0.0.1:$closed").unreachable(timeoutMs = 1000)
+        assertNotNull(said)
+        assertEquals(true, said.startsWith("no model answers at http://127.0.0.1:$closed"), said)
+        assertEquals(true, "llama-server" in said && "--mode replay" in said, said)
+
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { it.sendResponseHeaders(404, -1); it.close() }
+        server.start()
+        try {
+            assertNull(LlmConfig(url = "http://127.0.0.1:${server.address.port}").unreachable(), "a 404 is still a server: only the connection is asked about")
+        } finally { server.stop(0) }
+    }
 }

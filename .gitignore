@@ -43,6 +43,8 @@ bin/
 ### simul run artifacts ###
 traces/
 eval/
+**/.simul/reports/
+**/.simul/states/
 
 ### local tooling ###
 .claude/

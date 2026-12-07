@@ -253,7 +253,7 @@ class SimulProject(val appRoot: File) {
                 require(!sec.preparation) { "$where: a preparation hands nothing over" }
                 val hand = Scenario.Hand.parse(line, where)
                 val to = scenarioFile(hand.ref)
-                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. A line under a section's steps that starts with `@` hands over to a check of another screen: `@화면/…/파일 (이름: 값)`")
+                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. A line under a section's steps that starts with `@` hands over to a check of another screen: `@Screen/…/file (name: value)`")
                 require(to.absoluteFile != md.absoluteFile) { "$where: `$line` hands over to the scenario itself" }
                 val check = handedTo(to, hand, "$where: `$line`")
                 sections += check.first.copy(first = defs.size)
@@ -427,9 +427,15 @@ class SimulProject(val appRoot: File) {
         /** `_entry` or `_entry@<mode>` — a way in's file name without `.md`, which is what a result calls it. */
         fun isEntryStem(stem: String): Boolean = stem == ENTRY_STEM || stem.startsWith("$ENTRY_STEM${Modes.SEP}")
 
-        /** What an unnamed way in is called: `프로필 수정 진입`, and in a mode `프로필 타인 진입`. */
-        fun entryName(screen: String, mode: String? = null): String =
-            screen.replace('/', ' ').ifEmpty { "root" } + (mode?.let { " $it" } ?: "") + " 진입"
+        /** What an unnamed way in is called in logs and summaries: `Edit profile entry`, and in a mode `Profile visitor entry`. */
+        fun entryName(screen: String, mode: String? = null): String = entryName(screen, mode, " entry")
+
+        private fun entryName(screen: String, mode: String?, word: String): String =
+            screen.replace('/', ' ').ifEmpty { "root" } + (mode?.let { " $it" } ?: "") + word
+
+        /** [title] is the name an unnamed way in of [screen] was given — today's, or the Korean one that results written before 2026-12 carry. */
+        fun isEntryName(title: String, screen: String, mode: String?): Boolean =
+            listOf(" entry", " 진입").any { w -> title == entryName(screen, null, w) || title == entryName(screen, mode, w) }
 
         /** Walk up from [from] looking for a `.simul/` directory. */
         fun find(from: File): SimulProject? {

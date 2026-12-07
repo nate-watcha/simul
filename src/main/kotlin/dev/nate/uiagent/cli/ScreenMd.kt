@@ -70,7 +70,7 @@ object ScreenMd {
         val inline = front[at].removePrefix("parts:").trim()
         // `parts: [a, b, [c, d]]` on the line, or one `- item` a line under it
         val items = if (inline.isNotEmpty()) {
-            require(inline.startsWith("[") && inline.endsWith("]")) { "$where: `parts:` is a list — `parts: [상단 바, 프로필 헤더, [홈, 활동]]`" }
+            require(inline.startsWith("[") && inline.endsWith("]")) { "$where: `parts:` is a list — `parts: [Top bar, Profile header, [Home, Activity]]`" }
             split(inline.substring(1, inline.length - 1), where)
         } else front.drop(at + 1).takeWhile { it.isBlank() || it.startsWith(" ") || it.startsWith("-") }.filter { it.isNotBlank() }.map { line ->
             require(line.trim().startsWith("-")) { "$where: under `parts:` each line is `- name` or `- [tab, tab]` (got `${line.trim()}`)" }
@@ -95,10 +95,10 @@ object ScreenMd {
     private fun modes(front: List<String>, where: String): List<String> {
         val line = front.firstOrNull { it.startsWith("modes:") } ?: return emptyList()
         val inline = line.removePrefix("modes:").trim()
-        require(inline.startsWith("[") && inline.endsWith("]")) { "$where: `modes:` is a list on its line — `modes: [본인, 타인]`" }
+        require(inline.startsWith("[") && inline.endsWith("]")) { "$where: `modes:` is a list on its line — `modes: [owner, visitor]`" }
         val names = inline.substring(1, inline.length - 1).split(',').map(::name)
         require(names.size >= 2 && names.none { it.isEmpty() || Modes.SEP in it || '/' in it || '[' in it }) {
-            "$where: `modes:` names two or more modes, plain names — `modes: [본인, 타인]`"
+            "$where: `modes:` names two or more modes, plain names — `modes: [owner, visitor]`"
         }
         require(names.distinct().size == names.size) { "$where: `modes:` names a mode twice" }
         return names
@@ -111,7 +111,7 @@ object ScreenMd {
     private fun modeData(front: List<String>, where: String): Map<String, Map<String, String>>? {
         val at = front.indexOfFirst { it.startsWith("modes:") }.takeIf { it >= 0 } ?: return null
         if (front[at].removePrefix("modes:").trim().isNotEmpty()) return null
-        val how = "$where: under `modes:` each mode is a line and its values the lines indented under it — `  타인:` then `    주인: WATCHA`"
+        val how = "$where: under `modes:` each mode is a line and its values the lines indented under it — `  visitor:` then `    owner: Robin`"
         val block = front.drop(at + 1).takeWhile { it.isBlank() || it.startsWith(" ") }
         val parsed = try { MiniYaml.parse((listOf("modes:") + block).joinToString("\n"))["modes"] } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("$how (${e.message})")

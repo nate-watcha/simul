@@ -58,13 +58,40 @@ class SiteTest {
     private val screenBNew = screenB + el(resourceId = "price_badge", bounds = Bounds(0, 60, 100, 80), center = Point(50, 70), id = 1)
 
     @Test
+    fun `the pages speak English unless the config says otherwise - what the scenario says stays as written`() {
+        scenario("2026-12-07", "coupon", "apply", "member", StepStatus.FAILED, listOf(screenA, screenB), video = true)
+        scenario("2026-12-07", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB))
+        scenario("2026-12-07", "share", "sheet", null, StepStatus.PASSED, listOf(screenA, screenB), setupFailed = true)
+        val day = File(runs, "2026-12-07")
+
+        val built = SitePages.build(day, day)
+
+        assertEquals("failed 1 · not run 1 · passed 1", built.counts())
+        val home = File(day, "index.html").readText()
+        assertTrue("<html lang=\"en\">" in home)
+        assertTrue("<h2>Needs attention</h2>" in home && "<h2>All screens</h2>" in home)
+        assertTrue("what the recording saw is not on screen: toast" in home, "a replay's reason is put in the report's language")
+        // the scenario's own words — its title, its prose, the labels on its screen — are the author's and stay
+        val authored = listOf("쿠폰을 등록한다", "설정에서 쿠폰 메뉴로 들어간다.", "설정", "목록")
+        assertTrue(authored.take(2).all { it in File(day, "coupon/apply.member.html").readText() })
+        val hangul = Regex("[\uAC00-\uD7A3]+")
+        for (page in day.walkTopDown().filter { it.extension == "html" }) {
+            val own = authored.fold(page.readText()) { text, said -> text.replace(said, "") }
+            assertEquals(emptyList(), hangul.findAll(own).map { it.value }.distinct().toList(), "${page.relativeTo(day)}: the page's own words are English")
+        }
+
+        assertEquals("실패 1 · 안 돌림 1 · 통과 1", SitePages.build(day, day, KO).counts())
+        assertTrue("<html lang=\"ko\">" in File(day, "index.html").readText() && "<h2>봐야 할 것</h2>" in File(day, "index.html").readText())
+    }
+
+    @Test
     fun `a trace replayed on another OS version than it was recorded on says so on its page, small`() {
         scenario("2026-11-27", "share", "other", null, StepStatus.FAILED, listOf(screenA, screenB), os = "API 35", traceOs = "API 37")
         scenario("2026-11-27", "share", "same", null, StepStatus.PASSED, listOf(screenA, screenB), os = "API 35", traceOs = "API 35")
         scenario("2026-11-27", "share", "unknown", null, StepStatus.PASSED, listOf(screenA, screenB), os = "API 35")
         val day = File(runs, "2026-11-27")
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
 
         val note = "<div class=osnote>녹화한 기기는 API 37, 재생한 기기는 API 35 — "
         assertTrue(note in File(day, "share/other.html").readText())
@@ -108,7 +135,7 @@ class SiteTest {
         assertEquals("SKIPPED_SETUP", r.status)
         assertEquals("setup failed: deeplink not handled", r.reason)
         assertEquals("auth/login", r.id)
-        val rows = Site.classify(Site.load(File(runs, "2026-10-19")))
+        val rows = Site.classify(Site.load(File(runs, "2026-10-19")), ReportText.Ko.entry)
         assertEquals(Site.Kind.SETUP, rows.single().kind)
     }
 
@@ -120,7 +147,7 @@ class SiteTest {
         File(runs, "2026-10-19/run.json").writeText(RunSummaryJson.toJson(RunSummary("verify", "replay", "2026-10-19T02:10:00+09:00", 38 * 60_000L, "0.2.0", "4.21.0", "sdk", emptyList(), app = "WatchaPlay")).toString())
         val site = File(root, "site/2026-10-19")
 
-        val built = SitePages.build(File(runs, "2026-10-19"), site)
+        val built = SitePages.build(File(runs, "2026-10-19"), site, KO)
         assertEquals("실패 1 · 안 돌림 1 · 통과 1", built.counts())
 
         val home = File(site, "index.html").readText()
@@ -183,7 +210,7 @@ class SiteTest {
                 FailedStep(2, "Tap the \"구독\" button", "agent error: Error from client: OpenAILLMClient Status code: 500", null), null),
         ), app = "WatchaPlay")
         File(runs, "2026-10-19/record.json").writeText(RunSummaryJson.toJson(rec).toString())
-        val withRecord = SitePages.build(File(runs, "2026-10-19"), File(root, "site2"))
+        val withRecord = SitePages.build(File(runs, "2026-10-19"), File(root, "site2"), KO)
         assertEquals("실패 2 (녹화 실패 1) · 안 돌림 1 · 통과 0", withRecord.counts())
         val home2 = File(root, "site2/index.html").readText()
         assertTrue("<h1>실패 2</h1>" in home2 && "녹화 실패 1</span>" in home2 && "LLM 녹화: step 2 `Tap the &quot;구독&quot; button` — agent error: Error from client: OpenAILLMClient Status code: 500" in home2, home2.substringAfter("<header"))
@@ -193,7 +220,7 @@ class SiteTest {
         assertTrue("LLM 녹화: PASSED" in File(root, "site2/billing/coupon.member.html").readText())
 
         // built inside the run directory (what `simul run --runs` does): the scenario directory is the asset directory, the mp4 is not copied onto itself
-        val inPlace = SitePages.build(File(runs, "2026-10-19"), File(runs, "2026-10-19"))
+        val inPlace = SitePages.build(File(runs, "2026-10-19"), File(runs, "2026-10-19"), KO)
         assertTrue(File(runs, "2026-10-19/index.html").isFile && File(runs, "2026-10-19/billing/coupon.member.html").isFile && File(runs, "2026-10-19/billing/coupon.member/steps/02.jpg").isFile)
         assertEquals(3, inPlace.pages.size)
     }
@@ -221,7 +248,7 @@ class SiteTest {
         val tab = el("보고싶어요", resourceId = "tab_wish", bounds = Bounds(240, 150, 480, 250), center = Point(360, 200)).copy(state = listOf("selected"))
         write("deeplink", listOf(look(1, "보고싶어요", 100, listOf("보고싶어요", "보고싶어요=selected")), look(2, "보고싶어요", 1200)), mapOf(1 to listOf(tab), 2 to listOf(tab)))
         val site = File(root, "site/2026-12-05")
-        SitePages.build(File(runs, "2026-12-05"), site)
+        SitePages.build(File(runs, "2026-12-05"), site, KO)
 
         val page = File(site, "list/toggle.html").readText()
         val first = page.substringAfter("<div class=\"step passed\" data-step=1 data-video-ms=0>").substringBefore("<div class=\"step passed\" data-step=3")
@@ -289,12 +316,12 @@ class SiteTest {
         val loaded = Site.load(File(runs, "2026-10-20"))
         assertEquals(listOf("auth/login", "auth/wish-wall"), loaded.results.map { it.id }, "the recordings under record/ are not replay rows")
         assertEquals(setOf("auth/login", "auth/wish-wall"), loaded.recordings.keys)
-        val rows = Site.classify(loaded)
+        val rows = Site.classify(loaded, ReportText.Ko.entry)
         assertEquals(listOf("auth/login" to Site.Kind.FAILED, "auth/wish-wall" to Site.Kind.FAILED), rows.map { it.id to it.kind })
         assertTrue(rows[1].recordFailed && !rows[1].replayed && rows[1].recordTimeline != null)
         assertEquals("step 2 `Tap the \"보고싶어요\" button` — criterion anchor not on screen: \"다른 방법으로 계속하기\"", rows[1].recordFailure)
 
-        val built = SitePages.build(File(runs, "2026-10-20"), File(runs, "2026-10-20"))
+        val built = SitePages.build(File(runs, "2026-10-20"), File(runs, "2026-10-20"), KO)
         assertEquals("실패 2 (녹화 실패 2) · 통과 0", built.counts())
         val home = File(runs, "2026-10-20/index.html").readText()
         val card = home.split("<article").first { "auth-wish-wall</a>" in it }.substringBefore("</article>")
@@ -319,7 +346,7 @@ class SiteTest {
         assertTrue("data-step=2 data-video-ms=4500" in detail && "\"thumb\":\"wish-wall/record/02.jpg\"" in detail, "steps seek into it")
         assertTrue(!File(runs, "2026-10-20/auth/wish-wall/record/replay.mp4").exists(), "built in place: not copied")
         // built elsewhere, the mp4 is copied beside the page
-        SitePages.build(File(runs, "2026-10-20"), File(root, "elsewhere"))
+        SitePages.build(File(runs, "2026-10-20"), File(root, "elsewhere"), KO)
         assertTrue(File(root, "elsewhere/auth/wish-wall/record/replay.mp4").isFile && "<video src=\"wish-wall/record/replay.mp4\"" in File(root, "elsewhere/auth/wish-wall.html").readText())
         assertTrue("커밋된 trace가 없어 재생하지 않음" in detail && "<details class=replaysec" !in detail)
 
@@ -351,13 +378,13 @@ class SiteTest {
             ResultJson.Meta("my-other", "follow", null, "my-other/follow.md", "팔로우", null, "타인 프로필의 팔로우 버튼은 누를 때마다 바뀐다.", "2026-11-09",
                 ResultJson.Env("6.4.0", "sdk", "1.1"), setup = ResultJson.Setup("app://users/42", false, "member")), dir)
 
-        val row = Site.classify(Site.load(File(runs, "2026-11-10"))).single()
+        val row = Site.classify(Site.load(File(runs, "2026-11-10")), ReportText.Ko.entry).single()
         assertEquals(listOf("팔로우 취소" to "PASSED", "팔로우 추가" to "FAILED", "다시 취소" to "SKIPPED"), row.checks.map { it.title to it.status })
         assertEquals(listOf(2, 3), row.checks[0].steps.map { it.n })
         val screen = Site.screens(listOf(row)).single()
         assertEquals("app://users/42" to mapOf("member" to 1), screen.entries.single().let { it.entry to it.states })
 
-        SitePages.build(File(runs, "2026-11-10"), File(runs, "2026-11-10"))
+        SitePages.build(File(runs, "2026-11-10"), File(runs, "2026-11-10"), KO)
         val home = File(runs, "2026-11-10/index.html").readText()
         assertTrue("확인 3개 중 1개 통과 · 시나리오 1 · 화면 1" in home, home.substringAfter("<header").substringBefore("</header>"))
         assertTrue("<span>›</span><span>팔로우 추가</span>" in home && "<div class=mono>2. <span class=q>&quot;팔로우 취소&quot;</span>가 보이는지 확인한다</div>" in home, "the failure names its section, the step by its number there")
@@ -443,13 +470,13 @@ class SiteTest {
             ScenarioOutcome("검색어 입력", "검색/query.md", emptyList(), "SKIPPED", null, 0, null, false, 0, 0, 2, null, "${Site.WAY_IN_FAILED} '검색' failed: step 1 — replay broken"),
         ), app = "Pedia")).toString())
 
-        val rows = Site.classify(Site.load(day))
+        val rows = Site.classify(Site.load(day), ReportText.Ko.entry)
         val screens = Site.screens(rows)
         assertEquals(listOf("나의왓챠-활동" to "작품 상세" to false, "작품 상세" to "나의왓챠-활동" to true),
             Site.links(screens).map { it.from.name to it.to to it.look }.sortedBy { it.first.first }, "on foot it is a way there; opened at a place of its own, a look")
         assertTrue(rows.single { it.result.name == "query" }.waitsForEntry)
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val activity = File(day, "나의왓챠-활동/_screen.html").readText()
         assertTrue("<h3>들어오는 길</h3>" in activity && "<span class=ip>딥링크</span><span class=it>없음</span>" in activity, "a way in with a step that moves: the screen has no address of its own")
         assertTrue("<span class=ip>진입</span><span class=it><code class=e>app://my</code> 를 열고 <span class=q>&quot;활동&quot;</span> 탭을 누른다<span class=st2>이 화면의 시나리오 1개가 여기서 시작한다</span>" in activity,
@@ -537,7 +564,7 @@ class SiteTest {
         // a screen by itself, as before
         write("작품상세", "rating", "평가", "별을 누르면 저장된다.", null, listOf(st(1, "\"4점\"을 누른다")))
 
-        val screens = Site.screens(Site.classify(Site.load(day)))
+        val screens = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry))
         val by = screens.associateBy { it.feature }
         assertEquals(
             mapOf("나의 왓챠" to Site.Place.ROOT, "나의 왓챠/프로필 헤더" to Site.Place.PART, "나의 왓챠/홈" to Site.Place.TAB, "나의 왓챠/활동" to Site.Place.TAB,
@@ -546,7 +573,7 @@ class SiteTest {
         assertEquals(listOf("프로필 헤더", listOf("홈", "활동"), "하단 바"), by.getValue("나의 왓챠").slots.map { it.part?.label ?: it.tabs.map { t -> t.label } }, "top to bottom as the line says")
         assertEquals(listOf("나의 왓챠", "나의 왓챠/설정", "나의 왓챠/프로필 수정", "작품상세"), Site.pages(screens).map { it.feature }, "the root with a failure in it first, then what opens from it")
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         assertTrue(File(day, "나의 왓챠/프로필 수정/_screen.html").isFile && !File(day, "나의 왓챠/활동/_screen.html").exists() && !File(day, "나의 왓챠/프로필 헤더/_screen.html").exists(),
             "a part and a tab are read on the screen's page")
         val my = File(day, "나의 왓챠/_screen.html").readText()
@@ -626,11 +653,11 @@ class SiteTest {
             listOf(SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
                 SectionReport("평가 뒤 활동 탭", "@활동/평가 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "활동"), mentions = listOf("활동/평가"))))
 
-        val screen = Site.screens(Site.classify(Site.load(day))).single { it.feature == "활동" }
+        val screen = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry)).single { it.feature == "활동" }
         assertEquals(listOf("평가", "재감상"), screen.slots.map { it.part!!.label }, "as the line says, and only what ran")
         assertEquals(listOf(Site.Place.PART, Site.Place.PART), screen.children.map { it.place })
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         assertTrue(!File(day, "활동/평가/_screen.html").exists(), "a part is read on its screen's page")
         val page = File(day, "활동/_screen.html").readText()
         assertTrue("시나리오 5 · 확인 6 · <b class=bad>실패 1</b>" in page && " · 부분 2</span>" in page, page.substringAfter("<h1>").take(300))
@@ -685,13 +712,13 @@ class SiteTest {
             listOf(SectionReport("누르기", "누르면 열린다.", StepStatus.PASSED, 1..1), SectionReport("돌아오기", "돌아온다.", StepStatus.PASSED, 2..2)))
         write("홈", "빈", "빈 홈", listOf(st(1, "아래로 내린다")), "")
 
-        val rows = Site.classify(Site.load(day))
+        val rows = Site.classify(Site.load(day), ReportText.Ko.entry)
         fun fired(id: String) = rows.single { it.id == id }.events.map { Triple(it.key, it.name, it.count) }
         assertEquals(listOf(Triple("530", "w_view", 2), Triple("5301", "w_click", 1)), fired("알림/읽기"), "one per id, in the order first sent, the launch's among them")
         assertEquals(listOf(Triple("w_toggle", "w_toggle", 1)), fired("알림/설정"))
         assertEquals(emptyList(), fired("홈/빈"))
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val home = File(day, "index.html").readText()
         val read = home.split("<tr class=\"sub").first { "알림을 읽는다</a>" in it }
         // a row of the first page does not open, and says nothing of its events until the search finds it by one — the ids are there for that, each a link to the search for it; on the row, what the search finds it by
@@ -772,7 +799,7 @@ class SiteTest {
         val read = ResultJson.read(File(day, "프로필/홈/헤더@타인/result.json"))!!
         assertEquals(listOf("타인", "타인", listOf("본인", "타인")), listOf(read.screenMode, read.setup?.mode, read.screens.getValue("프로필").modes), "a result says the mode it is of, the one it ran in, and its screen's")
 
-        val screens = Site.screens(Site.classify(Site.load(day)))
+        val screens = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry))
         val by = screens.associateBy { it.feature }
         assertEquals(listOf("본인", "타인"), by.getValue("프로필/홈").modes, "a tab of a screen with modes is in those modes")
         assertEquals(listOf("_entry@본인", "_entry@타인"), by.getValue("프로필").ways.map { it.result.name }, "a way in per mode, in the modes' order")
@@ -783,12 +810,12 @@ class SiteTest {
             summary.writeText(RunSummaryJson.toJson(RunSummary("verify", "replay", "2026-11-20T02:10:00+09:00", 60_000L, "0.2.0", "6.5.0", "sdk", listOf(
                 ScenarioOutcome("카드", "프로필/좋아요/card.md", emptyList(), "SKIPPED", null, 0, null, false, 0, 0, 2, null, "not run — it starts after '좋아요 누르고 취소', which did not pass"),
             ), app = "app")).toString())
-            val its = Site.screens(Site.classify(Site.load(day))).single { it.feature == "프로필/좋아요" }
+            val its = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry)).single { it.feature == "프로필/좋아요" }
             assertEquals(listOf("_entry@본인", "card", "row") to "본인", its.rows.map { it.result.name } to its.only)
             summary.delete()
         }
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val page = File(day, "프로필/_screen.html").readText()
         // the head: the switch, the counts, what an unmarked line is
         assertTrue("<div class=doc data-mode=all>" in page)
@@ -846,7 +873,7 @@ class SiteTest {
         // a screen without modes is as it was
         write("인물상세", "like", "좋아요", "누르면 좋아요가 된다.", null, null)
         File(day, "인물상세/like/result.json").let { f -> f.writeText(f.readText().replace(Regex("\"modes\"[^}]*\\},\\s*"), "").replace(Regex("\"screens\"[^}]*\\},\\s*"), "")) }
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val plain = File(day, "인물상세/_screen.html").readText()
         assertTrue("<div class=doc>" in plain && "모드별 차이" !in plain && "class=seg" !in plain.substringAfter("</style>"))
     }
@@ -873,13 +900,13 @@ class SiteTest {
         write("프로필/상단 바", "빈 계정@본인", "본인", state = "member-empty")
         write("프로필/상단 바", "가입 전@타인", "타인", state = "member-empty")
 
-        val bar = Site.screens(Site.classify(Site.load(day))).single { it.feature == "프로필/상단 바" }
+        val bar = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry)).single { it.feature == "프로필/상단 바" }
         val main = bar.scenarios.filter { it.result.setup?.appState == "member" }
         assertEquals(listOf("공유", "홈으로", "제목@본인", "제목@타인", "설정@본인", "알림@본인", "뒤로가기@타인", "차단@타인"),
             Site.byMode(Site.lines(main), bar.modes, bar.scenarios).map { it[0].result.name })
         assertEquals(main.map { it.result.name }, Site.byMode(Site.lines(main), emptyList()).map { it[0].result.name }, "a screen without modes is as it was")
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val page = File(day, "프로필/_screen.html").readText()
         val part = page.substringAfter("id=\"s:상단_바\"")
         assertEquals(listOf("공유", "홈으로", "제목@본인", "제목@타인", "설정@본인", "알림@본인", "뒤로가기@타인", "차단@타인", "빈 계정@본인", "빈 계정@타인", "가입 전@타인"),
@@ -924,7 +951,7 @@ class SiteTest {
         val read = ResultJson.read(File(day, "프로필/프로필 헤더/팔로워 목록.타인/result.json"))!!
         assertEquals(listOf("프로필/프로필 헤더/팔로워 목록.타인", "타인", mapOf("주인" to "WATCHA"), true), listOf(read.id, read.screenMode, read.modeData, read.perMode))
 
-        val rows = Site.classify(Site.load(day))
+        val rows = Site.classify(Site.load(day), ReportText.Ko.entry)
         val runs = rows.filter { it.result.name == "팔로워 목록" }
         assertEquals(listOf(null to "본인", null to "타인"), runs.map { it.mode to it.ranIn }, "it is common to the modes: the mode is where a run was, not what the scenario is of")
         assertEquals(listOf("구름", "WATCHA"), runs.map { it.runLabel })
@@ -934,7 +961,7 @@ class SiteTest {
         assertEquals("프로필/프로필 헤더/팔로워 목록.타인", Site.idOf(ScenarioOutcome("팔로워·팔로잉@타인", "프로필/프로필 헤더/팔로워 목록.md@타인", emptyList(), "PASSED", "replay", 1_000, null, false, 1, 0, 0, null, null)))
         assertEquals("billing/coupon.member", Site.idOf(ScenarioOutcome("coupon@member", "billing/coupon.md", emptyList(), "PASSED", "replay", 1_000, null, false, 1, 0, 0, null, null)))
 
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
         val page = File(day, "프로필/_screen.html").readText()
         assertTrue("<span class=sum>모드 공통 <b>2</b></span><span class=\"sum m0\">본인에서만 <b>1</b></span><span class=\"sum m1\">타인에서만 <b>2</b></span>" in page, page.substringAfter("class=sums").take(400))
         assertTrue("줄 아래 회색 글은 같은 동작을 모드마다 어떤 데이터로 돌려 봤는지입니다." in page)

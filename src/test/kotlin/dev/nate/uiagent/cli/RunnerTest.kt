@@ -118,7 +118,7 @@ class RunnerTest {
     /** The same two sections behind the state they start from: following, whatever the last run left. */
     private val prepared = follow.copy(
         steps = listOf("이 유저를 팔로우하고 있다") + follow.steps,
-        sections = listOf(Scenario.Section("준비", "", 0, 1, preparation = true)) + follow.sections.map { it.copy(first = it.first + 1) },
+        sections = listOf(Scenario.Section(ScenarioMd.PREPARATION, "", 0, 1, preparation = true)) + follow.sections.map { it.copy(first = it.first + 1) },
         ensure = Scenario.Ensure("이 유저를 팔로우하고 있다", listOf("\"팔로우\"를 누른다")),
     )
 
@@ -193,7 +193,7 @@ class RunnerTest {
         // result.json carries the sections for the report
         val read = ResultJson.read(writeResult(again, "replay", h.ops, h.reportDir))!!
         assertEquals(listOf("팔로우 취소", "팔로우 추가"), read.tests.map { it.title })
-        assertEquals("준비", read.sectionOf(1)?.title)
+        assertEquals(ScenarioMd.PREPARATION, read.sectionOf(1)?.title)
     }
 
     @Test
@@ -229,7 +229,7 @@ class RunnerTest {
         fun scenario(by: List<String> = listOf("\"삭제\"를 누른다")) = Scenario(
             name = "records", tags = emptyList(), setup = Scenario.Setup(deeplink = "app://calendar", launch = false),
             steps = listOf("오늘 기록이 없다", "\"기록이 없어요\"가 보이는지 확인한다"),
-            sections = listOf(Scenario.Section("준비", "", 0, 1, preparation = true), Scenario.Section("빈 날", "", 1, 1)),
+            sections = listOf(Scenario.Section(ScenarioMd.PREPARATION, "", 0, 1, preparation = true), Scenario.Section("빈 날", "", 1, 1)),
             ensure = Scenario.Ensure("오늘 기록이 없다", by),
         )
     }

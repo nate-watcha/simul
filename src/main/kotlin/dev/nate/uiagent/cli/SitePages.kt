@@ -11,7 +11,7 @@ import java.io.File
 import javax.imageio.ImageIO
 
 /**
- * Renders a loaded run (see [Site]) as pages — the HTML report of README "나이틀리 운영":
+ * Renders a loaded run (see [Site]) as pages — the HTML report of docs/ci.md:
  *
  *  1. Home: `index.html` — a checklist: the verdict with every check as a cell, the failures as rows (where it
  *     is, the step it stopped on, why, its frame), then the run as a table of screens that opens to each screen's
@@ -41,19 +41,21 @@ object SitePages {
         /** What the pages call the app (`--title`); default the package name from run.json. */
         val appName: String? = null,
         val thumbWidth: Int = 360,
+        /** The language the pages speak of their own (config.yaml `report.lang`). */
+        val text: ReportText = ReportText.En,
         /** Cuts a screen's entry frame out of a recording; the pages do without when it is not installed. */
         val ffmpeg: String = "ffmpeg",
     )
 
     /** [pages] are the scenarios' own pages, one per row; [screens] the page of each screen. */
-    class Built(val index: File, val pages: List<File>, val rows: List<Site.Row>, val screens: List<File> = emptyList()) {
+    class Built(val index: File, val pages: List<File>, val rows: List<Site.Row>, val screens: List<File> = emptyList(), val text: ReportText = ReportText.En) {
         val failed get() = rows.count { it.kind == Site.Kind.FAILED }
         val recordFailed get() = rows.count { it.recordFailed }
         /** `실패 2 (녹화 실패 1) · 안 돌림 1 · 통과 7` */
         fun counts(): String = Site.Kind.entries.mapNotNull { k ->
             rows.count { it.kind == k }.let { n ->
                 if (n == 0 && k != Site.Kind.PASSED) null
-                else "${k.label} $n" + (if (k == Site.Kind.FAILED && recordFailed > 0) " (녹화 실패 $recordFailed)" else "")
+                else "${text.kind(k)} $n" + (if (k == Site.Kind.FAILED && recordFailed > 0) " (${text.recordFailed} $recordFailed)" else "")
             }
         }.joinToString(" · ")
     }
@@ -82,8 +84,9 @@ object SitePages {
     }
 
     fun build(runDir: File, out: File, opts: Options = Options()): Built {
+        tx = opts.text
         val run = Site.load(runDir)
-        val rows = Site.classify(run)
+        val rows = Site.classify(run, tx.entry)
         val screens = plant(rows)
         out.mkdirs()
         val frames = rows.associate { it.id to (it.recordTimeline?.let { rec -> copyRecordFrames(rec, out, opts) } ?: RecordFrames.NONE) }
@@ -92,12 +95,25 @@ object SitePages {
         // a part and a tab are read on the page of the screen they belong to: only a root and a screen opened from another have one
         val screenPages = Site.pages(screens).map { s -> renderScreen(run, s, screens, links, out, opts, entryFrame(s, out, opts)) }
         val index = File(out, "index.html").apply { writeText(renderHome(run, rows, opts, frames)) }
-        return Built(index, pages, rows, screenPages)
+        return Built(index, pages, rows, screenPages, tx)
     }
 
     // ------------------------------------------------------------------ helpers
 
+    /** The words of the pages being built ([Options.text]) — set by [build], like [known] and [tree]. */
+    private var tx: ReportText = ReportText.En
+
     private fun esc(s: String) = escapeHtml(s)
+    /** A section by its name — the preparation by the pages' word for it (the runner calls it [ScenarioMd.PREPARATION]). */
+    private fun secName(sec: ResultJson.Section) = if (sec.preparation) tx.preparation else sec.name
+    private fun cap(s: String) = s.replaceFirstChar { it.titlecase() }
+    /** A way in's address as the pages show it: the deeplink, or the pages' word for a plain launch. */
+    private fun addr(entry: String) = esc(if (entry == ResultJson.Setup.LAUNCH) tx.appLaunch else entry)
+    /** What the player says, for the script of a scenario's page (`T`). */
+    private fun playerText() = buildJsonObject {
+        put("pause", tx.pause); put("through", tx.playThrough); put("open", tx.heldOpen); put("seen", tx.heldSeen); put("none", tx.noEvidence)
+        put("after", buildJsonArray { add(JsonPrimitive(tx.heldAfter.first)); add(JsonPrimitive(tx.heldAfter.second)) })
+    }.toString()
     private fun attr(s: String) = esc(s).replace("'", "&#39;")
 
     /**
@@ -123,7 +139,7 @@ object SitePages {
     private fun pageOf(r: ResultJson.Result) = r.id + ".html"
     /** The scenario's own page under [out]: `<feature>/<name>.<state>.html`. */
     fun pageFile(out: File, r: ResultJson.Result) = File(out, pageOf(r))
-    private fun chip(kind: Site.Kind, text: String = kind.label) = "<span class=\"chip ${kind.cls}\">${esc(text)}</span>"
+    private fun chip(kind: Site.Kind, text: String = tx.kind(kind)) = "<span class=\"chip ${kind.cls}\">${esc(text)}</span>"
     private fun avatar(owner: String?) = owner?.let { "<span class=owner><span class=avatar>${esc(it.take(1).uppercase())}</span>${esc(it)}</span>" } ?: ""
     private fun nn(n: Int) = n.toString().padStart(2, '0')
     private fun cls(status: String) = when (status) { "PASSED" -> "passed"; "FAILED" -> "failed"; else -> "skipped" }
@@ -202,17 +218,17 @@ object SitePages {
     }
 
     /** `3/7`, or `팔로우 추가 1/2` in a scenario with sections — where a step stands. */
-    private fun at(r: ResultJson.Result, s: ResultJson.Step) = (r.sectionOf(s.n)?.let { "${it.name} " } ?: "") + "${noOf(r, s)}/${outOf(r, s)}"
+    private fun at(r: ResultJson.Result, s: ResultJson.Step) = (r.sectionOf(s.n)?.let { "${secName(it)} " } ?: "") + "${noOf(r, s)}/${outOf(r, s)}"
     /** `7스텝 중 3에서 멈춤` / `팔로우 추가 1/2에서 멈춤` */
-    private fun stoppedAt(r: ResultJson.Result) = r.failedStepOf?.takeIf { r.sections.isNotEmpty() }?.let { "${at(r, it)}에서 멈춤" }
-        ?: "${r.steps.size}스텝 중 ${r.failedStep ?: r.steps.size}에서 멈춤"
+    private fun stoppedAt(r: ResultJson.Result) = r.failedStepOf?.takeIf { r.sections.isNotEmpty() }?.let { tx.stoppedAt(at(r, it)) }
+        ?: tx.stoppedAtStep(r.failedStep ?: r.steps.size, r.steps.size)
     /** `PASSED · 4/4`, `FAILED · 3/7` — by sections when the scenario has them: `PASSED · 구간 1/2`, `FAILED · 팔로우 추가 1/2`. */
     private fun verdict(r: ResultJson.Result): String = when (r.status) {
         "PASSED" -> if (r.sections.isEmpty()) "PASSED · ${r.steps.count { it.status == "PASSED" }}/${r.steps.size}"
-                    else "PASSED · 구간 ${r.tests.count { it.status == "PASSED" }}/${r.tests.size}"
+                    else "PASSED · ${tx.sections} ${r.tests.count { it.status == "PASSED" }}/${r.tests.size}"
         "FAILED" -> "FAILED · ${r.failedStepOf?.let { at(r, it) } ?: "${r.failedStep}/${r.steps.size}"}"
-        "SKIPPED_SETUP" -> "SETUP · 안 돌림"
-        else -> "안 돌림 · ${r.reason ?: r.status}"
+        "SKIPPED_SETUP" -> "SETUP · ${tx.notRun}"
+        else -> "${tx.notRun} · ${r.reason ?: r.status}"
     }
     /** Downscale a PNG screenshot to a JPEG of [width] px; false when unreadable. */
     fun writeJpeg(png: File, dest: File, width: Int): Boolean = runCatching {
@@ -284,7 +300,7 @@ object SitePages {
 
     /** A replay's `replay broken: evidence not on screen: toast` in words; any other reason as it is. */
     private fun humanReason(reason: String?): String = reason?.let {
-        Regex("^replay broken: evidence not on screen: (.+)$").find(it)?.let { m -> "녹화 때 있던 것이 화면에 없음: ${m.groupValues[1]}" } ?: it
+        Regex("^replay broken: evidence not on screen: (.+)$").find(it)?.let { m -> tx.evidenceGone(m.groupValues[1]) } ?: it
     } ?: "failed"
     private fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }}</i>"
     /** One cell per check read on [screens], a scenario's together — the shape of a screen (or of the run) at a glance. */
@@ -366,7 +382,7 @@ object SitePages {
         val out = mutableListOf<Diff>()
         fun cell(rows: List<Site.Row>, text: String): String {
             val n = rows.sumOf { it.own.size }
-            return "<span class=dl>${icon(statusOf(rows))}<span>$text${if (n > 1) " <span class=dk>확인 $n</span>" else ""}</span></span>"
+            return "<span class=dl>${icon(statusOf(rows))}<span>$text${if (n > 1) " <span class=dk>${tx.checks} $n</span>" else ""}</span></span>"
         }
         fun whole(s: Site.Screen, kind: String, path: String, href: String) {
             val rows = Site.rowsOf(s.subtree).filterNot { it.isEntry }
@@ -390,10 +406,10 @@ object SitePages {
             s.slots.forEachIndexed { i, slot ->
                 if (i == tabsAt) own(s, path)
                 slot.part?.let { child(it, "") }
-                slot.tabs.forEach { child(it, "탭") }
+                slot.tabs.forEach { child(it, tx.tab) }
             }
             if (tabsAt < 0) own(s, path)
-            s.opens.filter { it.only != null }.forEach { whole(it, "여기서 열리는 화면", path, u + screenPageOf(it.feature)) }
+            s.opens.filter { it.only != null }.forEach { whole(it, tx.opensHere, path, u + screenPageOf(it.feature)) }
         }
         walk(page, "")
         return out
@@ -407,15 +423,15 @@ object SitePages {
         val common = rows.filter { it.mode == null }
         // what other screens' scenarios came here to see is this screen's, in the mode it was seen in
         val seen = screen.onPage.flatMap { it.seen }.groupingBy { l -> l.mode?.takeIf { it in modes } }.eachCount()
-        sb.append("<div class=modeline><span>한 화면이 ${modes.size}가지 모드로 동작합니다.</span><span class=seg role=group aria-label=\"모드\"><button type=button data-set=all aria-pressed=true>전체</button>")
+        sb.append("<div class=modeline><span>${tx.modesLine(modes.size)}</span><span class=seg role=group aria-label=\"${tx.mode}\"><button type=button data-set=all aria-pressed=true>${tx.all}</button>")
         modes.forEachIndexed { i, m -> sb.append("<button type=button data-set=$i aria-pressed=false>${esc(m)}</button>") }
-        sb.append("</span></div><div class=sums><span class=sum>모드 공통 <b>${common.sumOf { it.own.size } + (seen[null] ?: 0)}</b></span>")
-        modes.forEachIndexed { i, m -> sb.append("<span class=\"sum m${i % 4}\">${esc(m)}에서만 <b>${rows.filter { it.mode == m }.sumOf { it.own.size } + (seen[m] ?: 0)}</b></span>") }
+        sb.append("</span></div><div class=sums><span class=sum>${tx.commonToModes} <b>${common.sumOf { it.own.size } + (seen[null] ?: 0)}</b></span>")
+        modes.forEachIndexed { i, m -> sb.append("<span class=\"sum m${i % 4}\">${tx.onlyIn(esc(m))} <b>${rows.filter { it.mode == m }.sumOf { it.own.size } + (seen[m] ?: 0)}</b></span>") }
         // a line without a mark is the same rule in every mode: nothing of modes is said on it, here or on the line
-        sb.append("</div><span class=legend>표시가 없는 줄은 모드와 상관없이 같은 동작입니다. ")
-        sb.append(modes.joinToString("") { modeChip(modes, it) } + " 표시가 있는 줄과 묶음만 그 모드에서 다르게 동작합니다.")
+        sb.append("</div><span class=legend>${tx.legendUnmarked}")
+        sb.append(modes.joinToString("") { modeChip(modes, it) } + tx.legendMarked)
         // the same behaviour on each mode's data is one line too: what it was run on is said under it, quietly
-        if (all.any { it.ranIn != null }) sb.append(" 줄 아래 회색 글은 같은 동작을 모드마다 어떤 데이터로 돌려 봤는지입니다.")
+        if (all.any { it.ranIn != null }) sb.append(tx.legendData)
         sb.append("</span>")
     }
 
@@ -429,28 +445,28 @@ object SitePages {
         val lines = diffs(screen, u)
         val common = Site.specs(Site.rowsOf(screen.onPage).filter { !it.isEntry && it.mode == null }).sumOf { it.own.size } +
             screen.onPage.sumOf { s -> s.seen.count { it.mode == null || it.mode !in modes } }
-        if (lines.isEmpty()) { sb.append("<section class=blk><h3>모드별 차이</h3><p class=dnote>모드마다 다른 확인이 없습니다.</p></section>"); return }
-        sb.append("<details class=mdf><summary><h3>모드별 차이</h3><span class=hn>${lines.size}곳</span></summary>")
-        sb.append("<div class=dw><table class=diff><thead><tr><th>자리</th>${modes.joinToString("") { "<th>${modeChip(modes, it)}</th>" }}</tr></thead><tbody>")
+        if (lines.isEmpty()) { sb.append("<section class=blk><h3>${tx.modeDiff}</h3><p class=dnote>${tx.noModeDiff}</p></section>"); return }
+        sb.append("<details class=mdf><summary><h3>${tx.modeDiff}</h3><span class=hn>${tx.nPlaces(lines.size)}</span></summary>")
+        sb.append("<div class=dw><table class=diff><thead><tr><th>${tx.place}</th>${modes.joinToString("") { "<th>${modeChip(modes, it)}</th>" }}</tr></thead><tbody>")
         for (d in lines) {
             sb.append("<tr><td>${if (d.place.isNotEmpty()) "<span class=pl>${esc(d.place)}</span>" else ""}<a class=dn href=\"${attr(d.href)}\">${esc(d.name)}</a></td>")
             modes.forEachIndexed { i, m -> sb.append("<td class=\"dc dc$i\">${d.cells[m] ?: "<span class=no0>—</span>"}</td>") }
             sb.append("</tr>")
         }
-        sb.append("</tbody></table></div><p class=dnote>이 표에 없는 확인 ${common}개는 모드마다 같습니다.</p></details>")
+        sb.append("</tbody></table></div><p class=dnote>${tx.sameInModes(common)}</p></details>")
     }
     /** `시나리오 3 · 확인 8 · 전부 통과` of what is read on [screens]: a failure is a scenario's there, or a check another screen's scenario came there to see. */
     private fun tally(screens: List<Site.Screen>): String {
         val rows = Site.specs(Site.rowsOf(screens))
         val (p, n) = passedOn(screens)
         val failed = rows.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } }
-        return "시나리오 ${rows.count { !it.isEntry }} · 확인 $n · ${if (failed > 0) "<b class=bad>실패 $failed</b>" else if (p == n) "전부 통과" else "통과 $p"}"
+        return "${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.checks} $n · ${if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else if (p == n) tx.allPassed else "${tx.passed} $p"}"
     }
     /** A screen's own page under [out]: `<feature>/_screen.html`. */
     fun screenFile(out: File, feature: String) = File(out, screenPageOf(feature))
     /** The account state a scenario starts from: its `setup`'s, else its `states:` variant. */
     private fun stateOf(r: ResultJson.Result) = r.setup?.appState ?: r.state ?: ""
-    private fun entryLine(e: Site.Entry) = "<span class=entry><code class=e>${esc(e.entry)}</code>" +
+    private fun entryLine(e: Site.Entry) = "<span class=entry><code class=e>${addr(e.entry)}</code>" +
         e.states.entries.joinToString("") { (state, n) -> "<span>${esc(state)} $n</span>" } + "</span>"
     /** `통과 24/25`: the checks read on [screens] that passed, of all. */
     private fun passedOn(screens: List<Site.Screen>) = Site.checksOn(screens).let { c -> c.count { it.status == "PASSED" } to c.size }
@@ -458,7 +474,7 @@ object SitePages {
     private fun orphanFailure(row: Site.Row): String? {
         if (row.kind != Site.Kind.FAILED || row.checks.any { it.status == "FAILED" }) return null
         val t = row.timeline
-        return t.failedStepOf?.let { f -> "${t.sectionOf(f.n)?.name ?: "실패"} — ${noOf(t, f)}. ${f.text} · ${humanReason(f.reason)}" } ?: row.recordFailure ?: t.reason ?: "failed"
+        return t.failedStepOf?.let { f -> "${t.sectionOf(f.n)?.let(::secName) ?: tx.failed} — ${noOf(t, f)}. ${f.text} · ${humanReason(f.reason)}" } ?: row.recordFailure ?: t.reason ?: "failed"
     }
     /** Why a check is not a pass: its failed step's reason (a scenario may have more than one failed check), or why the scenario never ran. */
     private fun whyNot(row: Site.Row, c: Site.Check): String? = when (c.status) {
@@ -524,7 +540,6 @@ object SitePages {
               else if(!hit&&d.getAttribute('data-by')==='q'){d.open=false;d.removeAttribute('data-by')}})}
     """.trimEnd()
     /** What the search boxes say they find. */
-    private const val FIND = "화면·시나리오·이벤트 id 찾기"
     /** What a search finds [rows] by among their events: an id typed whole (` 530 115 `, so `53` is not `530`). */
     private fun evIds(rows: List<Site.Row>) = rows.flatMap { it.events }.map { it.key.lowercase() }.distinct().joinToString(" ", " ", " ")
     /** The names of the events [rows] sent, for a search by a part of one (`view`). */
@@ -555,30 +570,30 @@ object SitePages {
 
         // ---- the verdict
         val (tone, verdict) = when {
-            failed.isNotEmpty() -> "failed" to "실패 ${failed.size}"
-            setup.isNotEmpty() -> "setup" to "안 돌림 ${setup.size}"
-            else -> "passed" to "전부 통과"
+            failed.isNotEmpty() -> "failed" to cap("${tx.failed} ${failed.size}")
+            setup.isNotEmpty() -> "setup" to cap("${tx.notRun} ${setup.size}")
+            else -> "passed" to cap(tx.allPassed)
         }
         sb.append("<header class=\"gate $tone\"><div class=kicker>${esc(app)}${build?.let { " ${esc(it)}" } ?: ""} · ${esc(run.date)} ${esc(hm(run.summary?.startedAt ?: run.results.firstOrNull()?.startedAt))}</div>")
         sb.append("<div class=grow><h1>$verdict</h1><div class=chips>")
-        if (failed.isNotEmpty() && setup.isNotEmpty()) sb.append("<span class=\"chip big setup\">안 돌림 ${setup.size}</span>")
-        sb.append("<span class=\"chip big passed\">통과 ${passed.size}</span>")
+        if (failed.isNotEmpty() && setup.isNotEmpty()) sb.append("<span class=\"chip big setup\">${tx.notRun} ${setup.size}</span>")
+        sb.append("<span class=\"chip big passed\">${tx.passed} ${passed.size}</span>")
         val recFailed = rows.count { it.recordFailed }
-        if (recFailed > 0) sb.append("<span class=\"chip big failed\">녹화 실패 $recFailed</span>")
+        if (recFailed > 0) sb.append("<span class=\"chip big failed\">${tx.recordFailed} $recFailed</span>")
         sb.append("</div></div>")
-        sb.append("<div class=gsum>확인 ${total}개 중 ${ok}개 통과 · 시나리오 ${rows.count { !it.isEntry }} · 화면 ${screens.size} · 총 소요 ${esc(humanDuration(wall))}</div>")
+        sb.append("<div class=gsum>${tx.summaryLine(total, ok, rows.count { !it.isEntry }, screens.size, esc(humanDuration(wall)))}</div>")
         sb.append("<div class=gcells>${screens.joinToString("") { cells(it.onPage) }}</div></header>")
         run.record?.let { rec ->
             val l = dev.nate.uiagent.agent.LlmStats.sum(rec.scenarios.map { it.llm })
-            sb.append("<p class=dim>LLM 녹화 ${esc(hm(rec.startedAt))} · ${esc(humanDuration(rec.durationMs))} · ${rec.scenarios.count { it.status == "PASSED" }}/${rec.scenarios.size} 녹화됨" +
-                (l?.let { " · 모델 ${it.calls} calls ${esc(humanDuration(it.durationMs))}" } ?: "") + " → 그 trace를 LLM 없이 재생한 결과가 아래다.</p>")
+            sb.append("<p class=dim>${tx.llmRecording} ${esc(hm(rec.startedAt))} · ${esc(humanDuration(rec.durationMs))} · ${rec.scenarios.count { it.status == "PASSED" }}/${rec.scenarios.size} ${tx.recorded}" +
+                (l?.let { " · ${tx.model} ${it.calls} calls ${esc(humanDuration(it.durationMs))}" } ?: "") + "${tx.replayBelow}</p>")
         }
 
         // ---- what has to be looked at
         // a scenario that was not run because its screen's way in failed is told by that failure, not as a line of its own
         val todo = failed + setup.filterNot { it.waitsForEntry }
-        sb.append("<section><div class=sh><h2>봐야 할 것</h2><span class=dim>${todo.size}건${if (failed.isNotEmpty()) " · 멈춘 스텝과 이유" else ""}</span></div>")
-        if (todo.isEmpty()) sb.append("<p class=dim>전부 통과 ${passed.size} — ${if (run.record != null) "오늘 녹화되고 " else ""}끝까지 재생됨.</p>")
+        sb.append("<section><div class=sh><h2>${tx.needsAttention}</h2><span class=dim>${tx.nItems(todo.size)}${if (failed.isNotEmpty()) " · ${tx.stoppedStepAndWhy}" else ""}</span></div>")
+        if (todo.isEmpty()) sb.append("<p class=dim>${tx.allPassedLine(passed.size, run.record != null)}</p>")
         else {
             sb.append("<div class=todo>")
             for (row in failed) failureRow(sb, row, frames[row.id] ?: RecordFrames.NONE, if (row.isEntry) rows.count { Site.waitsFor(it, row.result.feature) } else 0)
@@ -588,10 +603,10 @@ object SitePages {
         sb.append("</section>")
 
         // ---- the whole run, by screen
-        sb.append("<section><div class=sh><h2>전체</h2><span class=dim>화면 ${screens.size} · 시나리오 ${rows.count { !it.isEntry }} · 화면을 누르면 시나리오와 확인이 펼쳐진다</span>")
-        sb.append("<span class=tools><input type=search id=q placeholder=\"$FIND\" aria-label=\"$FIND\">")
-        if (failed.isNotEmpty()) sb.append("<button type=button id=onlyfail class=tog aria-pressed=false>실패만</button>")
-        sb.append("</span></div><div class=tw><table class=scr><thead><tr><th>화면</th><th>진입</th><th class=r>시나리오</th><th class=r>확인</th><th>상태</th><th class=r title=\"다른 화면의 확인이 이 화면을 말한 줄\">다른 화면에서</th><th class=r title=\"이 화면의 확인이 다른 화면을 말한 줄\">다른 화면으로</th><th class=r>소요</th></tr></thead>")
+        sb.append("<section><div class=sh><h2>${tx.allScreens}</h2><span class=dim>${tx.screens} ${screens.size} · ${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.clickScreenHint}</span>")
+        sb.append("<span class=tools><input type=search id=q placeholder=\"${tx.find}\" aria-label=\"${tx.find}\">")
+        if (failed.isNotEmpty()) sb.append("<button type=button id=onlyfail class=tog aria-pressed=false>${tx.failedOnly}</button>")
+        sb.append("</span></div><div class=tw><table class=scr><thead><tr><th>${tx.screen}</th><th>${cap(tx.entry)}</th><th class=r>${cap(tx.scenarios)}</th><th class=r>${cap(tx.checks)}</th><th>${tx.status}</th><th class=r title=\"${tx.fromOtherScreensHint}\">${tx.fromOtherScreens}</th><th class=r title=\"${tx.toOtherScreensHint}\">${tx.toOtherScreens}</th><th class=r>${tx.time}</th></tr></thead>")
         for (s in screens) {
             val on = Site.rowsOf(s.onPage)
             val kind = Site.kindOn(s.onPage)
@@ -601,15 +616,15 @@ object SitePages {
             // a run of a few screens (one scenario, a feature branch) is read open
             sb.append("<tbody class=\"g ${kind.cls}${if (screens.size <= 3) " open" else ""}\" data-q=\"${attr(q)}\"><tr class=srow><td>${if (s.parent != null) "<span class=sub2>↳</span>" else ""}<a href=\"${attr(screenPageOf(s.feature))}\">${esc(pathName(s.feature))}</a></td>")
             // the screen's own way in when it has one — the address, and that there are steps after it — else where its scenarios start
-            val way = s.entry?.let { e -> e.result.setup?.entry?.let { a -> "<code class=e>${esc(a)}</code>" + if (e.timeline.steps.any { st -> !verifies(st.text) }) " <span class=dim>→ 진입</span>" else "" } }
-                ?: s.entries.firstOrNull()?.let { e -> "<code class=e>${esc(e.entry)}</code>" + if (s.entries.size > 1) " <span class=dim>외 ${s.entries.size - 1}</span>" else "" }
+            val way = s.entry?.let { e -> e.result.setup?.entry?.let { a -> "<code class=e>${addr(a)}</code>" + if (e.timeline.steps.any { st -> !verifies(st.text) }) " <span class=dim>→ ${tx.entry}</span>" else "" } }
+                ?: s.entries.firstOrNull()?.let { e -> "<code class=e>${addr(e.entry)}</code>" + if (s.entries.size > 1) " <span class=dim>${tx.andMore(s.entries.size - 1)}</span>" else "" }
             sb.append("<td>${way ?: "<span class=dim>–</span>"}</td>")
             sb.append("<td class=r>${on.count { !it.isEntry }}</td><td class=r>${if (p < n) "<b class=\"${if (kind == Site.Kind.FAILED) "bad" else "dim"}\">$p/$n</b>" else "$n"}</td>")
             val here = s.onPage.map { Mentions.norm(it.feature) }.toSet()
             val from = links.filter { it.to in here && it.from.page !== s }
             val to = links.count { it.from.page === s && it.to !in here }
             val fromFailed = from.count { it.status == "FAILED" }
-            sb.append("<td>${cells(s.onPage)}</td><td class=r>${if (from.isEmpty()) "<span class=dim>–</span>" else "${from.size}" + if (fromFailed > 0) " <b class=bad>· 실패 $fromFailed</b>" else ""}</td>")
+            sb.append("<td>${cells(s.onPage)}</td><td class=r>${if (from.isEmpty()) "<span class=dim>–</span>" else "${from.size}" + if (fromFailed > 0) " <b class=bad>· ${tx.failed} $fromFailed</b>" else ""}</td>")
             sb.append("<td class=r>${if (to == 0) "<span class=dim>–</span>" else "$to"}</td><td class=\"r dim\">${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}</td></tr>")
             // a scenario of a part or a tab is told with it: `활동 › 포스터`
             for (within in s.onPage) {
@@ -640,37 +655,37 @@ object SitePages {
         val thumb = rec?.failedStep?.let { frames.steps[it] }?.let { prefix + it }
             ?: step?.n?.takeIf { rec == null }?.let { "${r.id}/steps/${nn(it)}.jpg" }?.takeIf { step.screenshot != null }
         sb.append("<article class=frow>")
-        if (thumb != null) sb.append("<a class=shot href=\"${attr(pageOf(r))}\"><img src=\"${attr(thumb)}\" alt=\"실패 시점 스크린샷\" loading=lazy></a>")
+        if (thumb != null) sb.append("<a class=shot href=\"${attr(pageOf(r))}\"><img src=\"${attr(thumb)}\" alt=\"${tx.failureShot}\" loading=lazy></a>")
         else sb.append("<div class=\"shot empty\"></div>")
-        sb.append("<div class=body><div class=path>${chip(Site.Kind.FAILED, if (row.recordFailed) "녹화 실패" else "FAILED")}<a href=\"${attr(scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>›</span><a class=title href=\"${attr(pageOf(r))}\">${titleOf(row)}</a>")
+        sb.append("<div class=body><div class=path>${chip(Site.Kind.FAILED, if (row.recordFailed) tx.recordFailed else "FAILED")}<a href=\"${attr(scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>›</span><a class=title href=\"${attr(pageOf(r))}\">${titleOf(row)}</a>")
         step?.let { t.sectionOf(it.n) }?.let { sec ->
             sb.append("<span>›</span><span>${esc(sec.name)}</span>")
             // the screens the failed check is about: the failure shows on their pages too
             sec.mentions.forEach { sb.append("<span class=to>→ ${esc(leaf(it))}</span>") }
         }
         sb.append("</div>")
-        if (waiting > 0) sb.append("<div class=reason>이 화면의 진입이 실패해 시나리오 ${waiting}개를 돌리지 못했다.</div>")
-        val replayLine = if (row.replayed) "커밋 trace 재생 · ${esc(if (r.failed) verdict(r).replace(" · ", " ") else r.status)}" else "재생 없음 · ${esc(r.reason ?: "no trace")}"
+        if (waiting > 0) sb.append("<div class=reason>${tx.entryFailedNotRun(waiting)}</div>")
+        val replayLine = if (row.replayed) "${tx.committedReplay} · ${esc(if (r.failed) verdict(r).replace(" · ", " ") else r.status)}" else "${tx.noReplay} · ${esc(r.reason ?: "no trace")}"
         when {
             rec != null -> {
                 sb.append("<div class=progress>${strip(rec.steps)}<span class=dim>${esc(stoppedAt(rec))}</span></div>")
                 if (step != null) sb.append("<div class=mono>${noOf(rec, step)}. ${stepText(step.text)}</div><div class=reason>${esc(humanReason(step.reason))}</div>")
                 sb.append("<div class=dim>$replayLine</div>")
             }
-            row.recordFailed -> sb.append("<div class=reason>LLM 녹화: ${esc(row.recordFailure ?: "failed")}</div><div class=dim>$replayLine</div>")
+            row.recordFailed -> sb.append("<div class=reason>${tx.llmRecording}: ${esc(row.recordFailure ?: "failed")}</div><div class=dim>$replayLine</div>")
             step != null -> sb.append("<div class=mono>${noOf(r, step)}. ${stepText(step.text)}</div><div class=reason>${esc(humanReason(step.reason))}</div>")
         }
-        val when_ = if (rec != null) "녹화 ${esc(hm(t.startedAt))} · ${esc(humanDuration(t.durationMs))}"
+        val when_ = if (rec != null) "${tx.rec} ${esc(hm(t.startedAt))} · ${esc(humanDuration(t.durationMs))}"
                     else if (row.replayed || row.record == null) "${esc(hm(r.startedAt))} · ${esc(humanDuration(r.durationMs))}"
-                    else "녹화 ${esc(humanDuration(row.record.durationMs))}"
-        sb.append("</div><div class=side>${r.setup?.entry?.let { "<code class=e>${esc(it)}</code>" } ?: ""}<span>${esc(listOf(stateOf(r), when_).filter { it.isNotEmpty() }.joinToString(" · "))}</span>${avatar(r.owner)}<a class=more href=\"${attr(pageOf(r))}\">스텝·영상 ›</a></div></article>")
+                    else "${tx.rec} ${esc(humanDuration(row.record.durationMs))}"
+        sb.append("</div><div class=side>${r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""}<span>${esc(listOf(stateOf(r), when_).filter { it.isNotEmpty() }.joinToString(" · "))}</span>${avatar(r.owner)}<a class=more href=\"${attr(pageOf(r))}\">${tx.stepsVideo}</a></div></article>")
     }
 
     /** A scenario that never ran (its setup failed, or it has no trace): not a verdict on the app. */
     private fun setupRow(sb: StringBuilder, row: Site.Row) {
         val r = row.result
         sb.append("<article class=frow><div class=\"shot none\"></div><div class=body><div class=path>${chip(Site.Kind.SETUP)}<a href=\"${attr(scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>›</span><a class=title href=\"${attr(pageOf(r))}\">${titleOf(row)}</a></div>")
-        sb.append("<div class=note>${esc(r.reason ?: "setup failed")} — 앱 판정이 아니라 환경 문제입니다.</div></div><div class=side><span>${esc(stateOf(r))}</span></div></article>")
+        sb.append("<div class=note>${esc(r.reason ?: "setup failed")}${tx.environmentProblem}</div></div><div class=side><span>${esc(stateOf(r))}</span></div></article>")
     }
 
     /** One scenario under its screen's row: its name, the state it starts from, what it confirms — each check with its sentence. */
@@ -679,7 +694,7 @@ object SitePages {
         // what the search finds it by: its name and the names of the events it sends — and an event's id, typed whole
         val q = listOf(row.title, r.title, r.name, evNames(listOf(row))).joinToString(" ").lowercase()
         sb.append("<tr class=\"sub ${row.here.cls}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(listOf(row)))}\"><td><i class=\"dot ${row.here.cls}\"></i>${if (within.isEmpty()) "" else "<span class=dim>${esc(within)}</span>"}<a href=\"${attr(pageOf(r))}\">${titleOf(row)}</a>")
-        if (row.recordFailed) sb.append(" ${chip(Site.Kind.FAILED, "녹화 실패")}") else if (row.kind == Site.Kind.SETUP) sb.append(" ${chip(Site.Kind.SETUP)}")
+        if (row.recordFailed) sb.append(" ${chip(Site.Kind.FAILED, tx.recordFailed)}") else if (row.kind == Site.Kind.SETUP) sb.append(" ${chip(Site.Kind.SETUP)}")
         sb.append("</td><td class=dim>${esc(stateOf(r))}</td><td colspan=3><span class=cl>")
         orphanFailure(row)?.let { sb.append("<span class=failed>${icon("FAILED")}<span class=reason>${esc(it)}</span></span>") }
         for (c in row.own) {
@@ -693,7 +708,7 @@ object SitePages {
 
     /** What a scenario whose failure is a check read on another screen ([Site.Row.failedAway]) says on its own: where — and that what came after did not run, when it did not. */
     private fun stoppedElsewhere(row: Site.Row, c: Site.Check, u: String) =
-        "${placeOf(row, c, u) ?: esc(c.name ?: "")}의 확인이 실패" + if (row.own.any { it.status != "PASSED" }) " — 뒤는 돌지 않음" else ""
+        tx.checkOfFailed(placeOf(row, c, u) ?: esc(c.name ?: "")) + if (row.own.any { it.status != "PASSED" }) tx.restNotRun else ""
 
     /**
      * A check another screen's scenario came to this screen to see ([Site.Screen.seen]), under this screen's row:
@@ -735,7 +750,7 @@ object SitePages {
         sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span>$above<b>${esc(if (screen.parent == null) screen.name else screen.label)}</b></nav><span class=right>${esc(run.date)}</span></div></div><main class=screen>")
 
         // ---- the screens of the run: the roots, and under the one this page is in, what is nested in it
-        sb.append("<nav class=snav aria-label=\"화면\"><input type=search id=q placeholder=\"$FIND\" aria-label=\"$FIND\">")
+        sb.append("<nav class=snav aria-label=\"${tx.screen}\"><input type=search id=q placeholder=\"${tx.find}\" aria-label=\"${tx.find}\">")
         for (s in Site.pages(screens).filter { it.parent == null }) {
             val its = Site.rowsOf(s.subtree)
             val kind = Site.kindOn(s.subtree)
@@ -748,13 +763,13 @@ object SitePages {
 
         // ---- the screen: what it looks like when entered
         sb.append("<header class=shead>")
-        if (frame != null) sb.append("<img src=\"${attr(frame)}\" alt=\"진입 직후 화면\">")
-        sb.append("<div class=b><span class=eyebrow>화면</span><h1>${esc(if (screen.parent == null) screen.name else screen.label)}</h1>")
+        if (frame != null) sb.append("<img src=\"${attr(frame)}\" alt=\"${tx.entryShot}\">")
+        sb.append("<div class=b><span class=eyebrow>${tx.screen}</span><h1>${esc(if (screen.parent == null) screen.name else screen.label)}</h1>")
         // without a way in of its own, where its scenarios start is all there is to say about getting here
         if (screen.entry == null && screen.entries.isNotEmpty()) sb.append("<div class=ents>${screen.entries.joinToString("") { entryLine(it) }}</div>")
         val nested = listOfNotNull(
-            screen.parts.size.takeIf { it > 0 }?.let { "부분 $it" }, screen.tabs.size.takeIf { it > 0 }?.let { "탭 $it" },
-            screen.opens.size.takeIf { it > 0 }?.let { "여기서 열리는 화면 $it" },
+            screen.parts.size.takeIf { it > 0 }?.let { "${tx.parts} $it" }, screen.tabs.size.takeIf { it > 0 }?.let { "${tx.tabCount} $it" },
+            screen.opens.size.takeIf { it > 0 }?.let { "${tx.opensHere} $it" },
         ).joinToString("") { " · $it" }
         sb.append("<span class=dim>${tally(screen.onPage)} · ${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}$nested</span>")
         if (screen.modes.isNotEmpty()) modeHead(sb, screen)
@@ -785,7 +800,7 @@ object SitePages {
         sb.append("<div class=kids>")
         for (slot in s.slots) {
             if (slot.part != null) { line(slot.part, ""); continue }
-            sb.append("<div class=tg><span class=tgl>탭</span>")
+            sb.append("<div class=tg><span class=tgl>${tx.tabs}</span>")
             for (c in slot.tabs) line(c, " tab")
             sb.append("</div>")
         }
@@ -812,9 +827,9 @@ object SitePages {
         // ---- the screen's own scenarios: those of the account most of them run in, then each other account's
         fun ownScenarios() {
             // a part is a panel with its name on the band: its own checks need no heading under it
-            val own = when (screen.place) { Site.Place.TAB -> "이 탭에서"; Site.Place.PART -> null; else -> "이 화면에서" }
+            val own = when (screen.place) { Site.Place.TAB -> tx.inThisTab; Site.Place.PART -> null; else -> tx.onThisScreen }
             for ((state, rows) in byState.entries.sortedBy { it.key != main }) {
-                val title = if (state == main) own else "다른 계정으로 보면 <code class=e>${esc(state.ifEmpty { "계정 없음" })}</code>"
+                val title = if (state == main) own else "${tx.asOtherAccount} <code class=e>${esc(state.ifEmpty { tx.noAccount })}</code>"
                 sb.append("<section class=blk>${title?.let { "<h3>$it</h3>" } ?: ""}<div class=fl>")
                 // what the modes share first, then what each does its own way, then what one alone has — not by file name,
                 // which scatters them. Where a place has more than what its modes share, each of the three is under a
@@ -827,7 +842,7 @@ object SitePages {
                     a[0].mode != null && b[0].mode != null && a[0].base == b[0].base && single(a[0]) && single(b[0])
                 for (bunch in bunches) {
                     if (headed) {
-                        val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, "${bunch.mode}만"); bunch.differs -> "모드마다 다르게"; else -> "공통" }
+                        val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, tx.only(bunch.mode)); bunch.differs -> tx.differsByMode; else -> tx.common }
                         sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what<span class=gn>${bunch.names}</span></div>")
                     }
                     val lines = bunch.lines
@@ -851,7 +866,7 @@ object SitePages {
             if (i == tabsAt) ownScenarios()
             val part = slot.part
             if (part != null) {
-                val mark = part.only?.takeIf { screen.only == null }?.let { modeChip(part.modes, it, "${it}만") } ?: ""
+                val mark = part.only?.takeIf { screen.only == null }?.let { modeChip(part.modes, it, tx.only(it)) } ?: ""
                 sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(part.onPage)}</span></div>")
                 screenBody(sb, part, u, pages, links)
                 sb.append("</section>")
@@ -859,15 +874,15 @@ object SitePages {
             }
             val tabs = slot.tabs
             val open = tabs.firstOrNull { Site.kindOn(it.onPage) == Site.Kind.FAILED } ?: tabs.first()
-            sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>탭</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(tabs.flatMap { it.onPage })}</span></div>")
-            sb.append("<div class=tabrow role=tablist aria-label=\"${attr(screen.label)}의 탭\">")
+            sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>${tx.tabs}</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(tabs.flatMap { it.onPage })}</span></div>")
+            sb.append("<div class=tabrow role=tablist aria-label=\"${attr(tx.tabsOf(screen.label))}\">")
             for (t in tabs) {
                 val (p, n) = passedOn(t.onPage)
-                sb.append("<button type=button role=tab class=\"${Site.kindOn(t.onPage).cls}\" id=\"${attr("tab-" + sid(t))}\" aria-controls=\"${attr(sid(t))}\" aria-selected=${t === open}${modeAttr(t.modes, t.only)}><span class=tn>${esc(t.label)}</span>${t.only?.let { modeChip(t.modes, it, "${it}만") } ?: ""}<span class=tc>$p/$n</span></button>")
+                sb.append("<button type=button role=tab class=\"${Site.kindOn(t.onPage).cls}\" id=\"${attr("tab-" + sid(t))}\" aria-controls=\"${attr(sid(t))}\" aria-selected=${t === open}${modeAttr(t.modes, t.only)}><span class=tn>${esc(t.label)}</span>${t.only?.let { modeChip(t.modes, it, tx.only(it)) } ?: ""}<span class=tc>$p/$n</span></button>")
             }
             sb.append("</div>")
             for (t in tabs) {
-                sb.append("<div role=tabpanel id=\"${attr(sid(t))}\" aria-labelledby=\"${attr("tab-" + sid(t))}\"${modeAttr(t.modes, t.only)}${if (t === open) "" else " hidden"}><div class=tphead><b>${esc(t.label)}</b>${t.only?.let { modeChip(t.modes, it, "$it 모드에만 있는 탭") } ?: ""}<span class=dim>${tally(t.onPage)}</span></div>")
+                sb.append("<div role=tabpanel id=\"${attr(sid(t))}\" aria-labelledby=\"${attr("tab-" + sid(t))}\"${modeAttr(t.modes, t.only)}${if (t === open) "" else " hidden"}><div class=tphead><b>${esc(t.label)}</b>${t.only?.let { modeChip(t.modes, it, tx.tabOnlyInMode(it)) } ?: ""}<span class=dim>${tally(t.onPage)}</span></div>")
                 screenBody(sb, t, u, pages, links)
                 sb.append("</div>")
             }
@@ -878,7 +893,7 @@ object SitePages {
         // ---- the screens that open from it: each has a page of its own
         val opens = screen.opens
         if (opens.isNotEmpty()) {
-            sb.append("<section class=blk><h3>여기서 열리는 화면</h3><div class=opens>")
+            sb.append("<section class=blk><h3>${tx.opensHere}</h3><div class=opens>")
             for (o in opens) {
                 val kind = Site.kindOn(o.subtree)
                 val (p, n) = passedOn(o.subtree)
@@ -886,7 +901,7 @@ object SitePages {
                 // how it opens is what its way in says of itself
                 val how = o.entry?.timeline?.description?.takeIf { it.isNotEmpty() }?.let { "<span class=oh>${esc(plain(it))}</span>" } ?: ""
                 val what = Site.rowsOf(o.onPage).filterNot { it.isEntry }.joinToString(" · ") { esc(it.title) }
-                val mark = o.only?.let { "<span class=oh>${modeChip(o.modes, it, "${it}만")}</span>" } ?: ""
+                val mark = o.only?.let { "<span class=oh>${modeChip(o.modes, it, tx.only(it))}</span>" } ?: ""
                 sb.append("<a class=\"oc ${kind.cls}\" href=\"${attr(u + screenPageOf(o.feature))}\"${modeAttr(o.modes, o.only)}>${icon(status)}<b>${esc(o.label)}</b><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$p/$n</span>$mark$how<span class=on>$what</span></a>")
             }
             sb.append("</div></section>")
@@ -900,7 +915,7 @@ object SitePages {
     private fun incomingBlocks(sb: StringBuilder, ways: List<Site.Link>, here: String, u: String, pages: Map<String, String>, entry: () -> Unit) {
         val own = StringBuilder().also { mark -> val at = sb.length; entry(); mark.append(sb.substring(at)); sb.setLength(at) }
         if (own.isNotEmpty() || ways.isNotEmpty()) {
-            sb.append("<section class=blk>${blockHead("들어오는 길", ways)}<div class=ways>").append(own)
+            sb.append("<section class=blk>${blockHead(tx.waysIn, ways)}<div class=ways>").append(own)
             for (l in ways) linkRow(sb, l, u, pages, here)
             sb.append("</div></section>")
         }
@@ -909,7 +924,7 @@ object SitePages {
     /** A block's heading on a screen's page: how many of the lines from other screens failed, and a note. */
     private fun blockHead(title: String, links: List<Site.Link>, note: String? = null): String {
         val failed = links.count { it.status == "FAILED" }
-        val hn = listOfNotNull(if (failed > 0) "<b class=bad>실패 $failed</b>" else null, note).joinToString(" · ")
+        val hn = listOfNotNull(if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else null, note).joinToString(" · ")
         return "<h3>$title${if (hn.isNotEmpty()) " <span class=hn>$hn</span>" else ""}</h3>"
     }
 
@@ -922,13 +937,13 @@ object SitePages {
     private fun entryRows(sb: StringBuilder, screen: Site.Screen, row: Site.Row, u: String) {
         val r = row.result
         val t = row.timeline
-        val addr = r.setup?.entry?.let { "<code class=e>${esc(it)}</code>" } ?: ""
-        val more = " <a class=more href=\"${attr(u + pageOf(r))}\">스텝·영상 ›</a>"
+        val addr = r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""
+        val more = " <a class=more href=\"${attr(u + pageOf(r))}\">${tx.stepsVideo}</a>"
         // a way in that is one mode's: marked with it, and gone when the page shows another mode
         val dm = modeAttr(screen.modes, row.mode)
         val mc = modeChip(screen.modes, row.mode)
         if (t.steps.isEmpty()) {
-            sb.append("<div class=\"in skipped\"$dm>${icon("NONE")}<span class=ip>${mc}진입</span><span class=it>$addr <span class=st2>${esc(r.reason ?: "돌지 않음")}</span></span></div>")
+            sb.append("<div class=\"in skipped\"$dm>${icon("NONE")}<span class=ip>${mc}${tx.entry}</span><span class=it>$addr <span class=st2>${esc(r.reason ?: tx.didNotRun)}</span></span></div>")
             return
         }
         val status = if (row.kind == Site.Kind.PASSED) "PASSED" else "FAILED"
@@ -937,16 +952,16 @@ object SitePages {
         val under = screen.subtree.flatMap { it.scenarios }
         val waiting = under.count { Site.waitsFor(it, here, row.mode) }
         val from = under.count { it.result.setup?.via?.let(Mentions::norm) == here && (row.mode == null || it.result.setup?.mode == row.mode) } + waiting
-        val note = if (from > 0) "<span class=st2>이 화면의 시나리오 ${from}개가 여기서 시작한다</span>" else ""
+        val note = if (from > 0) "<span class=st2>${tx.startHere(from)}</span>" else ""
         val why = if (status != "FAILED") "" else
             "<br><span class=reason>${esc(t.failedStepOf?.let { f -> "${noOf(t, f)}. ${f.text} · ${humanReason(f.reason)}" } ?: row.recordFailure ?: t.reason ?: "failed")}" +
-                (if (waiting > 0) " — 시나리오 ${waiting}개를 돌리지 못했다" else "") + "</span>"
+                (if (waiting > 0) tx.couldNotRun(waiting) else "") + "</span>"
         val moves = t.steps.filterNot { verifies(it.text) }
         if (moves.isEmpty()) {
-            sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}딥링크</span><span class=it>$addr<span class=st2>이 주소가 바로 연다</span>$note$more$why</span></div>")
+            sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}${tx.deeplink}</span><span class=it>$addr<span class=st2>${tx.opensDirectly}</span>$note$more$why</span></div>")
         } else {
-            sb.append("<div class=\"in skipped\"$dm><i class=\"ic none\">–</i><span class=ip>${mc}딥링크</span><span class=it>없음</span></div>")
-            sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}진입</span><span class=it>$addr 를 열고 ${moves.joinToString(" / ") { stepText(it.text) }}$note$more$why</span></div>")
+            sb.append("<div class=\"in skipped\"$dm><i class=\"ic none\">–</i><span class=ip>${mc}${tx.deeplink}</span><span class=it>${tx.none}</span></div>")
+            sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}${tx.entry}</span><span class=it>${tx.openThen(addr, moves.joinToString(" / ") { stepText(it.text) })}$note$more$why</span></div>")
         }
     }
 
@@ -978,20 +993,19 @@ object SitePages {
         val marks = generateSequence(screen) { it.parent }.none { it.only != null }
         fun modeOf(l: Site.Link) = l.mode?.takeIf { marks && it in screen.modes }
         val one = seen.map { modeOf(it) }.distinct().singleOrNull()
-        sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, one)}><h3><span class=cgt>$CHANGES</span><span class=hn>${seen.size}${if (failed > 0) " · <b class=bad>실패 $failed</b>" else ""}</span></h3><div class=ways>")
+        sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, one)}><h3><span class=cgt>${tx.changes}</span><span class=hn>${seen.size}${if (failed > 0) " · <b class=bad>${tx.failed} $failed</b>" else ""}</span></h3><div class=ways>")
         for (l in seen) {
             val mode = modeOf(l)
-            sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\" title=\"이 변경을 하는 시나리오\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
+            sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\" title=\"${tx.changeScenario}\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
             // what the check was handed to look for, after its sentence: `작품 치이카와`
             val given = l.check?.given.orEmpty().entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
-            sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(l.text, u, pages, here)}$given${l.check?.appState?.let { " <span class=to>${esc(it)} 계정으로</span>" } ?: ""}")
+            sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(l.text, u, pages, here)}$given${l.check?.appState?.let { " <span class=to>${tx.asAccount(esc(it))}</span>" } ?: ""}")
             if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
             sb.append("</span></div>")
         }
         sb.append("</div></section>")
     }
     /** What the pages call the checks of a change made on another screen: on the place they show (its block) and on the scenario that makes the change (its count). */
-    private const val CHANGES = "변경 확인"
 
     /** What a scenario of several checks says ahead of them: its prose, its preparation, and why it did not run or failed outside a check. */
     private fun scenarioNotes(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>) {
@@ -999,9 +1013,9 @@ object SitePages {
         val t = row.timeline
         if (row.checks.any { it.title != null } && t.description.isNotEmpty()) sb.append("<p class=spd>${mentions(t.description, u, pages)}</p>")
         t.sections.firstOrNull { it.preparation }?.let { prep ->
-            sb.append("<p class=prep>준비 · ${t.steps.filter { it.n in prep.from..prep.to }.joinToString(" / ") { stepText(it.text) }}</p>")
+            sb.append("<p class=prep>${tx.preparation} · ${t.steps.filter { it.n in prep.from..prep.to }.joinToString(" / ") { stepText(it.text) }}</p>")
         }
-        if (row.kind == Site.Kind.SETUP) sb.append("<p class=dim>${esc(r.reason ?: "돌지 않음")}</p>")
+        if (row.kind == Site.Kind.SETUP) sb.append("<p class=dim>${esc(r.reason ?: tx.didNotRun)}</p>")
         orphanFailure(row)?.let { sb.append("<p class=reason>${esc(it)}</p>") }
     }
 
@@ -1024,11 +1038,11 @@ object SitePages {
             }
             val c = cs[0]
             val i = no++
-            val at = (c.deeplink?.let { " <code class=\"e dl\">${esc(it)}</code>" } ?: c.entry?.let { " <span class=to>${esc(leaf(it))}의 진입으로 연다</span>" } ?: "") +
-                (c.appState?.let { " <span class=to>${esc(it)} 계정으로</span>" } ?: "")
+            val at = (c.deeplink?.let { " <code class=\"e dl\">${esc(it)}</code>" } ?: c.entry?.let { " <span class=to>${tx.opensByEntryOf(esc(leaf(it)))}</span>" } ?: "") +
+                (c.appState?.let { " <span class=to>${tx.asAccount(esc(it))}</span>" } ?: "")
             val why = whyNot(row, c)?.takeIf { c.status == "FAILED" && c.steps.none { st -> st.status == "FAILED" } }?.let { "<br><span class=reason>${esc(it)}</span>" } ?: ""
             sb.append("<details class=\"ft ${cls(c.status)}\"${if (c.status == "FAILED") " open" else ""}><summary>${icon(c.status)}<b class=fn><span class=no>${i + 1}</span>${esc(c.name ?: row.title)}</b>")
-            sb.append("<span class=fs>${mentions(c.description, u, pages)}$at$why</span><span class=ckn>${if (c.steps.isEmpty()) "" else "${c.steps.size}스텝"}</span></summary><div class=fb>")
+            sb.append("<span class=fs>${mentions(c.description, u, pages)}$at$why</span><span class=ckn>${if (c.steps.isEmpty()) "" else tx.nSteps(c.steps.size)}</span></summary><div class=fb>")
             if (c.steps.isNotEmpty()) stepList(sb, c.steps)
             sb.append("${eventLine(row.eventsOf(c), u)}</div></details>")
         }
@@ -1048,7 +1062,7 @@ object SitePages {
     /** `변경 확인 4`: how many looks at other screens a scenario makes at one point of its flow — and how many of them failed. */
     private fun awayChip(cs: List<Site.Check>): String {
         val failed = cs.count { it.status == "FAILED" }
-        return "<span class=\"flm${if (failed > 0) " failed" else ""}\">$CHANGES <b>${cs.size}</b>${if (failed > 0) " · 실패 $failed" else ""}</span>"
+        return "<span class=\"flm${if (failed > 0) " failed" else ""}\">${tx.changes} <b>${cs.size}</b>${if (failed > 0) " · ${tx.failed} $failed" else ""}</span>"
     }
 
     /**
@@ -1060,13 +1074,13 @@ object SitePages {
     private fun flowLine(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>, chip: Boolean = true) {
         val modes = modesOf(row)
         val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-        val mark = if (row.recordFailed && row.failedAway == null) chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
+        val mark = if (row.recordFailed && row.failedAway == null) chip(Site.Kind.FAILED, tx.recordFailed) else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
         val flow = runs(row).joinToString("<i class=flr aria-hidden=true>→</i>") { (away, cs) ->
             if (away) awayChip(cs) else "<span class=\"fla ${cls(cs[0].status)}\">${esc(cs[0].title ?: row.title)}</span>"
         }
         val open = row.here != Site.Kind.PASSED || row.away.any { it.status == "FAILED" }
         sb.append("<details class=\"ft chg ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}${if (open) " open" else ""}><summary>${icon(status)}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}<span class=flw>$flow</span>$mark</span><span class=ckn>확인 ${row.own.size}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}<span class=flw>$flow</span>$mark</span><span class=ckn>${tx.checks} ${row.own.size}</span></summary><div class=fb>")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
         sb.append("${scenarioMeta(row, u)}</div></details>")
@@ -1074,13 +1088,13 @@ object SitePages {
 
     /** The account a scenario ran as, how long it took, and the way to its steps and video. */
     private fun scenarioMeta(row: Site.Row, u: String): String =
-        "<span class=fm>${esc(listOf(stateOf(row.result), humanDuration(row.timeline.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "))} · <a class=more href=\"${attr(u + pageOf(row.result))}\">스텝·영상 ›</a></span>"
+        "<span class=fm>${esc(listOf(stateOf(row.result), humanDuration(row.timeline.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "))} · <a class=more href=\"${attr(u + pageOf(row.result))}\">${tx.stepsVideo}</a></span>"
 
     /** `확인 3 · 실패 1` of one scenario. */
     private fun checkTally(row: Site.Row): String {
         val (p, n) = row.own.let { c -> c.count { it.status == "PASSED" } to c.size }
         val failed = row.own.count { it.status == "FAILED" }
-        return "확인 $n · ${if (failed > 0) "<b class=bad>실패 $failed</b>" else if (p == n) "전부 통과" else "통과 $p"}"
+        return "${tx.checks} $n · ${if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else if (p == n) tx.allPassed else "${tx.passed} $p"}"
     }
 
     /**
@@ -1090,7 +1104,7 @@ object SitePages {
     private fun scenarioGroup(sb: StringBuilder, row: Site.Row, u: String, pages: Map<String, String>, chip: Boolean = true) {
         val modes = modesOf(row)
         val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-        val mark = if (row.recordFailed && row.failedAway == null) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
+        val mark = if (row.recordFailed && row.failedAway == null) " " + chip(Site.Kind.FAILED, tx.recordFailed) else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
         sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(row.result))}\"${modeAttr(modes, row.mode)}><div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b>${if (chip) modeChip(modes, row.mode) else ""}<span class=gt>${checkTally(row)}</span>$mark</div>")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
@@ -1109,9 +1123,9 @@ object SitePages {
         val modes = modesOf(row)
         val c = checks[0]
         val status = when (row.kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-        val mark = if (row.recordFailed) chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
+        val mark = if (row.recordFailed) chip(Site.Kind.FAILED, tx.recordFailed) else if (row.kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
         sb.append("<details class=\"ft ${row.kind.cls}$pair\" id=\"${attr(anchorOf(r))}\"${modeAttr(modes, row.mode)}${if (row.kind != Site.Kind.PASSED) " open" else ""}><summary>${icon(status)}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}${mentions(c.description, u, pages)}$mark</span><span class=ckn>${if (c.steps.isEmpty()) "" else "${c.steps.size}스텝"}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${if (chip) modeChip(modes, row.mode) else ""}${mentions(c.description, u, pages)}$mark</span><span class=ckn>${if (c.steps.isEmpty()) "" else tx.nSteps(c.steps.size)}</span></summary><div class=fb>")
         scenarioNotes(sb, row, u, pages)
         if (c.steps.isNotEmpty()) stepList(sb, c.steps)
         sb.append(eventLine(row.events, u))
@@ -1130,7 +1144,7 @@ object SitePages {
         val modes = modesOf(g[0])
         return "<span class=ran>" + g[0].data.keys.withIndex().joinToString(", ") { (i, name) ->
             esc(name) + ": " + g.joinToString("<span class=sep> · </span>") { r ->
-                val not = if (i > 0) null else when (r.kind) { Site.Kind.FAILED -> "bad" to " 실패"; Site.Kind.SETUP -> "off" to " 안 돌림"; Site.Kind.PASSED -> null }
+                val not = if (i > 0) null else when (r.kind) { Site.Kind.FAILED -> "bad" to " ${tx.failed}"; Site.Kind.SETUP -> "off" to " ${tx.notRun}"; Site.Kind.PASSED -> null }
                 "<span${not?.let { " class=${it.first}" } ?: ""}${modeAttr(modes, r.ranIn)}>${esc(r.data[name] ?: r.ranIn ?: "")}${not?.second ?: ""}</span>"
             }
         } + "</span>"
@@ -1150,10 +1164,10 @@ object SitePages {
         val modes = modesOf(row)
         val kind = Site.kindOf(g)
         val c = row.checks[0]
-        val mark = if (g.any { it.recordFailed }) chip(Site.Kind.FAILED, "녹화 실패") else if (kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
+        val mark = if (g.any { it.recordFailed }) chip(Site.Kind.FAILED, tx.recordFailed) else if (kind == Site.Kind.SETUP) chip(Site.Kind.SETUP) else ""
         val steps = g.maxOf { it.checks[0].steps.size }
         sb.append("<details class=\"ft ${kind.cls}\" id=\"${attr(anchorOf(row.result))}\"${if (kind != Site.Kind.PASSED) " open" else ""}><summary>${icon(statusOf(g))}<b class=fn>${esc(row.title)}</b>")
-        sb.append("<span class=fs>${anchors(g)}${mentions(c.description, u, pages)}$mark${ranLine(g)}</span><span class=ckn>${if (steps == 0) "" else "${steps}스텝"}</span></summary><div class=fb>")
+        sb.append("<span class=fs>${anchors(g)}${mentions(c.description, u, pages)}$mark${ranLine(g)}</span><span class=ckn>${if (steps == 0) "" else tx.nSteps(steps)}</span></summary><div class=fb>")
         for (r in g) {
             sb.append("<div class=run${modeAttr(modes, r.ranIn)}><span class=rv>${esc(r.runLabel ?: "")}</span>")
             scenarioNotes(sb, r, u, pages)
@@ -1167,12 +1181,12 @@ object SitePages {
     private fun sameGroup(sb: StringBuilder, g: List<Site.Row>, u: String, pages: Map<String, String>) {
         val modes = modesOf(g[0])
         val row = g.minBy { it.kind }
-        val mark = if (g.any { it.recordFailed && it.failedAway == null }) " " + chip(Site.Kind.FAILED, "녹화 실패") else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
+        val mark = if (g.any { it.recordFailed && it.failedAway == null }) " " + chip(Site.Kind.FAILED, tx.recordFailed) else if (row.kind == Site.Kind.SETUP) " " + chip(Site.Kind.SETUP) else ""
         val status = when (row.here) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
         sb.append("<div class=\"grp ${row.here.cls}\" id=\"${attr(anchorOf(g[0].result))}\">${anchors(g)}<div class=gh>${icon(status)}<b class=fn>${esc(row.title)}</b><span class=gt>${checkTally(row)}</span>$mark</div>${ranLine(g)}")
         scenarioNotes(sb, row, u, pages)
         checkLines(sb, row, u, pages)
-        sb.append("<span class=fm>" + g.joinToString(" · ") { r -> "<span${modeAttr(modes, r.ranIn)}>${esc(r.runLabel ?: "")} <a class=more href=\"${attr(u + pageOf(r.result))}\">스텝·영상 ›</a></span>" } + "</span></div>")
+        sb.append("<span class=fm>" + g.joinToString(" · ") { r -> "<span${modeAttr(modes, r.ranIn)}>${esc(r.runLabel ?: "")} <a class=more href=\"${attr(u + pageOf(r.result))}\">${tx.stepsVideo}</a></span>" } + "</span></div>")
     }
 
     /** A check's steps: the ones that check set apart from the ones that get there, the failed one with why. */
@@ -1234,30 +1248,30 @@ object SitePages {
         // ---- header
         val replayStatus = verdict(r)
         sb.append("<header><div class=row><h1>${esc(r.title)}</h1>")
-        if (rec != null) sb.append(chip(Site.Kind.FAILED, "녹화 실패 · ${rec.failedStepOf?.let { at(rec, it) } ?: "${rec.failedStep ?: rec.steps.size}/${rec.steps.size}"}"))
+        if (rec != null) sb.append(chip(Site.Kind.FAILED, "${tx.recordFailed} · ${rec.failedStepOf?.let { at(rec, it) } ?: "${rec.failedStep ?: rec.steps.size}/${rec.steps.size}"}"))
         else {
             sb.append(chip(row.kind, replayStatus))
-            if (row.recordFailed) sb.append(chip(Site.Kind.FAILED, "녹화 실패"))
+            if (row.recordFailed) sb.append(chip(Site.Kind.FAILED, tx.recordFailed))
         }
 
         sb.append("<span class=right>${avatar(r.owner)}${if (r.owner != null) " · " else ""}${esc(hm(t.startedAt))} · ${esc(humanDuration(t.durationMs))}</span></div>")
         if (r.description.isNotEmpty()) sb.append("<p class=desc>${esc(plain(r.description))}</p>")
         // a trace replayed on another OS version than it was recorded on: said once, small — screens that are not the app's differ
-        if (rec == null) r.recordedOnOtherOs?.let { sb.append("<div class=osnote>녹화한 기기는 ${esc(it)}, 재생한 기기는 ${esc(r.os ?: "")} — 공유 시트·브라우저처럼 앱 밖의 화면은 다를 수 있음</div>") }
+        if (rec == null) r.recordedOnOtherOs?.let { sb.append("<div class=osnote>${tx.osNote(esc(it), esc(r.os ?: ""))}</div>") }
         if (rec != null) {
             val f = rec.failedStepOf
-            sb.append("<div class=reason>LLM 녹화 ${esc(hm(rec.startedAt))} · ${esc(humanDuration(rec.durationMs))} — ${esc(stoppedAt(rec))}${f?.reason?.let { " · ${esc(it)}" } ?: ""} — 아래가 그 타임라인</div>")
+            sb.append("<div class=reason>${tx.llmRecording} ${esc(hm(rec.startedAt))} · ${esc(humanDuration(rec.durationMs))} — ${esc(stoppedAt(rec))}${f?.reason?.let { " · ${esc(it)}" } ?: ""}${tx.timelineBelow}</div>")
         } else row.record?.let { recSummary ->
             val then = when {
-                !row.recordFailed -> " — 아래는 그 trace의 재생"
-                row.replayed -> " — trace는 커밋본 그대로, 아래는 그 재생"
-                else -> " — 커밋된 trace가 없어 재생하지 않음"
+                !row.recordFailed -> tx.replayOfThatBelow
+                row.replayed -> tx.committedReplayBelow
+                else -> " — ${tx.notReplayedNoTrace}"
             }
-            sb.append("<div class=\"${if (row.recordFailed) "reason" else "dim"}\">LLM 녹화: ${esc(row.recordFailure ?: "${recSummary.status} · ${humanDuration(recSummary.durationMs)}")}$then</div>")
+            sb.append("<div class=\"${if (row.recordFailed) "reason" else "dim"}\">${tx.llmRecording}: ${esc(row.recordFailure ?: "${recSummary.status} · ${humanDuration(recSummary.durationMs)}")}$then</div>")
             // the recording left no directory: what record.json kept of the step the agent gave up on
             recSummary.failedStep?.takeIf { row.recordFailed }?.let { f ->
-                sb.append("<div class=\"step failed static\"><div class=line><span class=icon>✕</span><div class=text><div class=mono><span class=n>녹화 ${f.index}.</span> ${stepText(f.text)}</div><div class=meta>${esc(f.reason ?: "failed")}</div></div></div>")
-                if (f.screen.isNotEmpty()) sb.append("<div class=fail><div><h4>그때 화면</h4><div class=mono>${f.screen.take(12).joinToString("<br>") { "<span class=dim>· ${esc(it)}</span>" }}</div></div></div>")
+                sb.append("<div class=\"step failed static\"><div class=line><span class=icon>✕</span><div class=text><div class=mono><span class=n>${tx.rec} ${f.index}.</span> ${stepText(f.text)}</div><div class=meta>${esc(f.reason ?: "failed")}</div></div></div>")
+                if (f.screen.isNotEmpty()) sb.append("<div class=fail><div><h4>${tx.screenThen}</h4><div class=mono>${f.screen.take(12).joinToString("<br>") { "<span class=dim>· ${esc(it)}</span>" }}</div></div></div>")
                 sb.append("</div>")
             }
         }
@@ -1272,39 +1286,39 @@ object SitePages {
 
         // ---- the timeline and what plays it: one player beside the steps, or — a scenario with sections — one in every
         // section's block, so each of its scenarios is read with its own video
-        val heading = if (rec != null) "오늘 녹화 (LLM)" else "STEPS"
-        val hint = if (video != null) "스텝을 누르면 재생 · 화면만 본 스텝은 그 장면에서 멈춤" else "스텝을 클릭하면 그 스텝이 끝난 화면"
-        val download = if (video != null) "<div class=btns><a class=btn href=\"${attr(video)}\" download>mp4 다운로드</a></div>" else ""
+        val heading = if (rec != null) tx.todaysRecording else "STEPS"
+        val hint = if (video != null) tx.hintPlay else tx.hintStill
+        val download = if (video != null) "<div class=btns><a class=btn href=\"${attr(video)}\" download>${tx.downloadMp4}</a></div>" else ""
         if (t.sections.isEmpty()) {
             sb.append("<div class=cols data-scope><section class=steps><h2>$heading</h2>")
-            if (t.steps.isEmpty()) sb.append("<p class=dim>재생 없음 — ${esc(t.reason ?: t.status)}</p>")
+            if (t.steps.isEmpty()) sb.append("<p class=dim>${tx.noReplay} — ${esc(t.reason ?: t.status)}</p>")
             setupRow(sb, t)
             timeline(sb, t, filmAt = rec?.failedStep, film = frames.actions)
-            sb.append("</section><aside class=replay><h2>${if (rec != null) "녹화" else "REPLAY"} · ${esc(hm(t.startedAt))}</h2>")
+            sb.append("</section><aside class=replay><h2>${if (rec != null) tx.recHeading else "REPLAY"} · ${esc(hm(t.startedAt))}</h2>")
             player(sb, t, t.steps, video, thumbs, footer = "<div class=dim>$hint</div>$download")
             sb.append("</aside></div>")
         } else {
-            sb.append("<section class=\"steps grouped\"><h2>$heading<span class=hint>구간마다 그 구간의 영상 · $hint</span></h2>")
+            sb.append("<section class=\"steps grouped\"><h2>$heading<span class=hint>${tx.perSectionVideo} · $hint</span></h2>")
             flowStrip(sb, t, playable = video != null)
             setupRow(sb, t)
             timeline(sb, t, filmAt = rec?.failedStep, film = frames.actions, players = Players(video, thumbs))
-            if (video != null) sb.append("<div class=whole><span class=dim>영상 파일은 하나입니다 — 구간마다 그 구간만 재생합니다.</span><a class=btn href=\"${attr(video)}\" download>전체 mp4 다운로드</a></div>")
+            if (video != null) sb.append("<div class=whole><span class=dim>${tx.oneVideoFile}</span><a class=btn href=\"${attr(video)}\" download>${tx.downloadWholeMp4}</a></div>")
             sb.append("</section>")
         }
 
         // ---- under a failed recording: what the replay of the committed trace did, folded
         if (rec != null) {
-            if (!row.replayed) sb.append("<p class=dim>커밋된 trace가 없어 재생하지 않음 — ${esc(r.reason ?: "no trace")}</p>")
+            if (!row.replayed) sb.append("<p class=dim>${tx.notReplayedNoTrace} — ${esc(r.reason ?: "no trace")}</p>")
             else {
-                sb.append("<details class=replaysec><summary>커밋된 trace의 재생 · ${esc(replayStatus)}<span class=dim> — 오늘 실패와 별개 (trace는 커밋본 그대로)</span></summary><div class=steps>")
+                sb.append("<details class=replaysec><summary>${tx.replayOfCommitted} · ${esc(replayStatus)}<span class=dim>${tx.apartFromToday}</span></summary><div class=steps>")
                 timeline(sb, r, interactive = false)
-                if (replayVideo != null) sb.append("<div class=btns><a class=btn href=\"${attr(replayVideo)}\" download>재생 mp4 다운로드</a></div>")
+                if (replayVideo != null) sb.append("<div class=btns><a class=btn href=\"${attr(replayVideo)}\" download>${tx.downloadReplayMp4}</a></div>")
                 sb.append("</div></details>")
             }
         }
 
         // ---- the step timeline for the player
-        sb.append("<script>const STEPS=").append(stepsJson(t, thumbs)).append(";").append(JS).append("</script>")
+        sb.append("<script>const STEPS=").append(stepsJson(t, thumbs)).append(";const T=").append(playerText()).append(";").append(JS).append("</script>")
         sb.append("</main><footer class=dim>generated by simul $AGENT_VERSION</footer></body></html>\n")
         val file = pageFile(out, r)
         file.parentFile?.mkdirs()
@@ -1327,12 +1341,12 @@ object SitePages {
         if (video != null) sb.append("<video src=\"${attr(video)}\" preload=metadata playsinline></video>")
         else {
             val first = executed.firstOrNull()?.let { thumbs[it.n] }
-            sb.append(if (first != null) "<img class=still src=\"${attr(first)}\" alt=\"스텝 화면\">" else "<span class=dim>녹화 없음 (--video)</span>")
+            sb.append(if (first != null) "<img class=still src=\"${attr(first)}\" alt=\"${tx.stepShot}\">" else "<span class=dim>${tx.noRecording}</span>")
         }
         // the current step's line sits under the frame, not over it: laid over the video it hid the app's bottom bar
         sb.append("</div><div class=caption>${executed.firstOrNull()?.let { "${noOf(t, it)}/${outOf(t, it)} · ${esc(it.text)}" } ?: ""}</div><div class=\"caption held\"></div>")
         sb.append("<div class=controls>")
-        if (video != null) sb.append("<button type=button class=play aria-label=\"재생\">▶</button>")
+        if (video != null) sb.append("<button type=button class=play aria-label=\"${tx.play}\">▶</button>")
         // one part per row, all the same width: sized by duration, a one-second step was a sliver next to a long one.
         // A step that only looked has no stretch of the recording, so none of the bar: it is on its row's part
         val cards = cardsOf(t)
@@ -1364,13 +1378,13 @@ object SitePages {
     private fun flowStrip(sb: StringBuilder, r: ResultJson.Result, playable: Boolean) {
         if (r.sections.size < 2) return
         var order = 0
-        sb.append("<nav class=flow aria-label=\"구간 흐름\">")
+        sb.append("<nav class=flow aria-label=\"${tx.sectionFlow}\">")
         r.sections.forEachIndexed { i, sec ->
             if (i > 0) sb.append("<i>→</i>")
             val took = if (sec.status == "SKIPPED") "" else "<span>${"%.1fs".format(r.steps.filter { it.n in sec.from..sec.to }.sumOf { it.durationMs } / 1000.0)}</span>"
             sb.append("<a class=\"${cls(sec.status)}${if (sec.preparation) " prep" else ""}\" href=\"#sec-$i\">${if (sec.preparation) "" else "<b>${++order}</b>"}${esc(sec.name)}$took</a>")
         }
-        if (playable) sb.append("<button type=button class=\"btn chain\">▶ 이어 재생</button>")
+        if (playable) sb.append("<button type=button class=\"btn chain\">${tx.playThrough}</button>")
         sb.append("</nav>")
     }
 
@@ -1380,11 +1394,11 @@ object SitePages {
      * on is not; one with a `setup:` of its own at its place and as its account.
      */
     private fun startOf(r: ResultJson.Result, sec: ResultJson.Section): String {
-        val where = sec.deeplink?.let { "<code class=e>${esc(it)}</code>" } ?: sec.entry?.let { "${esc(leaf(it))}의 진입" }
-            ?: r.setup?.via?.let { "${esc(leaf(it))}의 진입" } ?: r.setup?.deeplink?.let { "<code class=e>${esc(it)}</code>" } ?: "첫 화면"
-        val account = sec.appState?.let { " · ${esc(it)} 계정으로" } ?: ""
-        return if (sec === r.tests.firstOrNull()) "${where}에서 시작$account"
-        else "앱을 다시 열어 ${where}에서 시작$account" + if (sec.appState == null) " · 앞 구간이 바꾼 것은 그대로" else ""
+        val where = sec.deeplink?.let { "<code class=e>${esc(it)}</code>" } ?: sec.entry?.let { tx.entryOf(esc(leaf(it))) }
+            ?: r.setup?.via?.let { tx.entryOf(esc(leaf(it))) } ?: r.setup?.deeplink?.let { "<code class=e>${esc(it)}</code>" } ?: tx.firstScreen
+        val account = sec.appState?.let { " · ${tx.asAccount(esc(it))}" } ?: ""
+        return if (sec === r.tests.firstOrNull()) tx.startsFrom(where) + account
+        else tx.reopensFrom(where) + account + if (sec.appState == null) tx.keepsChanges else ""
     }
 
     /**
@@ -1410,19 +1424,19 @@ object SitePages {
             val ran = sec.status != "SKIPPED"
             val did = steps.sumOf { it.actions.size }
             val (kind, label) = when {
-                sec.status == "FAILED" -> Site.Kind.FAILED to if (sec.preparation) "준비 실패" else "실패"
-                !ran -> Site.Kind.SETUP to "안 돌림"
-                sec.preparation -> Site.Kind.SETUP to "준비됨"
-                else -> Site.Kind.PASSED to "통과"
+                sec.status == "FAILED" -> Site.Kind.FAILED to if (sec.preparation) tx.preparationFailed else tx.failed
+                !ran -> Site.Kind.SETUP to tx.notRun
+                sec.preparation -> Site.Kind.SETUP to tx.prepared
+                else -> Site.Kind.PASSED to tx.passed
             }
             val took = "%.1fs".format(steps.sumOf { it.durationMs } / 1000.0)
             val open = ran && !(sec.preparation && sec.status == "PASSED" && did == 0)
             sb.append("<details class=\"sec ${cls(sec.status)}${if (sec.preparation) " prep" else ""}\"${if (players != null) " id=sec-${r.sections.indexOf(sec)} data-scope" else ""}${if (open) " open" else ""}><summary>")
-            sb.append("<span class=ord>${if (sec.preparation) "⚙" else (++order).toString()}</span><span class=stitle>${esc(sec.name)}</span>${chip(kind, label)}")
+            sb.append("<span class=ord>${if (sec.preparation) "⚙" else (++order).toString()}</span><span class=stitle>${esc(secName(sec))}</span>${chip(kind, label)}")
             sb.append("<span class=sinfo>" + when {
-                !ran -> "앞에서 실패해 돌지 않음"
-                sec.preparation -> "모델이 준비 · ${if (did == 0) "한 일 없음" else "조작 ${did}번"} · $took"
-                else -> "${steps.size}스텝 · $took"
+                !ran -> tx.notRunAfterFailure
+                sec.preparation -> "${tx.modelPrepared} · ${if (did == 0) tx.nothingDone else tx.nActions(did)} · $took"
+                else -> "${tx.nSteps(steps.size)} · $took"
             } + "</span></summary><div class=sbody>")
             // the section's own player with its steps; a section that did not run has nothing to play. Its sentence
             // heads the steps, not the block: beside the player it does not push the video down
@@ -1430,7 +1444,7 @@ object SitePages {
             if (playing != null) sb.append("<div class=scols><div class=ssteps>")
             if (sec.description.isNotEmpty()) sb.append("<p class=sdesc>${esc(plain(sec.description))}</p>")
             if (ran && !sec.preparation) sb.append("<div class=sfrom>${startOf(r, sec)}</div>")
-            if (sec.preparation) sb.append("<div class=snote>테스트가 아니라 준비입니다. 지난 실행이 남긴 상태가 무엇이든 아래 구간이 같은 상태에서 시작하도록, 재생에서도 모델이 화면을 보고 필요한 만큼만 조작합니다.</div>")
+            if (sec.preparation) sb.append("<div class=snote>${tx.preparationNote}</div>")
             rows(steps, prep = sec.preparation)
             if (playing != null) {
                 sb.append("</div>")
@@ -1451,9 +1465,9 @@ object SitePages {
         // what the row is, as the run has it: something was done (행동), or the screen was only read (확인) — a step
         // that failed or was skipped without doing anything says neither
         val kind = when {
-            prep && s.status != "SKIPPED" -> "준비"
-            s.actions.isNotEmpty() -> "행동"
-            s.status == "PASSED" -> "확인"
+            prep && s.status != "SKIPPED" -> tx.kindPrep
+            s.actions.isNotEmpty() -> tx.kindAction
+            s.status == "PASSED" -> tx.kindCheck
             s.status == "FAILED" -> "✕"
             else -> "–"
         }
@@ -1464,10 +1478,10 @@ object SitePages {
         sb.append("</div><div class=meta>")
         sb.append(when {
             // a preparation step has no evidence to show: what the model did, and what it said of the state
-            prep && s.status == "PASSED" -> (s.actions.takeIf { it.isNotEmpty() }?.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} $t" } ?: it.tool) } ?: "한 일 없음") +
+            prep && s.status == "PASSED" -> (s.actions.takeIf { it.isNotEmpty() }?.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} $t" } ?: it.tool) } ?: tx.nothingDone) +
                 (s.reason?.let { " · ${esc(it)}" } ?: "") + " · " + "%.1fs".format(s.durationMs / 1000.0)
             else -> when (s.status) {
-            "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: "evidence 없음") + " · " + "%.1fs".format(s.durationMs / 1000.0)
+            "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0)
             "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
             else -> "SKIPPED"
             }
@@ -1476,19 +1490,19 @@ object SitePages {
         eventsBlock(sb, s.events, s.startedMs)
         if (s.status == "FAILED") {
             val missing = s.expected - s.found.toSet()
-            if (prep) sb.append("<div class=fail><div><h4>그때 화면</h4><div class=\"mono screen\">${s.screen.take(8).joinToString("<br>") { "<span class=dim>· ${esc(it)}</span>" }.ifEmpty { "<span class=dim>-</span>" }}</div></div>")
+            if (prep) sb.append("<div class=fail><div><h4>${tx.screenThen}</h4><div class=\"mono screen\">${s.screen.take(8).joinToString("<br>") { "<span class=dim>· ${esc(it)}</span>" }.ifEmpty { "<span class=dim>-</span>" }}</div></div>")
             else {
-            sb.append("<div class=fail><div class=cols2><div><h4>기대 (${if (s.mode == "llm") "시나리오" else "trace"})</h4><div class=mono>")
-            sb.append(if (s.expected.isEmpty()) "<span class=dim>evidence 없음</span>" else s.expected.joinToString("<br>") { "+ ${esc(it)}" })
-            sb.append("</div></div><div><h4>실제</h4><div class=\"mono actual\">")
-            val actual = s.found.map { "+ ${esc(it)}" } + missing.map { "<span class=miss>· ${esc(it)} 없음</span>" } +
+            sb.append("<div class=fail><div class=cols2><div><h4>${tx.expected} (${if (s.mode == "llm") tx.scenarioWord else "trace"})</h4><div class=mono>")
+            sb.append(if (s.expected.isEmpty()) "<span class=dim>${tx.noEvidence}</span>" else s.expected.joinToString("<br>") { "+ ${esc(it)}" })
+            sb.append("</div></div><div><h4>${tx.actual}</h4><div class=\"mono actual\">")
+            val actual = s.found.map { "+ ${esc(it)}" } + missing.map { "<span class=miss>· ${tx.missing(esc(it))}</span>" } +
                 s.screen.take(6).map { "<span class=dim>· ${esc(it)}</span>" }
             sb.append(if (actual.isEmpty()) "<span class=dim>-</span>" else actual.joinToString("<br>"))
             sb.append("</div></div></div>")
             }
             // a recording: the gestures the agent tried on this step, in order, and what each left on screen
             if (s.actions.isNotEmpty() || film.isNotEmpty()) {
-                sb.append("<div><h4>에이전트가 한 일</h4>")
+                sb.append("<div><h4>${tx.agentDid}</h4>")
                 if (s.actions.isNotEmpty()) sb.append("<div class=mono>${s.actions.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} ${t}" } ?: it.tool) }}</div>")
                 if (film.isNotEmpty()) sb.append("<div class=film>${film.joinToString("") { "<figure><img src=\"${attr(it.src)}\" alt=\"${attr(it.caption)}\" loading=lazy><figcaption>${esc(it.caption)}</figcaption></figure>" }}</div>")
                 sb.append("</div>")
@@ -1496,7 +1510,7 @@ object SitePages {
             // logcat around the failing moment: the last gesture of the step, else its start
             val at = r.startedAtMs + (s.actions.lastOrNull()?.atMs ?: s.startedMs)
             val lines = Site.logcatWindow(File(r.dir, "logcat.txt"), at - 2000, at + 2000)
-            if (lines.isNotEmpty()) sb.append("<div><h4>logcat (탭 전후 2초)</h4><pre class=log>${esc(lines.joinToString("\n") { it.replaceFirst(Regex("^\\d+\\.\\d+\\s+\\d+\\s+\\d+\\s+"), "") })}</pre></div>")
+            if (lines.isNotEmpty()) sb.append("<div><h4>${tx.logcat}</h4><pre class=log>${esc(lines.joinToString("\n") { it.replaceFirst(Regex("^\\d+\\.\\d+\\s+\\d+\\s+\\d+\\s+"), "") })}</pre></div>")
             sb.append("</div>")
         }
         under.forEach { lookLine(sb, r, it, interactive) }
@@ -1513,11 +1527,11 @@ object SitePages {
      */
     private fun lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean) {
         val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
-        sb.append("<div class=chk><div class=\"line sub\"$attrs><span class=kind>확인</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
+        sb.append("<div class=chk><div class=\"line sub\"$attrs><span class=kind>${tx.kindCheck}</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
         val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
         val held = when {
-            s.found.isEmpty() -> "evidence 없음"
+            s.found.isEmpty() -> tx.noEvidence
             !interactive -> s.found.joinToString(", ", prefix = "+ ") { esc(it) }
             else -> s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
         }
@@ -1529,7 +1543,7 @@ object SitePages {
     /** The app's launch events — what Firebase saw between setup and the first step — as a static row ahead of the steps. */
     private fun setupRow(sb: StringBuilder, r: ResultJson.Result) {
         if (r.setupEvents.isEmpty()) return
-        sb.append("<div class=\"step static setup\"><div class=line><span class=kind>시작</span><div class=text><div class=mono><span class=n>setup</span> 앱 시작 — 첫 스텝 전</div><div class=meta>${esc(humanDuration(r.steps.firstOrNull { it.status != "SKIPPED" }?.startedMs ?: 0))}</div></div></div>")
+        sb.append("<div class=\"step static setup\"><div class=line><span class=kind>${tx.kindStart}</span><div class=text><div class=mono><span class=n>setup</span> ${tx.appStartRow}</div><div class=meta>${esc(humanDuration(r.steps.firstOrNull { it.status != "SKIPPED" }?.startedMs ?: 0))}</div></div></div>")
         eventsBlock(sb, r.setupEvents, 0)
         // what only looked at the screen the app opened on, ahead of any step that did something
         cardsOf(r).underLaunch.forEach { n -> lookLine(sb, r, r.steps.first { it.n == n }, interactive = true) }
@@ -1587,7 +1601,7 @@ object SitePages {
     // ------------------------------------------------------------------ page chrome
 
     private fun head(sb: StringBuilder, title: String, up: String) {
-        sb.append("<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>").append(esc(title)).append("</title>")
+        sb.append("<!doctype html><html lang=\"${tx.code}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>").append(esc(title)).append("</title>")
         sb.append("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">")
         sb.append("<style>").append(CSS).append("</style></head><body>")
     }
@@ -1609,7 +1623,7 @@ object SitePages {
           function byN(n){for(var i=0;i<STEPS.length;i++)if(STEPS[i].n==n)return STEPS[i];return null}
           function fmt(ms){ms=Math.max(0,ms|0);return Math.floor(ms/60000)+':'+('0'+Math.floor(ms/1000)%60).slice(-2)}
           var videos=[],clips=[],chain=false,chainBtn=document.querySelector('.chain');
-          function chained(on){chain=on;if(chainBtn)chainBtn.textContent=on?'❚❚ 멈춤':'▶ 이어 재생'}
+          function chained(on){chain=on;if(chainBtn)chainBtn.textContent=on?T.pause:T.through}
           function next(c){var i=clips.indexOf(c)+1;while(i<clips.length&&clips[i].sc.open===false)i++;if(i<clips.length)clips[i].start();else chained(false)}
           function strip(sc,on){var a=sc.id?document.querySelector('.flow a[href="#'+sc.id+'"]'):null;if(a)a.classList.toggle('on',on)}
           [].slice.call(document.querySelectorAll('[data-scope]')).forEach(function(sc){
@@ -1632,7 +1646,7 @@ object SitePages {
             function chips(s){return s?[].slice.call(sc.querySelectorAll('.sub[data-step="'+s.n+'"] button.ev')):[]}
             function hold(s,e){[].slice.call(sc.querySelectorAll('button.ev.on')).forEach(function(c){c.classList.remove('on')});held=s;var cs=chips(s);pick=s?(e!=null?e:cs.length?cs[0].textContent:null):null;
               cs.forEach(function(c){c.classList.toggle('on',c.textContent===pick)});if(frame)boxes(s);
-              if(heldCap)heldCap.textContent=s?(s.rides>0?s.rides+'번이 끝난 화면에서 멈춤':s.rides===0?'앱이 열린 화면에서 멈춤':'이 스텝이 본 화면에서 멈춤')+' · '+(pick!=null?pick:s.ev&&s.ev.length?'+ '+s.ev.join(', '):'evidence 없음'):''}
+              if(heldCap)heldCap.textContent=s?(s.rides>0?T.after[0]+s.rides+T.after[1]:s.rides===0?T.open:T.seen)+' · '+(pick!=null?pick:s.ev&&s.ev.length?'+ '+s.ev.join(', '):T.none):''}
             function seek(ms){v.currentTime=ms/1000;v.play().catch(function(){})}
             function show(s,e){if(s.look){v.pause();v.currentTime=Math.max(from,Math.min(s.videoMs+s.durationMs,end()-80))/1000;hold(s,e)}else{hold(null);seek(s.videoMs)}}
             function go(n,e){var s=byN(n);if(!s)return;mark(n);if(!v||s.videoMs==null)return;if(v.readyState>=1)show(s,e);else v.addEventListener('loadedmetadata',function(){show(s,e)},{once:true})}
@@ -1791,7 +1805,7 @@ $EV_JS
         .progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
-        .step .kind{flex-shrink:0;align-self:flex-start;box-sizing:border-box;width:40px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line2);color:var(--ink2)}.step.failed>.line .kind{background:var(--fail);border-color:var(--fail);color:var(--onfail)}.step.skipped .kind{color:var(--faint)}.step.setup>.line .kind{border-style:dashed;color:var(--dim)}
+        .step .kind{flex-shrink:0;align-self:flex-start;box-sizing:border-box;min-width:40px;padding:0 6px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line2);color:var(--ink2)}.step.failed>.line .kind{background:var(--fail);border-color:var(--fail);color:var(--onfail)}.step.skipped .kind{color:var(--faint)}.step.setup>.line .kind{border-style:dashed;color:var(--dim)}
         .step{overflow:hidden}.step .chk{margin:12px -14px 0;padding:11px 14px 11px 11px;border-top:1px solid var(--line);border-left:3px solid transparent;background:color-mix(in srgb,var(--okbg) 55%,var(--card))}.step .chk+.chk{margin-top:0}.step .chk:last-child{margin-bottom:-12px}.step .chk .kind{background:var(--ok);border-color:var(--ok);color:var(--onfg)}
         .step .sub[data-step]{cursor:pointer}.step .chk:has(.sub.on){background:var(--okbg);border-left-color:var(--ok)}.step>.line:has(.kind)+details.events,.step .chk details.events{margin-left:52px}
         .evbox{position:absolute;box-sizing:border-box;border:3px solid #12C27A;border-radius:4px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.5)}.evbox b{position:absolute;left:-3px;bottom:100%;white-space:nowrap;background:#12C27A;color:#04130C;font:600 11.5px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 7px;border-radius:4px 4px 0 0}.evbox.r b{left:auto;right:-3px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 4px 4px}

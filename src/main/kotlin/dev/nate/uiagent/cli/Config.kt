@@ -13,7 +13,8 @@ import java.io.File
  * needs only [url]; a hosted API also needs [model] and an API key.
  *
  * Keys never live in config.yaml literally (the file is committed): `apiKey: ${VAR}` reads the
- * environment at load time, and with no `apiKey` at all `SIMUL_LLM_API_KEY` is consulted. A
+ * environment at load time, and with no `apiKey` at all `SIMUL_LLM_API_KEY` is consulted (as
+ * `SIMUL_LLM_URL` / `SIMUL_LLM_MODEL` are for a `url` / `model` the file leaves out). A
  * `${VAR}` that is unset is remembered in [missingKeyEnv] and only becomes an error when a
  * client is actually built ([client]) — replay runs never touch the LLM and must not need
  * the secret.
@@ -38,9 +39,37 @@ data class LlmConfig(
 
     fun llmModel(): LLModel = SimulLlm.model(model)
 
+    /**
+     * What to tell the person at the terminal when nothing answers at [url], or null when something does. Only the
+     * connection is asked about (any HTTP answer counts): asked before a recording starts, so that a model server
+     * that was never started is one line and not a failed step per scenario. A run that is part of a pipeline
+     * (`simul report`) does not ask — there a recording that could not reach the model is a row of the report.
+     */
+    fun unreachable(timeoutMs: Long = 3000): String? {
+        val why = try {
+            val http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofMillis(timeoutMs)).build()
+            val ask = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url.trimEnd('/') + "/v1/models"))
+                .timeout(java.time.Duration.ofMillis(timeoutMs)).GET().build()
+            http.send(ask, java.net.http.HttpResponse.BodyHandlers.discarding())
+            return null
+        } catch (e: Exception) {
+            generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.firstOrNull() ?: e.javaClass.simpleName
+        }
+        return """
+            no model answers at $url ($why)
+              recording needs an OpenAI-compatible endpoint with tool calling:
+                - start one on this machine, e.g.  llama-server -hf <repo>/<model>-GGUF --jinja --port 8080
+                - or point `llm.url` (and `llm.model`, `llm.apiKey`) in .simul/config.yaml at one
+              replaying a recorded trace needs no model:  simul run <scenario> --mode replay
+        """.trimIndent()
+    }
+
     companion object {
         const val DEFAULT_URL = "http://localhost:8080"
         const val DEFAULT_KEY_ENV = "SIMUL_LLM_API_KEY"
+        /** Where the endpoint and the model name come from when config.yaml names none (and outside a project). */
+        const val URL_ENV = "SIMUL_LLM_URL"
+        const val MODEL_ENV = "SIMUL_LLM_MODEL"
         private val ENV_REF = Regex("""\$\{([A-Za-z_][A-Za-z0-9_]*)}""")
 
         fun fromYaml(y: Map<String, Any>, env: (String) -> String? = System::getenv): LlmConfig {
@@ -52,8 +81,8 @@ data class LlmConfig(
                 else -> rawKey
             }
             return LlmConfig(
-                url = MiniYaml.string(y, "llm", "url") ?: DEFAULT_URL,
-                model = MiniYaml.string(y, "llm", "model") ?: SimulLlm.DEFAULT_MODEL,
+                url = MiniYaml.string(y, "llm", "url") ?: env(URL_ENV)?.ifEmpty { null } ?: DEFAULT_URL,
+                model = MiniYaml.string(y, "llm", "model") ?: env(MODEL_ENV)?.ifEmpty { null } ?: SimulLlm.DEFAULT_MODEL,
                 apiKey = key,
                 missingKeyEnv = ref.takeIf { it != null && key == null },
             )
@@ -82,6 +111,8 @@ data class SimulConfig(
     val context: String? = null,
     /** `states:` — one line per `.simul/states/<name>` describing who that account is; a scenario's session gets its own state's line (none → nothing is sent). */
     val states: Map<String, String> = emptyMap(),
+    /** `report.lang` — the language the HTML report speaks of its own (`en`, `ko`); what the scenarios say is shown as written. */
+    val reportText: ReportText = ReportText.En,
 ) {
     /**
      * The ACCOUNT STATE line for [scenario]'s session: `<state> — <description>` from `states:`,
@@ -112,6 +143,7 @@ data class SimulConfig(
                 states = (y["states"] as? Map<*, *>)?.entries
                     ?.mapNotNull { (k, v) -> (v as? String)?.let { (k as String) to it.trim() } }
                     ?.toMap() ?: emptyMap(),
+                reportText = ReportText.of(MiniYaml.string(y, "report", "lang"), file.name),
             )
         }
     }

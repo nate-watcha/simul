@@ -20,7 +20,7 @@ import kotlin.system.exitProcess
  *   ./gradlew runAgent --args="\"...\" --layout-file layout.json"   (offline: static layout, no-op gestures)
  *
  * Options:
- *   --url URL            OpenAI-compatible base url (default: config.yaml, else the dev box)
+ *   --url URL            OpenAI-compatible base url (default: config.yaml, else \$SIMUL_LLM_URL, else http://localhost:8080)
  *   --model NAME         model name sent in requests
  *   --api-key KEY        bearer token for hosted endpoints (default: config.yaml / $SIMUL_LLM_API_KEY)
  *   --max-iterations N   max LLM turns (default 12)
@@ -32,9 +32,6 @@ import kotlin.system.exitProcess
 fun main(argv: Array<String>) {
     exitProcess(adhocCommand(argv, File(".").absoluteFile.parentFile))
 }
-
-/** The llama-server on the development box — what `runAgent` talks to outside a `.simul/` project. */
-private const val DEV_BOX_URL = "http://100.99.171.25:8080"
 
 /** Static-layout device for offline flow validation: observes a file, ignores gestures. */
 private class FileDevice(private val path: String) : Device {
@@ -48,7 +45,8 @@ private class FileDevice(private val path: String) : Device {
 
 internal fun adhocCommand(argv: Array<String>, cwd: File): Int {
     val project = SimulProject.find(cwd)
-    val llm = project?.config?.llm ?: LlmConfig.fromYaml(emptyMap()).copy(url = DEV_BOX_URL)
+    // outside a project: a llama-server on this machine, or wherever $SIMUL_LLM_URL / $SIMUL_LLM_MODEL point
+    val llm = project?.config?.llm ?: LlmConfig.fromYaml(emptyMap())
     var url = llm.url
     var model = llm.model
     var apiKey: String? = null
@@ -88,6 +86,7 @@ internal fun adhocCommand(argv: Array<String>, cwd: File): Int {
         if (positional.isEmpty()) return err("missing COMMAND")
         // the key is resolved only now: --dump-layout must work without one
         val key = apiKey ?: run { llm.keyProblem()?.let { return err(it) }; llm.apiKey }
+        llm.copy(url = url).unreachable()?.let { return err(it) }
         val spec = StepSpec.parse(positional.joinToString(" "))
 
         println("command : ${spec.command}${spec.criterion?.let { " :: $it" } ?: ""}")

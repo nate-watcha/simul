@@ -1,0 +1,81 @@
+{
+  "scenario": "pick topics",
+  "recordedWith": {
+    "agentVersion": "0.2.0",
+    "appVersionName": "0.1.2",
+    "display": "720x1280@320",
+    "androidCli": "1.1.16717390",
+    "os": "API 35"
+  },
+  "steps": [
+    {
+      "text": "Tap the \"Headlines\" topic",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Headlines",
+            "lastCoords": [
+              360,
+              491
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Headlines",
+          "newsResourceCard:2"
+        ],
+        "states": [
+          {
+            "ref": "Headlines",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify \"Headlines\" is checked",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Headlines"
+        ],
+        "states": [
+          {
+            "ref": "Headlines",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Tap \"Done\"",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Done",
+            "lastCoords": [
+              360,
+              931
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": []
+      }
+    },
+    {
+      "text": "Verify the feed shows news cards",
+      "actions": [],
+      "evidence": {
+        "appeared": []
+      }
+    }
+  ]
+}

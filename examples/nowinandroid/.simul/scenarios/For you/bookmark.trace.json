@@ -1,0 +1,91 @@
+{
+  "scenario": "bookmark",
+  "recordedWith": {
+    "agentVersion": "0.2.0",
+    "appVersionName": "0.1.2",
+    "display": "720x1280@320",
+    "androidCli": "1.1.16717390",
+    "os": "API 35"
+  },
+  "steps": [
+    {
+      "text": "Tap \"Bookmark\" on the news card",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Bookmark",
+            "lastCoords": [
+              592,
+              672
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Bookmark"
+        ],
+        "states": [
+          {
+            "ref": "Unbookmark",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Tap the \"Saved\" tab",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Saved",
+            "lastCoords": [
+              360,
+              1152
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Saved",
+          "bookmarks:feed"
+        ],
+        "states": [
+          {
+            "ref": "Saved",
+            "state": "selected"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify the \"Saved\" tab is selected",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Saved"
+        ],
+        "states": [
+          {
+            "ref": "Saved",
+            "state": "selected"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify a saved news card is listed",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "bookmarks:feed"
+        ]
+      }
+    }
+  ]
+}

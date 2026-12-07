@@ -1,18 +1,19 @@
-# 환경과 계정을 설정으로 맞추기
+# Fitting the environment and the account by settings
 
-시나리오가 전제하는 환경(기기 설정, 앱 언어, 네트워크, 화면 크기)과 계정이 누구인지는 스텝이 아니라 설정으로 선언한다. 러너가 실행 전에 그 상태로 맞추고
-끝나면 되돌린다.
+The environment a scenario assumes (device settings, the app's language, the network, the screen size) and who the account is are declared as
+settings, not as steps. The runner brings the device to that state before the run and puts it back afterwards.
 
-**시나리오를 쓰다가 환경이 맞지 않으면 직접 설정을 고쳐서 시나리오를 완성한다.** 시스템 시트가 화면을 가린다, 앱이 다른 언어로 뜬다, 모델이
-계정의 사정을 몰라 정상 화면을 오류로 본다. 이런 것은 못 쓴 이유가 아니라 설정 한 줄로 푸는 일이다. 스텝으로 돌아가거나 모델이 설정 앱을
-조작하게 하지 않는다.
+**When the environment does not fit while writing a scenario, change the settings yourself and finish the scenario.** A system sheet covers
+the screen, the app comes up in another language, the model does not know the account's circumstances and takes a normal screen for an error.
+These are not reasons a scenario could not be written but things one line of settings solves. Do not go round them with steps or have the
+model operate the Settings app.
 
-설정할 자리는 둘이다.
+There are two places to set things.
 
-- **그 시나리오의 frontmatter `setup.device`** — 이 시나리오만 필요한 것. 먼저 여기를 본다.
-- **`.simul/config.yaml`** — 모든 시나리오가 전제하는 것. 여기를 바꾸면 다른 시나리오 전부의 전제가 바뀐다.
+- **That scenario's frontmatter `setup.device`** — what only this scenario needs. Look here first.
+- **`.simul/config.yaml`** — what every scenario assumes. Changing it changes what every other scenario assumes.
 
-## 시나리오별로: `setup.device`
+## Per scenario: `setup.device`
 
 ```yaml
 setup:
@@ -24,45 +25,48 @@ setup:
       secure.autofill_service: null
 ```
 
-- `settings` — 에뮬레이터의 `settings` 값이면 무엇이든 된다. 키는 `<namespace>.<key>`(`system|secure|global`), 값은
-  `settings put`에 그대로 들어가고 `null`은 키 삭제다. 이 시나리오의 launch 전에 바꾸고 끝나면 되돌린다. 에뮬레이터와, simul 전용으로 표시해 둔 실제 기기(`adb shell settings put global simul_device 1`)에서만 동작한다.
-- `locale` — 앱의 언어(Android 13+ 앱별 언어). BCP-47 태그 하나(`en-US`) 또는 선호 목록(`ko-KR,en-US`). 시스템 언어는 건드리지
-  않는다. 앱이 자체 설정값만 읽는 독자 구현이면 효과가 없다.
-- `network` — `off`면 이 시나리오 동안 기기에 네트워크가 없다(비행기 모드). 네트워크 없이 열었을 때 앱이 보여 주는 화면을 확인할 때 쓴다.
-  앱을 띄우기 전에 끄고 시나리오가 끝나면 다시 켠다. 적지 않으면 네트워크가 있는 것이고, 러너가 시나리오마다 기기가 실제로 인터넷에 닿는지
-  보고 안 닿으면 되살린다. 화면의 진입(`_entry.md`)이 네트워크가 있어야 보이는 것을 확인한다면 그 길로는 못 들어가므로, 이런 시나리오는
-  자기 `deeplink`나 `launch`로 직접 연다. `settings`와 같은 기기에서만 동작한다.
+- `settings` — any value of the emulator's `settings` works. The key is `<namespace>.<key>` (`system|secure|global`), the value goes into
+  `settings put` as it is, and `null` deletes the key. It is changed before this scenario's launch and put back when it ends. It works only on
+  emulators and on real devices marked as simul's own (`adb shell settings put global simul_device 1`).
+- `locale` — the app's language (Android 13+ per-app language). One BCP-47 tag (`en-US`) or a preference list (`ko-KR,en-US`). The system
+  language is not touched. It has no effect on an app with its own implementation that reads only its own setting.
+- `network` — with `off` the device has no network for this scenario (airplane mode). Use it to check the screen the app shows when opened
+  without a network. It is turned off before the app is launched and back on when the scenario ends. Not written, there is a network, and for
+  every scenario the runner looks whether the device actually reaches the internet and revives it if not. If the screen's way in (`_entry.md`)
+  checks something that only shows with a network, that way cannot be taken, so such a scenario opens directly with its own `deeplink` or
+  `launch`. It works on the same devices as `settings`.
 
-config.yaml의 `device` 블록도 같은 모양이고, 거기 적은 값이 모든 시나리오의 기본값이 된다. 시나리오의 `setup.device`는 그 위에 덮인다.
+config.yaml's `device` block has the same shape, and what is written there is the default of every scenario. A scenario's `setup.device` is
+laid over it.
 
-## 전체에: `config.yaml`
+## For all: `config.yaml`
 
 ```yaml
 context: |
-  구독형 영상 앱의 debug 빌드다. 게스트와 비구독자는 재생에서 로그인·구독 화면을 만날 수 있다.
+  A debug build of a subscription video app. Guests and non-subscribers may meet a login or subscription screen on play.
 states:
-  guest: 로그인하지 않은 사용자
-  member: 로그인한 구독 계정
+  guest: not signed in
+  member: signed in, subscribed
 defaults:
   maxTurns: 12
   scrollLimit: 3
 display:
   sizeClass: small
 device:
-  locale: ko-KR
+  locale: en-US
 ```
 
-- `context` — 앱에 대한 사실 몇 줄. 모든 시나리오의 모델 세션에 들어간다. 화면에는 안 보이지만 모델이 알아야 판정할 수 있는 것, 모르면
-  정상인 화면을 오류로 볼 만한 것을 적는다.
-- `states` — 상태(`.simul/states/<이름>.tar`)마다 그 계정이 누구인지 한 줄. 시나리오가 그 상태로 돌 때 그 줄만 모델 세션에 들어간다.
-  모델이 자기가 누구인지 아는 길은 이 줄뿐이다. 어떤 계정인지를 짧게 설명하는 줄이지 계정의 데이터를 기록하는 곳이 아니다. 스냅샷을 새로 만들면
-  줄도 같이 추가한다.
-- `defaults` — `maxTurns`는 한 스텝에 모델이 쓸 수 있는 턴 수, `scrollLimit`은 "스크롤해 찾는다"가 포기하기 전에 스크롤하는 횟수. 턴이
-  모자라면 값을 올리기 전에 스텝을 쪼갠다.
-- `display` — 실행 동안 에뮬레이터를 맞출 화면 크기. `sizeClass`는 `small`(360dp) / `medium`(640dp) / `large`(1066dp). 실행
-  전체에 걸려서 시나리오마다 바꿀 수 없다.
+- `context` — a few lines of fact about the app. It goes into the model session of every scenario. Write what does not show on screen but
+  the model has to know to judge, what it could take a normal screen for an error without.
+- `states` — for each state (`.simul/states/<name>.tar`), one line on who that account is. When a scenario runs in that state, only that
+  line goes into the model session. This line is the only way the model knows who it is. It is a line that briefly says what account it is,
+  not a place to record the account's data. When a new snapshot is made, add its line too.
+- `defaults` — `maxTurns` is the number of turns the model may use on one step, `scrollLimit` the number of scrolls "scroll to find" makes
+  before giving up. When turns run short, split the step before raising the value.
+- `display` — the screen size the emulator is set to for the run. `sizeClass` is `small` (360dp) / `medium` (640dp) / `large` (1066dp). It
+  holds for the whole run and cannot be changed per scenario.
 
-`context`와 `states`에는 **사실만 적는다.** "감상하기를 누르면 구독 화면이 떠야 한다" 같은 기대를 적으면 모델이 그것을 정상으로 알고
-시작해서, 앱이 틀려도 통과한다. 기대는 시나리오의 확인 스텝으로 쓴다.
+`context` and `states` hold **facts only.** Written as an expectation, like "tapping Play must bring up the subscription screen", the model
+starts out taking that for normal and passes even when the app is wrong. An expectation is written as a scenario's check step.
 
-`agentVersion`, `app`, `llm`은 `simul init`이 만든 그대로 둔다.
+`agentVersion`, `app` and `llm` are left as `simul init` made them.

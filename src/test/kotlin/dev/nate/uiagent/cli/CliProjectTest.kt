@@ -184,7 +184,7 @@ class CliProjectTest {
         assertEquals("app://my", p.load(File(dir, "empty.md")).setup?.deeplink)
         val other = p.load(File(dir, "other.md"))
         assertEquals(null to "app://users/1", other.via to other.setup?.deeplink, "a scenario with its own address opens the app itself")
-        assertEquals(null to "나의왓챠-활동 진입", p.load(File(dir, "_entry.md")).let { it.via to it.name }, "unnamed, a way in is called by its screen")
+        assertEquals(null to "나의왓챠-활동 entry", p.load(File(dir, "_entry.md")).let { it.via to it.name }, "unnamed, a way in is called by its screen")
         assertEquals(listOf("_entry.md", "0-first.md"), p.scenarios().filter { it.parentFile == dir }.take(2).map { it.name }, "the way in is first in its directory")
 
         val entry = p.entryOf("나의왓챠-활동")!!
@@ -350,7 +350,7 @@ class CliProjectTest {
 
         // the way in of a mode: named by its screen and mode, and it is what a file of that mode starts from
         val other = p.load(File(profile, "_entry@타인.md"))
-        assertEquals(listOf("프로필 타인 진입", "타인", null), listOf(other.name, other.mode, other.via))
+        assertEquals(listOf("프로필 타인 entry", "타인", null), listOf(other.name, other.mode, other.via))
         val block = p.load(File(profile, "상단 바/차단@타인.md"))
         assertEquals(listOf("차단", "타인", "프로필@타인", "app://users/1"), listOf(block.name, block.mode, block.via, block.setup?.deeplink), "unnamed, it is called by its file without the mode")
         assertEquals("프로필@본인" to "본인", p.load(File(profile, "상단 바/알림@본인.md")).let { it.via to it.mode })

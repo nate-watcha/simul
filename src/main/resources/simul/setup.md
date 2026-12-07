@@ -1,32 +1,35 @@
-# 전제 상태와 진입
+# Assumed state and the way in
 
-## 사전조건은 스텝이 아니라 상태로 주입한다
+## A precondition is injected as a state, not written as steps
 
-매 시나리오 앞에 로그인 스텝을 붙이면 느리고 잘 깨진다. 앱 데이터 스냅샷을 쓴다.
+Login steps in front of every scenario are slow and break easily. Use a snapshot of the app's data.
 
 ```bash
-simul state save member-basic     # 원하는 상태를 손으로 만든 뒤 1회 → .simul/states/member-basic.tar
+simul state save member-basic     # once, after bringing about the state by hand → .simul/states/member-basic.tar
 ```
 
 ```yaml
 setup:
-  appState: member-basic   # pm clear → 스냅샷 복원 → 콜드 스타트
+  appState: member-basic   # pm clear → restore the snapshot → cold start
   launch: true
 ```
 
-- `clearData: true`는 스냅샷 없이 pm clear만 한다. 게스트(신규 설치) 상태 보장.
-- 모든 시나리오는 `appState:` 또는 `clearData: true`를 선언한다. 없으면 결과가 기기의 현재 상태에 따라 달라진다.
-- 이름과 태그에 전제를 드러낸다: `guest-library-login-prompt`, `tags: [member]`.
-- 상태가 어떤 계정인지는 config.yaml `states:`에 한 줄로 짧게 적는다. [config.md](config.md).
-- 스냅샷 복원은 debuggable 빌드(`run-as`) 전제다. 토큰이 Keystore로 암호화된 앱은 복원이 깨지므로 로그인된 AVD 스냅샷으로 대체한다.
-- 스냅샷 tar에는 테스트 계정 토큰이 들어간다. 커밋 여부는 팀 보안 기준으로 정하고, 만료되면 `state save`를 다시 한다.
-- 스냅샷이 되돌리는 것은 **앱 데이터뿐**이다. 팔로우, 차단, 프로필 값 같은 계정의 서버 데이터는 앞 실행이 남긴 그대로다. 저장하는 값은
-  `values`로, 켜고 끄는 상태는 두 방향을 구간으로 나누고 본문의 `setup:` 블록으로 시작 상태를 맞춘다(SKILL.md "매번 달라야 하는 값", "한 흐름을 한 파일에").
+- `clearData: true` does only the pm clear, with no snapshot. It guarantees the guest (fresh install) state.
+- Every scenario declares `appState:` or `clearData: true`. Without one the result depends on the state the device happens to be in.
+- Let the name and the tags show what is assumed: `guest-library-login-prompt`, `tags: [member]`.
+- Which account a state is goes in config.yaml `states:` as one short line. [config.md](config.md).
+- Restoring a snapshot assumes a debuggable build (`run-as`). In an app whose tokens are encrypted with the Keystore the restore breaks, so
+  use a logged-in AVD snapshot instead.
+- A snapshot tar holds the test account's tokens. Whether to commit it is decided by the team's security rules, and when it expires do
+  `state save` again.
+- What a snapshot puts back is **the app's data only**. The account's server data, such as follows, blocks and profile values, stays as the
+  run before left it. A value that is saved goes under `values`, and a state that is turned on and off is written both ways as sections with
+  the body's `setup:` block bringing about the starting state (SKILL.md "Values that must differ every run", "One flow in one file").
 
-## 여러 상태를 한 파일로: `states:`
+## Several states in one file: `states:`
 
-같은 흐름을 여러 상태에서 돌릴 때는 `setup.appState` 대신 frontmatter에 `states:`를 쓴다 (둘을 같이 쓰면 파싱 에러). 상태마다 별도의
-실행 단위가 된다.
+To run the same flow in several states, write `states:` in the frontmatter instead of `setup.appState` (both together is a parse error). Each
+state becomes a run of its own.
 
 ```yaml
 states: [member, nosub, guest]
@@ -34,31 +37,32 @@ setup:
   launch: true
 ```
 
-- 상태 이름 = `.simul/states/<이름>.tar` 스냅샷 이름. 실행 전 pm clear → 스냅샷 복원 → launch. `guest`만 예외로 스냅샷이 없어도
-  되며, 그때는 pm clear만 한다(신규 설치).
-- 실행 단위 이름은 `<name>@<state>`, trace는 `<파일명>@<state>.trace.json`으로 md 옆에 상태 수만큼 생긴다.
-  `simul status`/`simul list`/리포트에도 상태별로 한 줄씩 나온다.
-- `simul run <path>`는 모든 상태를 돌리고, `--state <이름>`을 붙이면 그 상태만 돈다.
-- 스텝은 모든 상태에 똑같이 적용된다. 상태에 따라 결과가 달라지는 흐름은 상태별로 파일을 나눈다.
+- A state's name = the name of the snapshot `.simul/states/<name>.tar`. Before the run: pm clear → restore the snapshot → launch. Only
+  `guest` is an exception and needs no snapshot; then only the pm clear is done (fresh install).
+- A run is named `<name>@<state>`, and its trace is `<file name>@<state>.trace.json`, one next to the md for each state.
+  `simul status`/`simul list`/the report show a line per state too.
+- `simul run <path>` runs every state, and with `--state <name>` only that state.
+- The steps apply to every state alike. A flow whose result differs by state gets a file per state.
 
-## 앱 데이터가 아닌 전제
+## What is assumed outside the app's data
 
-저장된 비밀번호 시트, 자동완성, 앱 언어처럼 앱 데이터 밖에 있는 전제는 스텝이 아니라 설정으로 선언한다. 그 시나리오만 필요하면 frontmatter의
-`setup.device`에, 모든 시나리오가 전제하면 config.yaml의 `device`에. [config.md](config.md).
+What is assumed outside the app's data, like the saved-password sheet, autofill and the app's language, is declared as a setting, not as
+steps. In the frontmatter's `setup.device` if only that scenario needs it, in config.yaml's `device` if every scenario assumes it.
+[config.md](config.md).
 
-## 진입
+## The way in
 
 ```yaml
 setup:
-  launch: true                          # 콜드 스타트 (force-stop → 런처 실행)
-  # deeplink: example://settings/coupons  # 딥링크 진입
+  launch: true                          # cold start (force-stop → launcher start)
+  # deeplink: example://settings/coupons  # in by deeplink
 ```
 
-- **런치 진입 (기본)**: 대부분의 여정은 앱을 켜는 데서 시작하고, "그 화면까지 도달할 수 있는가"가 여정의 일부다.
-- **딥링크 진입**: 유저가 실제로 푸시·공유 링크로 들어오는 여정이거나, 긴 여정을 앞 시나리오가 이미 보장한 지점부터 이어 쓸 때만. 화면 기능을
-  열거하는 용도로 쓰지 않는다.
-- 딥링크를 쓰기 전에 목적지까지 실제로 도달하는지 한 번은 손으로 확인한다. 로그인·프로필 선택 같은 중간 게이트가 목적지를 삼키는 일이 실제로
-  있다.
-- 첫 스텝은 목적지 액티비티가 `reportFullyDrawn()`을 부른 뒤에 시작한다(러너가 logcat의 `Fully drawn`을 기다림 — 스플래시 액티비티
-  위에서 관찰하지 않게). 런 로그에 "app did not report fully drawn" 경고가 보이면 그 액티비티에 호출이 빠진 것이다 — 시나리오에 대기
-  스텝을 넣지 말고 앱에 호출을 넣는다.
+- **In by launch (the default)**: most journeys start with opening the app, and "can that screen be reached" is part of the journey.
+- **In by deeplink**: only for a journey users really enter by a push or a shared link, or to go on with a long journey from a point an
+  earlier scenario already guarantees. Do not use it to enumerate a screen's features.
+- Before using a deeplink, check by hand once that it really reaches the destination. Gates on the way, like login or profile selection, do
+  swallow the destination in practice.
+- The first step starts after the destination activity has called `reportFullyDrawn()` (the runner waits for `Fully drawn` in logcat, so as
+  not to observe on top of a splash activity). An "app did not report fully drawn" warning in the run log means that activity lacks the call:
+  do not put a waiting step in the scenario, put the call in the app.
