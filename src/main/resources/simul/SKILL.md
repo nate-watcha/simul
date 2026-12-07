@@ -72,8 +72,8 @@ After typing a query, tapping the "Titles" tab selects that tab.
   [config.md](references/config.md). When no starting screen is written, the `_entry.md` of that screen's directory decides it ("Between
   screens" below).
 - **Only the numbered list is run.** The text above the first step is the description and goes into the report as it is. How to write it is
-  the next section. Text written after the steps is neither run nor shown in the report. Only a line starting with `@` under a section's steps
-  is different: it hands over to a check of another screen ("Between screens").
+  the next section. Text written after the steps is neither run nor shown in the report. Only a `shows:` block under a section's steps
+  is different: it hands over to checks of other screens ("Between screens").
 
 ### What is written where
 
@@ -88,7 +88,7 @@ section's title it changes that section only.
 | frontmatter of `_screen.md` | `parts`, `modes` | What the screen is made of (in the order it is drawn), how many modes it behaves in. Not run |
 | `@mode` in a file name | One mode of that screen | The file runs in that mode only ("Two faces of one screen") |
 | Description, section description | One line of spec, `@screen` | Used by the report only |
-| Under a section's steps | `@screen/…/file (name: value)` | Hands what the section changed over to a check of that screen |
+| Under a section's steps | `shows:` and, indented under it, `screen/…/file: value` | Hands what the section changed over to a check of that screen |
 | Numbered list | Steps, `$value` | Run |
 
 A section's `setup:` has the same shape as the file's. It goes right under the title, before the description.
@@ -406,8 +406,8 @@ Making the file by the action (tapping a poster) and the pieces its sections mak
 is the directory and the action is the file.
 
 A part is a directory, so it is mentioned like a screen: `@Profile/Activity/Ratings`. Which piece shows what was changed on another screen is
-said by putting a check file in that piece's directory and pointing at it with a hand-over line
-(`@Profile/Activity/Ratings/new rating (title: Dune)`, "Between screens" below). The report shows that check under that piece.
+said by putting a check file in that piece's directory and pointing at it from a `shows:` block
+(`Profile/Activity/Ratings/new rating: Dune`, "Between screens" below). The report shows that check under that piece.
 
 A screen without `_screen.md` is told apart by its files. A directory underneath with its own `_entry.md` is a screen opened from here; without
 one it is a part, stacked by name. Tabs are tabs only when written in `_screen.md`.
@@ -505,7 +505,7 @@ once.
 Whether to write modes or split the screen is decided by how much overlaps. If the make-up and the behaviour are mostly the same and differ in
 a few places, it is modes; if only the names are alike and what they do differs, they are different screens.
 
-## Between screens: way in, mentions, hand-over lines
+## Between screens: way in, mentions, `shows:`
 
 Screens do not stand alone. Each has a way in, and what is changed on one shows on another. These relations are written in three ways.
 
@@ -543,9 +543,9 @@ page of the screen written too. Do not write it in steps.
 
 A check that walked there by tapping appears under **"Ways in"** of the screen written: `Tapping a poster goes to that title's @Title detail.`
 
-**Hand-over line: what is changed here shows on that screen.** One rating shows on the activity tab and on the calendar too. Whether it
+**`shows:`: what is changed here shows on that screen.** One rating shows on the activity tab and on the calendar too. Whether it
 shows there is **a check of the screen it shows on**. Write it as a file in that screen's place, and let the section that makes the change
-point at that file under its steps, handing over what to look for.
+name that file in a `shows:` block under its steps, with what to look for.
 
 ```markdown
 ## Rate
@@ -555,8 +555,9 @@ Tapping a star saves that score.
 1. Tap "4 stars"
 2. Verify "Log a rewatch" is visible
 
-@Profile/Activity/Ratings/new rating (title: Dune)
-@Profile/Calendar/new entry
+shows:
+  Profile/Activity/Ratings/new rating: Dune
+  Profile/Calendar/new entry
 
 ## Delete
 
@@ -574,9 +575,10 @@ The title just rated comes first in the area.
 2. Verify "$title" is visible
 ```
 
-- A hand-over line is `@` followed by that file's path (under `.simul/scenarios/`, without `.md`) and `name: value` in parentheses. A check
-  with nothing to be handed is the path alone. One section may hand over to several places.
-- The receiving file uses what it is handed as `$name`. Korean particles written after `$name` are fitted to the value automatically. It
+- Under `shows:`, each indented line is one check: that file's path (under `.simul/scenarios/`, without `.md`), then `: ` and what it is to
+  look for, written without quotes. A check with nothing to be handed is the path alone. One block may name several places.
+- The receiving file writes what it is handed as `$name`, in quotes where it is text on screen (`"$title"`). It names one thing, and the
+  name is its own to choose: the block does not repeat it. Korean particles written after `$name` are fitted to the value automatically. It
   has no sections, `values` or `states`.
 - When that section ends, the runner opens the receiving file by the `_entry.md` of its place and runs it, then runs the remaining sections
   (Delete). The receiving file does not run by itself; it runs once for each scenario that hands over to it. Its steps are kept in the trace
@@ -593,7 +595,7 @@ The title just rated comes first in the area.
 
 **A section's `setup`: this section starts somewhere else, or as another account.** Use it when one stage of the flow happens somewhere
 other than where the scenario starts. `appState: account` sees it as that account, `entry: screen` goes in by that screen's `_entry.md`, and
-`deeplink: address` opens that address. Do not use it to see whether something shows on another screen: that is a hand-over line.
+`deeplink: address` opens that address. Do not use it to see whether something shows on another screen: that is a `shows:` block.
 
 ## trace: what a replay looks at
 

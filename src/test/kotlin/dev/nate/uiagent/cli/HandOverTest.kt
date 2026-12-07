@@ -16,7 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * A section hands over to a check of another screen in a line under its steps (`@Screen/…/file (name: value)`,
+ * A section hands over to a check of another screen in a `shows:` block under its steps (`Screen/…/file: value`,
  * [Scenario.Hand]): the check is written at its own place, and run right after the section.
  */
 class HandOverTest {
@@ -114,7 +114,7 @@ class HandOverTest {
 
     @Test
     fun `a check that needs nothing said is handed over to by its name alone, and one section may hand over to several`() {
-        val f = files(rating = RATING.replace("@프로필/활동/평가/새 평가 (작품: 치이카와)", "@프로필/활동/평가/새 평가 (작품: 치이카와)\n@프로필/활동/캘린더/새 기록"))
+        val f = files(rating = RATING.replace(SHOWN, "$SHOWN\n  프로필/활동/캘린더/새 기록"))
         f.file("프로필/활동/캘린더/새 기록.md", """
             오늘 칸에 기록이 생긴다.
             1. "오늘, 기록"이 보이는지 확인한다
@@ -145,7 +145,8 @@ class HandOverTest {
             ## 저장
             1. 링크 필드에 "${'$'}link"를 입력한다
 
-            @프로필/활동/평가/새 평가 (작품: https://${'$'}link)
+            shows:
+              프로필/활동/평가/새 평가: https://${'$'}link
 
             ## 되돌리기
             1. "취소"를 누른다
@@ -181,7 +182,7 @@ class HandOverTest {
         val listed = p.scenarioVariants().map { it.first.name }
         assertTrue("새 평가.md" !in listed, listed.toString())
         assertEquals(setOf("_entry.md", "rating.md", "포스터.md", "헤더.md"), listed.toSet())
-        assertEquals(listOf("평가" to mapOf("작품" to "치이카와")), p.givers().getValue("프로필/활동/평가/새 평가.md").map { it.section to it.values })
+        assertEquals(listOf("rating.md" to "평가"), p.givers().getValue("프로필/활동/평가/새 평가.md").map { it.host.name to it.section })
     }
 
     @Test
@@ -205,16 +206,38 @@ class HandOverTest {
             return assertFailsWith<IllegalArgumentException> { p.load(p.md("작품상세/rating.md")) }.message!!
         }
         fun said(expected: String, message: String) = assertTrue(expected in message, message)
-        val line = "@프로필/활동/평가/새 평가 (작품: 치이카와)"
-        said("there is no scenario '프로필/활동/평가/없는 확인.md'", refused(RATING.replace(line, "@프로필/활동/평가/없는 확인 (작품: 치이카와)")))
-        said("names no \$점수", refused(RATING.replace(line, "@프로필/활동/평가/새 평가 (작품: 치이카와, 점수: 4점)")))
-        said("written `name: value`", refused(RATING.replace(line, "@프로필/활동/평가/새 평가 (치이카와)")))
+        said("there is no scenario '프로필/활동/평가/없는 확인.md'", refused(RATING.replace(SHOWN, "shows:\n  프로필/활동/평가/없는 확인: 치이카와")))
+        said("is handed nothing", refused(RATING.replace(SHOWN, "shows:\n  프로필/활동/평가/새 평가")))
+        said("hands nothing after the `:`", refused(RATING.replace(SHOWN, "shows:\n  프로필/활동/평가/새 평가:")))
+        said("names nothing", refused(check = "영역 맨 앞에 나온다.\n1. \"평가\"가 보이는지 확인한다"))
+        said("a check is handed one thing", refused(check = "영역 맨 앞에 나온다.\n1. \"\$작품\"과 \"\$점수\"가 보이는지 확인한다"))
+        said("no `@`, no parentheses", refused(RATING.replace(SHOWN, "shows:\n  @프로필/활동/평가/새 평가 (작품: 치이카와)")))
+        said("written without quotes", refused(RATING.replace(SHOWN, "shows:\n  프로필/활동/평가/새 평가: \"치이카와\"")))
+        said("`shows:` is empty", refused(RATING.replace(SHOWN, "shows:")))
         said("it takes no `##` sections", refused(check = "영역 맨 앞에 나온다.\n\n## 찾기\n1. \"\$작품\"을 찾는다"))
         said("it takes no `states:` or `values:` of its own", refused(check = "---\nvalues:\n  n: [a, b]\n---\n영역 맨 앞에 나온다.\n1. \"\$작품\"과 \"\$n\"이 보이는지 확인한다"))
-        said("goes under the steps of a `##` section", refused("---\nsetup:\n  deeplink: app://contents/1\n---\n별점 바.\n1. \"4점\"을 누른다\n\n$line"))
-        // a note under the steps is not a hand-over, whatever it says — unless it starts as one
-        val p = project(RATING.replace(line, "$line\n\n메모: 별 하나는 반씩 지목한다 (예: 0.5점)."))
+        said("goes under the steps of a `##` section", refused("---\nsetup:\n  deeplink: app://contents/1\n---\n별점 바.\n1. \"4점\"을 누른다\n\n$SHOWN"))
+        said("goes under the steps of a `##` section", refused(RATING.replace("별을 누르면 저장된다.", "별을 누르면 저장된다.\n$SHOWN")))
+        // the block ends at a blank or an unindented line: a note after it is a note, and so is one that only looks like a path
+        val p = project(RATING.replace(SHOWN, "$SHOWN\n메모: 별 하나는 반씩 지목한다 (예: 0.5점).\n\n  프로필/활동/평가/없는 확인: 치이카와"))
         assertEquals(3, p.load(p.md("작품상세/rating.md")).sections.size)
+    }
+
+    @Test
+    fun `the line it was written as before the block is still read - it says what it hands by name`() {
+        val line = "@프로필/활동/평가/새 평가 (작품: 치이카와)"
+        fun project(rating: String) = project(rating = rating, check = CHECK)
+        fun refused(rating: String): String = project(rating).let { p -> assertFailsWith<IllegalArgumentException> { p.load(p.md("작품상세/rating.md")) }.message!! }
+        val old = RATING.replace(SHOWN, line)
+
+        val now = project().let { it.load(it.md("작품상세/rating.md")) }
+        val before = project(old).let { it.load(it.md("작품상세/rating.md")) }
+
+        assertEquals(now.steps, before.steps)
+        assertEquals(now.sections.map { Triple(it.title, it.given, it.open) }, before.sections.map { Triple(it.title, it.given, it.open) })
+        assertTrue("names no \$점수" in refused(old.replace(line, "@프로필/활동/평가/새 평가 (작품: 치이카와, 점수: 4점)")))
+        assertTrue("written `name: value`" in refused(old.replace(line, "@프로필/활동/평가/새 평가 (치이카와)")))
+        assertTrue("goes under the steps of a `##` section" in refused("---\nsetup:\n  deeplink: app://contents/1\n---\n별점 바.\n1. \"4점\"을 누른다\n\n$line"))
     }
 
     // ------------------------------------------------------------------ the runner
@@ -298,7 +321,7 @@ class HandOverTest {
     @Test
     fun `a check that does not find what it was handed fails the scenario, and what the scenario wrote is still put back`() {
         val p = project(check = "---\nsetup:\n  deeplink: app://my\n---\n영역 맨 앞에 나온다.\n1. \"\$작품\"이 보이는지 확인한다",
-            rating = RATING.replace("(작품: 치이카와)", "(작품: 없는 작품)"))
+            rating = RATING.replace("새 평가: 치이카와", "새 평가: 없는 작품"))
         val app = RatingApp()
 
         val run = Run(app).runner.run(p.load(p.md("작품상세/rating.md")), trace = null, mode = RunMode.LLM)
@@ -364,11 +387,14 @@ class HandOverTest {
             별을 누르면 저장된다.
             1. "4점"을 누른다
 
-            @프로필/활동/평가/새 평가 (작품: 치이카와)
+            shows:
+              프로필/활동/평가/새 평가: 치이카와
 
             ## 삭제
             1. "4점"을 누른다
         """.trimIndent()
+        /** The block of [RATING] that hands over, as it is written there. */
+        const val SHOWN = "shows:\n  프로필/활동/평가/새 평가: 치이카와"
         val CHECK = """
             영역 맨 앞에 나온다.
 
