@@ -220,12 +220,12 @@ data class Scenario(
             fun says(line: String): Boolean = Regex("""^@\S.*\(\s*[^\s:()]+\s*:.*\)\s*$""").matches(line.trim())
 
             fun parse(line: String, where: String): Hand {
-                val m = SHAPE.matchEntire(line.trim()) ?: throw IllegalArgumentException("$where: `$line` — a hand-over is `@화면/…/파일 (이름: 값)`")
+                val m = SHAPE.matchEntire(line.trim()) ?: throw IllegalArgumentException("$where: `$line` — a hand-over is `@Screen/…/file (name: value)`")
                 val ref = m.groupValues[1].trim().removeSuffix(".md")
                 val values = LinkedHashMap<String, String>()
                 for (pair in m.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
                     val at = pair.indexOf(':')
-                    require(at > 0 && pair.substring(at + 1).isNotBlank()) { "$where: `$line` — what is handed over is written `이름: 값` (got `$pair`)" }
+                    require(at > 0 && pair.substring(at + 1).isNotBlank()) { "$where: `$line` — what is handed over is written `name: value` (got `$pair`)" }
                     val name = pair.substring(0, at).trim()
                     val value = pair.substring(at + 1).trim()
                     require(name.none { it.isWhitespace() || it in "\"“”‘’'$@" }) { "$where: `$line` — the name `$name` is one word, without quotes or \$" }
@@ -340,7 +340,7 @@ object ScenarioMd {
     /** How a preparation was written before the body's `setup:` block ([Scenario.Ensure]): said, so the heading is not read as a test. */
     private val OLD_PREPARATION_TITLES = listOf("준비", "Preparation")
     /** What the report calls the part of a run that looked at — and made — the state the scenario starts from. */
-    const val PREPARATION = "준비"
+    const val PREPARATION = "Preparation"
     private val FILE_SETUP_KEYS = listOf("ensure", "by")
     /** One of several `by:` steps, on its own indented `- ` line. */
     private val setupItemRegex = Regex("""^\s+-\s+(\S.*)$""")
@@ -367,7 +367,7 @@ object ScenarioMd {
         require(states.all(Scenario::isValidStateName)) { "scenario '$name': state names must be [A-Za-z0-9._-]+ (states: $states)" }
 
         // where the tabs of a screen were written before `_screen.md`: said, so the line is not dropped unread
-        require(y["tabs"] == null) { "scenario '$name': a screen's tabs are the bracketed row of `parts:` in its ${ScreenMd.FILE} — `parts: [상단 바, [홈, 활동]]`" }
+        require(y["tabs"] == null) { "scenario '$name': a screen's tabs are the bracketed row of `parts:` in its ${ScreenMd.FILE} — `parts: [Top bar, [Home, Activity]]`" }
         val parsed = parseBody(body, name, states)
         val stepDefs = parsed.steps
         val description = parsed.description

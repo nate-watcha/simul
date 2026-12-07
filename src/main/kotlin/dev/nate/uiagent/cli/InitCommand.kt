@@ -49,10 +49,12 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
         """
 
         next steps:
-          1. .simul/config.yaml 의 app / llm.url 확인
-          2. .claude/skills/simul-scenarios/SKILL.md 읽고 첫 시나리오 작성 → .simul/scenarios/<그룹>/<이름>.md
-          3. simul run <그룹>/<이름>.md --mode llm   (녹화 후 trace를 md와 함께 커밋)
-          4. CI: `simul run --all` (replay만 — 모델은 시나리오의 `setup: ensure`에만) — 나이틀리 3단계·리포트는 simul README 참조
+          1. check `app` and `llm.url` in .simul/config.yaml
+          2. write the first scenario: .simul/scenarios/<screen>/<name>.md
+             (the guide is .claude/skills/simul-scenarios/SKILL.md — a coding agent in this repo reads it by itself)
+          3. simul run <screen>/<name>.md --mode both   record it with the model, then replay the recording without it
+          4. commit the scenario and the <name>.trace.json beside it
+          5. simul report                               every scenario: record → replay → .simul/reports/<stamp>/index.html
         """.trimIndent()
     )
     return 0

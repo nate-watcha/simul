@@ -1,0 +1,122 @@
+{
+  "scenario": "dark mode preference",
+  "recordedWith": {
+    "agentVersion": "0.2.0",
+    "appVersionName": "0.1.2",
+    "display": "720x1280@320",
+    "androidCli": "1.1.16717390",
+    "os": "API 35"
+  },
+  "steps": [
+    {
+      "text": "Tap \"Settings\"",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Settings",
+            "lastCoords": [
+              664,
+              112
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Settings"
+        ],
+        "states": [
+          {
+            "ref": "Default",
+            "state": "checked"
+          },
+          {
+            "ref": "No",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Tap \"Light\"",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Light",
+            "lastCoords": [
+              360,
+              982
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Light"
+        ],
+        "states": [
+          {
+            "ref": "Light",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify \"Light\" is checked",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Light"
+        ],
+        "states": [
+          {
+            "ref": "Light",
+            "state": "checked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Tap \"OK\"",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "OK",
+            "lastCoords": [
+              518,
+              1136
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "forYou:feed",
+          "forYou:topicSelection"
+        ],
+        "states": [
+          {
+            "ref": "For you",
+            "state": "selected"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify \"Now in Android\" is visible",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Now in Android"
+        ]
+      }
+    }
+  ]
+}

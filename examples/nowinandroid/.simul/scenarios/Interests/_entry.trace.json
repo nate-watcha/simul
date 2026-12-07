@@ -1,0 +1,55 @@
+{
+  "scenario": "Interests entry",
+  "recordedWith": {
+    "agentVersion": "0.2.0",
+    "appVersionName": "0.1.2",
+    "display": "720x1280@320",
+    "androidCli": "1.1.16717390",
+    "os": "API 35"
+  },
+  "steps": [
+    {
+      "text": "Tap the \"Interests\" tab",
+      "actions": [
+        {
+          "tool": "tap",
+          "target": {
+            "resourceId": null,
+            "label": "Interests",
+            "lastCoords": [
+              605,
+              1152
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "appeared": [
+          "Interests",
+          "interests:topics"
+        ],
+        "states": [
+          {
+            "ref": "Interests",
+            "state": "selected"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Verify the \"Interests\" tab is selected",
+      "actions": [],
+      "evidence": {
+        "appeared": [
+          "Interests"
+        ],
+        "states": [
+          {
+            "ref": "Interests",
+            "state": "selected"
+          }
+        ]
+      }
+    }
+  ]
+}

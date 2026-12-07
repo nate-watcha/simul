@@ -1,7 +1,8 @@
 agentVersion: ">=__AGENT_VERSION__"
 app: your.app.package   # TODO: set the application id under test
 llm:
-  url: http://localhost:8080   # OpenAI-compatible endpoint: local llama-server or a hosted API
+  url: http://localhost:8080   # OpenAI-compatible endpoint with tool calling: a local llama-server (Qwen, Gemma, …),
+                               # Ollama, a gateway, or a hosted API
   model: qwen                  # model name sent with every request
   # apiKey: ${OPENAI_API_KEY}  # endpoints that need a key: ${VAR} reads the environment —
   #                            # never a literal here (this file is committed). Without this
@@ -11,6 +12,8 @@ defaults:
   scrollLimit: 3
 display:
   sizeClass: small   # small=720x1280@320(360dp) | medium(640dp) | large(1066dp)
+# report:
+#   lang: ko         # the language of the HTML report's own words: en (default) | ko — scenarios are shown as written
 # context: |         # what the model cannot see on screen — appended to every session's system prompt.
 #   A subscription video app. Guests and non-subscribers may meet a login or subscription
 #   wall on play, library and comments; payment goes to the Google Play sheet.
@@ -20,7 +23,7 @@ display:
 #   guest: not signed in
 #   member: signed in, subscribed
 # device:            # what every scenario assumes of the device (a scenario that needs the opposite declares the same block under its own `setup:`)
-#   locale: ko-KR    # the app's language (Android 13+ per-app locale, `cmd locale set-app-locales`) — set in each setup after the
+#   locale: en-US    # the app's language (Android 13+ per-app locale, `cmd locale set-app-locales`) — set in each setup after the
 #                    # pm clear that wipes it, restored when the scenario ends; the system language is never touched
 #   settings:        # emulator `settings` (read → put only if different → restored on exit)
 #     secure.credential_service: ""              # no credential provider → no "Use your saved password" sheet

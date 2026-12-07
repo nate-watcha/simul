@@ -55,11 +55,15 @@ private fun printUsage() {
 
         usage:
           simul                               interactive mode — scenarios, runs, recording, states, ad-hoc REPL (TTY + .simul/)
-          simul init [--app <package>]        set up .simul/ + the scenario-authoring Claude skill
+          simul init [--app <package>]        set up .simul/ + the scenario-authoring guide (a skill for coding agents)
           simul "<natural-language command>"  ad-hoc single command, no .simul/ needed
+          simul run <scenario.md> --mode both record a scenario with the model, then replay the recording without it
+          simul state save <name>             snapshot the app's data (a signed-in account) for `setup.appState: <name>`
           simul --version                     print the version (for CI to check which simul is on the runner)
 
-        nightly (wired into the app repo's CI — see the README):
+        the model: `llm.url` in .simul/config.yaml — by default a llama-server on http://localhost:8080
+
+        continuous runs (wired into the app repo's CI — see docs/ci.md):
           simul report                        re-record every scenario with the LLM, replay the recordings without it,
                                               write .simul/reports/<stamp>/ (index.html + record.json + run.json)
           simul report <stamp>/record.json <stamp>/run.json --format md|junit [--check]   # job summary / trace PR body / gate

@@ -24,7 +24,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 
 /**
- * `result.json` — one scenario run, in the report's own schema (README "나이틀리 운영"). It sits in
+ * `result.json` — one scenario run, in the report's own schema (docs/ci.md). It sits in
  * the run's report dir next to what it indexes:
  *
  * ```
@@ -97,8 +97,10 @@ object ResultJson {
      * screen has one per mode: the mode the scenario ran in.
      */
     data class Setup(val deeplink: String?, val launch: Boolean, val appState: String?, val via: String? = null, val mode: String? = null) {
-        /** `watcha://my`, or `앱 실행` for a plain launch; null when the scenario names neither. */
-        val entry: String? get() = deeplink ?: if (launch) "앱 실행" else null
+        /** `watcha://my`, or [LAUNCH] for a plain launch (the report shows its own word for it); null when the scenario names neither. */
+        val entry: String? get() = deeplink ?: if (launch) LAUNCH else null
+
+        companion object { const val LAUNCH = "app launch" }
     }
 
     fun write(r: ScenarioRunResult, mode: String, meta: Meta, dir: File) {

@@ -30,7 +30,7 @@ import java.util.Date
  * no option for it: the emulators that are up and the physical devices marked for simul, with the app under test
  * installed, are the ones it uses, and `ANDROID_SERIAL` names one as it always did.
  *
- * `--runs <dir>` lays the run out the way the report reads it (README "나이틀리 운영"): one
+ * `--runs <dir>` lays the run out the way the report reads it (docs/ci.md): one
  * directory per scenario and state, `<dir>/<feature>/<name>.<state>/`, each with its
  * result.json, steps/, layout/, logcat.txt and replay.mp4, plus `<dir>/run.json` for the batch and
  * the HTML report of the run: `<dir>/index.html` + a page per scenario ([SitePages]).
@@ -122,6 +122,8 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val llm = project.config.llm.let { if (urlOverride != null) it.copy(url = urlOverride) else it }
     // The key is only needed when the LLM actually runs; replay must work without the secret.
     if (mode != RunMode.REPLAY && !dryRun) llm.keyProblem()?.let { return err(it) }
+    // at the terminal a model that is not there is said once, before the device is touched; a pipeline's recording goes on and reports it
+    if (mode == RunMode.LLM && !dryRun && summaryPath == null && runsPath == null) llm.unreachable()?.let { return err(it) }
     val runsDir = runsPath?.let { resolvePath(cwd, it).absoluteFile }
     var anyFailed = false
     var anyRan = false
@@ -220,7 +222,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             RunSummaryJson.write(summary, File(dir, "run.json"))
             println("runs: ${shown(dir)} $passedLine")
             // a recording is half of a report (`simul report` lays it under <stamp>/record/); the replay that follows builds the pages for both
-            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir) }
+            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
                 .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
                 .onFailure { println("warning: report not written: ${it.message}") }
         }

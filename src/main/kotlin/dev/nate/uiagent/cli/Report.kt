@@ -157,7 +157,7 @@ private fun runsReport(cwd: File, runsDir: File, format: String, out: String?, a
     if (!runsDir.isDirectory) return err("runs directory not found: $runsDir")
     if (format != "html") return err("--runs produces the HTML report only (drop --format)")
     val outDir = out?.let { resolvePath(cwd, it).absoluteFile } ?: runsDir
-    val built = SitePages.build(runsDir, outDir, SitePages.Options(appName = appName))
+    val built = SitePages.build(runsDir, outDir, SitePages.Options(appName = appName, text = SimulProject.find(cwd)?.config?.reportText ?: ReportText.En))
     System.err.println("report: ${built.index.relativeToOrSelf(cwd.absoluteFile).path} (${built.pages.size} pages) — ${built.counts()}")
     return if (check && built.failed > 0) 1 else 0
 }

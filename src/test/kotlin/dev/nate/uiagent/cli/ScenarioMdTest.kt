@@ -274,7 +274,7 @@ class ScenarioMdTest {
         assertEquals(5, s.steps.size, "steps stay one list, numbered through the scenario")
         assertEquals(Scenario.Ensure("이 유저를 팔로우하고 있다", listOf("\"팔로우\"를 누른다")), s.ensure)
         assertEquals("이 유저를 팔로우하고 있다", s.steps[0], "the state is the run's first step: what the model is asked")
-        assertEquals(listOf("준비" to 0..0, "팔로우 취소" to 1..2, "팔로우 추가" to 3..4), s.sections.map { it.title to it.steps })
+        assertEquals(listOf(ScenarioMd.PREPARATION to 0..0, "팔로우 취소" to 1..2, "팔로우 추가" to 3..4), s.sections.map { it.title to it.steps })
         assertEquals(listOf(true, false, false), s.sections.map { it.preparation })
         assertEquals("팔로우 버튼은 누를 때마다 바뀐다.", s.description, "the block is no prose")
 

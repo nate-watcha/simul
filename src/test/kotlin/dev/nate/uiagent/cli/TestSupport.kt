@@ -5,6 +5,9 @@ import dev.nate.uiagent.device.DisplayProfile
 import dev.nate.uiagent.device.DeviceOps
 import java.io.File
 
+/** The report as the Korean projects read it: the pages' own words are asserted in the language the fixtures are written in. */
+internal val KO = SitePages.Options(text = ReportText.Ko)
+
 // ---------------------------------------------------------------- runner fakes
 
 internal class FakeOps(private val versionName: String? = "5.4.0") : DeviceOps {

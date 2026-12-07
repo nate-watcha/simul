@@ -16,7 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * A section hands over to a check of another screen in a line under its steps (`@화면/…/파일 (이름: 값)`,
+ * A section hands over to a check of another screen in a line under its steps (`@Screen/…/file (name: value)`,
  * [Scenario.Hand]): the check is written at its own place, and run right after the section.
  */
 class HandOverTest {
@@ -208,7 +208,7 @@ class HandOverTest {
         val line = "@프로필/활동/평가/새 평가 (작품: 치이카와)"
         said("there is no scenario '프로필/활동/평가/없는 확인.md'", refused(RATING.replace(line, "@프로필/활동/평가/없는 확인 (작품: 치이카와)")))
         said("names no \$점수", refused(RATING.replace(line, "@프로필/활동/평가/새 평가 (작품: 치이카와, 점수: 4점)")))
-        said("written `이름: 값`", refused(RATING.replace(line, "@프로필/활동/평가/새 평가 (치이카와)")))
+        said("written `name: value`", refused(RATING.replace(line, "@프로필/활동/평가/새 평가 (치이카와)")))
         said("it takes no `##` sections", refused(check = "영역 맨 앞에 나온다.\n\n## 찾기\n1. \"\$작품\"을 찾는다"))
         said("it takes no `states:` or `values:` of its own", refused(check = "---\nvalues:\n  n: [a, b]\n---\n영역 맨 앞에 나온다.\n1. \"\$작품\"과 \"\$n\"이 보이는지 확인한다"))
         said("goes under the steps of a `##` section", refused("---\nsetup:\n  deeplink: app://contents/1\n---\n별점 바.\n1. \"4점\"을 누른다\n\n$line"))
@@ -329,7 +329,7 @@ class HandOverTest {
         val read = Site.load(day).results.single { it.name == "rating" }.sections[1]
         assertEquals(mapOf("작품" to "치이카와"), read.given, "result.json carries it")
         assertEquals("활동 › 평가 › 새 평가", read.name, "and that the section is a check of that file: it is called as a place is")
-        SitePages.build(day, day)
+        SitePages.build(day, day, KO)
 
         // the place the check is of heads with it: where the change is made, the sentence seen here, what it was handed
         val page = day.walkTopDown().filter { it.name == "_screen.html" }.map { it.readText() }.first { "<b class=fn>포스터</b>" in it }

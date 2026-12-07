@@ -13,15 +13,16 @@ repositories {
 val koog = "1.3.0"
 
 dependencies {
-    // LLM 스택은 전부 Koog: AIAgent + 커스텀 strategy, ChatMemory(시나리오당 대화 유지), EventHandler(라이브 로그),
-    // OpenAI 호환 클라이언트(llama-server). agents-features-memory는 umbrella에 포함되지 않아 따로 선언한다.
+    // The LLM stack is Koog throughout: AIAgent + a custom strategy, ChatMemory (one conversation per scenario),
+    // EventHandler (the live log) and the OpenAI-compatible client (llama-server). agents-features-memory is not
+    // part of the umbrella artifact, so it is declared on its own.
     implementation("ai.koog:koog-agents:$koog")
     implementation("ai.koog:agents-features-memory:$koog")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2") // agent.run은 suspend — runBlocking 브리지
-    // 우리 코드는 JsonElement 런타임만 사용 — @Serializable 컴파일러 플러그인은 금지 (Core.kt 참조).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2") // agent.run is suspend — bridged with runBlocking
+    // Our code uses the JsonElement runtime only — no @Serializable compiler plugin (see Core.kt).
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
-    implementation("org.jline:jline:3.26.3")    // TUI: raw 모드/alt screen/키 입력
-    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")   // koog 내부 로깅(slf4j) 바인딩 — 없으면 stderr 경고가 TUI를 더럽힌다
+    implementation("org.jline:jline:3.26.3")    // TUI: raw mode, alt screen, key input
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")   // binding for koog's logging (slf4j) — without it a stderr warning lands in the TUI
     testImplementation(kotlin("test"))
 }
 
@@ -39,7 +40,7 @@ tasks.test {
     useJUnitPlatform()
 }
 
-// ad-hoc agent entry point: ./gradlew runAgent --args="\"웹툰 탭을 눌러\""
+// ad-hoc agent entry point: ./gradlew runAgent --args="\"Tap the Library tab\""
 tasks.register<JavaExec>("runAgent") {
     group = "application"
     description = "Run the tool-calling agent on a single natural-language command"

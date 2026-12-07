@@ -3,7 +3,7 @@ package dev.nate.uiagent.cli
 import java.io.File
 
 /**
- * The HTML report of one run as pages (README "나이틀리 운영"): what the builder reads from a runs
+ * The HTML report of one run as pages (docs/ci.md): what the builder reads from a runs
  * directory and how it groups each scenario — by screen (its group directory), each scenario counted by
  * what it confirms ([Check]). Rendering lives in SitePages.kt.
  *
@@ -39,10 +39,10 @@ object Site {
     const val WAY_IN_FAILED = "not run — the way in to"
 
     /** Where a scenario stands, in the order the report shows them. */
-    enum class Kind(val label: String, val cls: String) {
-        FAILED("실패", "failed"),
-        SETUP("안 돌림", "setup"),
-        PASSED("통과", "passed"),
+    enum class Kind(val cls: String) {
+        FAILED("failed"),
+        SETUP("setup"),
+        PASSED("passed"),
     }
 
     /** One run directory, loaded. */
@@ -351,7 +351,11 @@ object Site {
     fun waitsFor(row: Row, screen: String, mode: String? = null): Boolean =
         row.waitsForEntry && row.result.reason?.let(Mentions::norm)?.contains("'${Mentions.norm(Modes.key(screen, mode))}'") == true
 
-    class Row(val result: ResultJson.Result, val kind: Kind, val record: ScenarioOutcome? = null, val recording: ResultJson.Result? = null) {
+    class Row(
+        val result: ResultJson.Result, val kind: Kind, val record: ScenarioOutcome? = null, val recording: ResultJson.Result? = null,
+        /** What the pages call a way in that was given no title of its own ([ReportText.entry]). */
+        private val entryTitle: String = ReportText.En.entry,
+    ) {
         val id get() = result.id
         /** This row is its screen's way in (`_entry.md`, or one mode's `_entry@<mode>.md`), not a scenario of it. */
         val isEntry get() = SimulProject.isEntryStem(result.name)
@@ -370,7 +374,7 @@ object Site {
         val base: String get() = Modes.base(result.name)
         /** What the pages call it: its title — `진입` for a way in that was given none. */
         val title: String get() = if (isEntry && (result.title == result.name || result.title == ENTRY_NAME ||
-                result.title == SimulProject.entryName(result.feature) || result.title == SimulProject.entryName(result.feature, mode))) "진입" else result.title
+                SimulProject.isEntryName(result.title, result.feature, mode))) entryTitle else result.title
         /** It was not run because its screen's way in had failed: the entry's failure is the one to read. */
         val waitsForEntry get() = kind == Kind.SETUP && result.reason?.startsWith(WAY_IN_FAILED) == true
         /** The run the pages tell this scenario by: tonight's recording when it failed and left its steps, else the replay. */
@@ -479,14 +483,14 @@ object Site {
     }
 
     /** FAILED when the recording or the replay failed; PASSED when the replay passed; anything else never ran (setup, no trace). */
-    fun classify(run: Run): List<Row> = run.results.map { r ->
+    fun classify(run: Run, entryTitle: String = ReportText.En.entry): List<Row> = run.results.map { r ->
         val rec = run.record?.scenarios?.firstOrNull { idOf(it) == r.id }
-        val row = Row(r, Kind.PASSED, rec, run.recordings[r.id])
+        val row = Row(r, Kind.PASSED, rec, run.recordings[r.id], entryTitle)
         Row(r, when {
             r.status == "FAILED" || r.status == "CRASH" || row.recordFailed -> Kind.FAILED
             r.status == "PASSED" -> Kind.PASSED
             else -> Kind.SETUP
-        }, rec, row.recording)
+        }, rec, row.recording, entryTitle)
     }
 
     /** The lines of `logcat.txt` (threadtime+epoch) within [fromMs, toMs] of the device clock, capped. */
