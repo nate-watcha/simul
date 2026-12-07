@@ -608,6 +608,8 @@ Only signals that stay the same when the screen's content changes are evidence.
 - **The resourceId of elements that newly appeared.** The ids of the elements the step brought onto the screen are picked up automatically.
   A step that scrolled is the exception. Where it stops differs every time, so no ids are taken, and only a quoted scroll target is evidence.
 - **A newly gained selected/checked state.** A tab that became selected by being tapped.
+- **A selected/checked state that was turned off.** A like pressed again: the button is there and is no longer selected. Not when
+  the state went to another element, since a tab that lost it is told by the tab that got it.
 
 Screen text that is not in quotes is not evidence. If text that changes every time, like a banner, got in, every later replay would break.
 

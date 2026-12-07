@@ -107,6 +107,14 @@ class TraceAndroidCliStampTest {
         val t = TraceFile("s", "v", null, listOf(step))
         val parsed = TraceJson.parse(TraceJson.render(t))
         assertEquals(listOf(StateEvidence("구독", "selected")), parsed.steps[0].stateEvidence)
+        assertTrue("\"off\"" !in TraceJson.render(t), "a state that is on is written as it was")
+
+        // states turned off are a list of their own, so a runner from before them does not read them as on
+        val both = listOf(StateEvidence("구독", "selected"), StateEvidence("textLike", "selected", on = false))
+        val off = TraceJson.render(TraceFile("s", "v", null, listOf(step.copy(stateEvidence = both))))
+        assertTrue("textLike" !in off.substringAfter("\"states\"").substringBefore("\"off\"") && "textLike" in off.substringAfter("\"off\""), off)
+        assertEquals(both, TraceJson.parse(off).steps[0].stateEvidence)
+        assertEquals(both.drop(1), TraceJson.parse(TraceJson.render(TraceFile("s", "v", null, listOf(step.copy(stateEvidence = both.drop(1)))))).steps[0].stateEvidence)
 
         // steps without state evidence emit no "states" field; old traces parse to empty
         val plain = TraceJson.render(TraceFile("s", "v", null, listOf(TraceStep("t", emptyList(), listOf("a")))))

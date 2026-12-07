@@ -219,6 +219,19 @@ class ReplayerTest {
     }
 
     @Test
+    fun `a state turned off gates replay — there without it passes, still on or gone breaks`() {
+        val off = listOf(StateEvidence("textLike", "selected", on = false))
+        fun replay(vararg screen: dev.nate.uiagent.LogicalElement) = controller(FakeDevice(layout(*screen))).also { it.fullLayout() }
+            .let { Replayer(it).replayStep(TraceStep("\"좋아요\"가 selected 상태가 아닌지 확인한다", emptyList(), emptyList(), stateEvidence = off)) }
+
+        assertNull(replay(el("좋아요", resourceId = "textLike", id = 0)).broken)
+        val on = replay(el("좋아요", resourceId = "textLike", state = listOf("selected"), id = 0))
+        assertTrue("textLike≠selected" in assertNotNull(on.broken).why, on.broken?.why)
+        assertEquals(listOf("textLike≠selected"), on.missing)
+        assertNotNull(replay(el("검색", id = 0)).broken, "an element that is not there is not one that is off")
+    }
+
+    @Test
     fun `scroll handle landing on a non-scrollable overlay keeps waiting for the scrollable`() {
         // An ad splash is one full-screen image centred 1px from where the list's synthetic
         // handle points, so the nearest-element fallback grounds the handle on it (2026-10-20).

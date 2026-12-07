@@ -46,6 +46,14 @@ private val STABLE_STATES = setOf("selected", "checked")
  *    its target at y=578…624 across runs). The quoted scroll target is that step's evidence.
  * 3. Stable states (selected/checked) gained during the step, keyed by resourceId when the
  *    element has one — "tab_library=selected" is the real proof of a tab switch.
+ * 4. Stable states lost during the step: the element is still there and no longer carries the
+ *    state — "textLike≠selected" is the proof that a like pressed again was taken back (stone
+ *    인물상세/like 2026-12-07: the step that cancels was held by the word 좋아요 alone and replayed
+ *    green whether the tap did anything or not). Not a state that moved — the tab before, the chip
+ *    before: the element that got it says so — and not on a step that [scrolled], for the reason
+ *    of 2: which cells are in view differs by run.
+ *    A step that only looks at an element the action before it turned off ([turnedOff]) and quotes
+ *    it is held by the same.
  *
  * Replay passes only when everything resolves on screen (labelPresent matches ids too).
  */
@@ -56,6 +64,8 @@ fun extractEvidence(
     volatileKeys: Set<String>,
     /** Did the step move a scroll container (scroll/scrollToFind among its actions)? */
     scrolled: Boolean = false,
+    /** What the action before a step that only looks turned off ([StateEvidence.on] false); empty for any other step. */
+    turnedOff: List<StateEvidence> = emptyList(),
 ): Evidence {
     // Compare state ownership directly — computeDiff's `changed` picks an arbitrary element
     // among same-key duplicates, which can hide the state carrier.
@@ -73,7 +83,18 @@ fun extractEvidence(
         after.filter { it.label?.equals(q, ignoreCase = true) == true || it.resourceId?.equals(q, ignoreCase = true) == true }
             .flatMap { e -> e.state.filter { it in STABLE_STATES }.map { StateEvidence(e.resourceId ?: e.label!!, it) } }
     }
-    val states = (gained + quotedStates)
+    // States LOST: a toggle turned off. The element has to be there still — a state that left with its
+    // screen says nothing of this one — and nothing else got the state: that is a state that moved.
+    val lost = if (scrolled) emptyList() else (stableStates(before) - stableStates(after))
+        .filter { l -> gained.none { it.state == l.state } }
+        .map { it.copy(on = false) }.filter { statePresent(after, it) }
+    // …and the quoted element the action before turned off, while it stays off
+    val quotedOff = turnedOff.filter { se ->
+        statePresent(after, se) && quotedPresent.any { q ->
+            after.any { (it.label?.equals(q, ignoreCase = true) == true || it.resourceId?.equals(q, ignoreCase = true) == true) && (it.resourceId ?: it.label) == se.ref }
+        }
+    }
+    val states = (gained + quotedStates + lost + quotedOff)
         .distinct()
         .filterNot { it.ref in volatileKeys }
         .take(2)
@@ -96,14 +117,20 @@ fun extractEvidence(
  * before it left, so what that action's diff says of the screen is what there is to say of the check — ids only,
  * as in any diff: the list's `activity_list`. It is not the model's pick of what it looked at (tried, simul#39):
  * the diff already had it, and a recording should not differ from the one before it by what the model chose to name.
+ * The same of what that action turned off ([turnedOff]) and is off still: "필터가 풀렸는지 확인한다".
  */
-fun Evidence.orLeftBy(leftByAction: List<String>, screen: List<LogicalElement>): Evidence =
+fun Evidence.orLeftBy(leftByAction: List<String>, screen: List<LogicalElement>, turnedOff: List<StateEvidence> = emptyList()): Evidence =
     if (appeared.isNotEmpty() || states.isNotEmpty()) this
-    else copy(appeared = leftByAction.filter { id -> screen.any { it.resourceId == id } })
+    else copy(appeared = leftByAction.filter { id -> screen.any { it.resourceId == id } }, states = turnedOff.filter { statePresent(screen, it) })
 
-/** Does an element matching [se]'s ref (resourceId or label) currently carry its state? */
-fun statePresent(elements: List<LogicalElement>, se: StateEvidence): Boolean =
-    elements.any { it.matchesExact(se.ref) && se.state in it.state }
+/**
+ * Does the screen say what [se] says: an element matching its ref (resourceId or label) carries the state — or,
+ * for a state that was turned off, such an element is there and none of them carries it?
+ */
+fun statePresent(elements: List<LogicalElement>, se: StateEvidence): Boolean {
+    val named = elements.filter { it.matchesExact(se.ref) }
+    return if (se.on) named.any { se.state in it.state } else named.isNotEmpty() && named.none { se.state in it.state }
+}
 
 // ------------------------------------------------------- step anchors
 

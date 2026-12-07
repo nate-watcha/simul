@@ -223,7 +223,7 @@ object ResultJson {
                         put("evidence_expected", buildJsonArray { s.expectedEvidence.forEach { add(JsonPrimitive(it)) } })
                         put("evidence_found", buildJsonArray {
                             s.evidence.forEach { add(JsonPrimitive(it)) }
-                            s.stateEvidence.forEach { add(JsonPrimitive(it.toString())) } // "label=state"
+                            s.stateEvidence.forEach { add(JsonPrimitive(it.toString())) } // "label=state", "label≠state"
                         })
                         put("screenshot", s.screenshots.lastOrNull()?.let(::JsonPrimitive) ?: JsonNull)
                         put("layout", s.layout?.let(::JsonPrimitive) ?: JsonNull)

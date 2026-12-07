@@ -246,7 +246,7 @@ class SiteTest {
         write("toggle", listOf(tap(1, "리스트로 보기", 0), look(2, "그리드로 보기", 3000), tap(3, "그리드로 보기", 3001), look(4, "리스트로 보기", 6001)), mapOf(1 to listOf(toGrid), 2 to listOf(toGrid), 3 to listOf(toList), 4 to listOf(toList)))
         // nothing was done before it looked, and the page has no row for the launch (no events): it is a row, the next one under it
         val tab = el("보고싶어요", resourceId = "tab_wish", bounds = Bounds(240, 150, 480, 250), center = Point(360, 200)).copy(state = listOf("selected"))
-        write("deeplink", listOf(look(1, "보고싶어요", 100, listOf("보고싶어요", "보고싶어요=selected")), look(2, "보고싶어요", 1200)), mapOf(1 to listOf(tab), 2 to listOf(tab)))
+        write("deeplink", listOf(look(1, "보고싶어요", 100, listOf("보고싶어요", "보고싶어요=selected")), look(2, "보고싶어요", 1200, listOf("tab_wish≠checked"))), mapOf(1 to listOf(tab), 2 to listOf(tab)))
         val site = File(root, "site/2026-12-05")
         SitePages.build(File(runs, "2026-12-05"), site, KO)
 
@@ -266,6 +266,8 @@ class SiteTest {
         assertTrue("<div class=\"step passed\" data-step=1 data-video-ms=100>" in alone && "<div class=\"line sub\" data-step=2 data-video-ms=1200>" in alone, "with no step ahead of it, it is the row")
         assertTrue("\"card\":1,\"look\":true,\"ev\":[\"보고싶어요\",\"보고싶어요=selected\"],\"boxes\":[{\"x0\":240,\"y0\":150,\"x1\":480,\"y1\":250,\"of\":[\"보고싶어요\",\"보고싶어요=selected\"]}]" in alone,
             "one box an element, named by the most that is said of it: " + alone.substringAfter("const STEPS=").substringBefore(";(function"))
+        assertTrue("\"ev\":[\"tab_wish≠checked\"],\"boxes\":[{\"x0\":240,\"y0\":150,\"x1\":480,\"y1\":250,\"of\":[\"tab_wish≠checked\"]}]" in alone,
+            "a state turned off is at the element that is there without it: " + alone.substringAfter("const STEPS=").substringBefore(";(function"))
     }
 
     private fun recording(date: String, feature: String, name: String, failedAt: Int, total: Int, reason: String) {

@@ -197,7 +197,7 @@ object SitePages {
 
     /**
      * What a step that only looked was held by, as places on the screen it read: the element each piece of its
-     * evidence names (`필터`, `tab_wish`, `보고싶어요=selected`) in the step's layout — one box an element, with
+     * evidence names (`필터`, `tab_wish`, `보고싶어요=selected`, `textLike≠selected`) in the step's layout — one box an element, with
      * every piece that is said of it. The player lays one over the frame it stops on, named: the one whose piece of
      * evidence is picked on the step's line.
      */
@@ -207,9 +207,10 @@ object SitePages {
             n.label?.equals(t, true) == true || n.label?.split(" / ")?.any { it.equals(t, true) } == true || n.resourceId?.equals(t, true) == true
         val at = LinkedHashMap<Int, Box>()
         for (e in s.found) {
-            val ref = e.substringBefore('=')
-            val state = e.substringAfter('=', "").ifEmpty { null }
-            val node = nodes.firstOrNull { named(it, ref) && (state == null || state in it.state) }
+            val off = '≠' in e // a state turned off: the element that is there without it
+            val ref = e.substringBefore(if (off) '≠' else '=')
+            val state = e.substringAfter(if (off) '≠' else '=', "").ifEmpty { null }
+            val node = nodes.firstOrNull { named(it, ref) && (state == null || (state in it.state) != off) }
                 ?: nodes.firstOrNull { named(it, ref) }
                 ?: nodes.firstOrNull { it.label?.contains(ref, true) == true } ?: continue
             at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += e
