@@ -193,6 +193,7 @@ private fun SiteKit.stepList(sb: StringBuilder, steps: List<ResultJson.Step>) {
     for (s in steps) {
         sb.append("<li class=\"${cls(s.status)}${if (s.status == "PASSED" && verifies(s.text)) " v" else ""}\">${stepText(s.text)}")
         if (s.status == "FAILED") sb.append("<br><span class=why>${esc(humanReason(s.reason))}</span>")
+        if (s.status == "UNVERIFIABLE") sb.append("<br><span class=\"why unsure\">${esc(tx.unverifiable)}</span>")
         sb.append("</li>")
     }
     sb.append("</ol>")

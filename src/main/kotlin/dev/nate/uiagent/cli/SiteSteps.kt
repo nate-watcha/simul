@@ -30,6 +30,7 @@ private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJs
         prep && s.status != "SKIPPED" -> tx.kindPrep
         s.actions.isNotEmpty() -> tx.kindAction
         s.status == "PASSED" -> tx.kindCheck
+        s.status == "UNVERIFIABLE" -> "?"
         s.status == "FAILED" -> "✕"
         else -> "–"
     }
@@ -43,8 +44,12 @@ private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJs
         prep && s.status == "PASSED" -> (s.actions.takeIf { it.isNotEmpty() }?.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} $t" } ?: it.tool) } ?: tx.nothingDone) +
             (s.reason?.let { " · ${esc(it)}" } ?: "") + " · " + "%.1fs".format(s.durationMs / 1000.0)
         else -> when (s.status) {
-        "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0)
+        "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0) +
+            // why it passed, as the recording's model pointed at it: a click stops the video on the step's last frame with that element outlined
+            (pointsOf(s).takeIf { it.isNotEmpty() }?.let { ps -> "<br>" + boxesOf(r, s).let { bs -> ps.joinToString("") { p -> whyChip(p, interactive && bs.any { p.text in it.of }) } } } ?: "")
         "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
+        // neither: the screen does not say what the step asks — the reason is what it lacks
+        "UNVERIFIABLE" -> target + "${esc(tx.unverifiable)} · ${esc(whyUnsure(r, s))}"
         else -> "SKIPPED"
         }
     })
@@ -92,10 +97,13 @@ private fun SiteKit.lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJ
     sb.append("<div class=chk><div class=\"line sub\"$attrs><span class=kind>${tx.kindCheck}</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
     s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
     val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
+    // what the model pointed at comes first — it is what the line shows when it is opened — unless the runner's evidence already names it
+    val why = pointsOf(s).filter { it.text !in s.found }
     val held = when {
-        s.found.isEmpty() -> tx.noEvidence
-        !interactive -> s.found.joinToString(", ", prefix = "+ ") { esc(it) }
-        else -> s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
+        s.found.isEmpty() && why.isEmpty() -> tx.noEvidence
+        !interactive -> why.joinToString("") { "${esc(tx.because)} ${esc(it.text)} · " } + s.found.joinToString(", ", prefix = "+ ") { esc(it) }
+        else -> why.joinToString("") { whyChip(it, it.text in boxed) } +
+            s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
     }
     sb.append("</div><div class=meta>$held</div></div></div>")
     eventsBlock(sb, s.events, s.startedMs)
@@ -196,6 +204,18 @@ private fun SiteKit.boxesOf(r: ResultJson.Result, s: ResultJson.Step): List<Box>
             ?: nodes.firstOrNull { it.label?.contains(ref, true) == true } ?: continue
         at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += e
     }
+    // what the model pointed at: the element of that name nearest to where the recording saw it (a list has many of one id)
+    for (p in pointsOf(s)) {
+        fun far(n: LayoutJson.Node): Long = if (p.bounds.size < 4) 0 else n.bounds!!.let { b ->
+            val dx = (b.x0 + b.x1 - p.bounds[0] - p.bounds[2]).toLong(); val dy = (b.y0 + b.y1 - p.bounds[1] - p.bounds[3]).toLong(); dx * dx + dy * dy
+        }
+        nodes.filter { named(it, p.handle) }.minByOrNull(::far)?.let { node ->
+            // the evidence of the same words may have been put on another element of that name: the pointed one is where the recording saw it
+            at.values.forEach { it.of -= p.text }
+            at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += p.text
+        }
+    }
+    at.values.removeAll { it.of.isEmpty() }
     return at.values.toList()
 }
 
@@ -263,6 +283,14 @@ internal fun SiteKit.stepsJson(r: ResultJson.Result, thumbs: Map<Int, String>): 
                 put("ev", buildJsonArray { s.found.forEach { add(JsonPrimitive(it)) } })
                 put("boxes", buildJsonArray {
                     boxesOf(r, s).forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { b.of.forEach { add(JsonPrimitive(it)) } }) }) }
+                })
+            } else pointsOf(s).map { it.text }.takeIf { it.isNotEmpty() }?.let { ps ->
+                // a step that acted plays; a chip of it stops it on its last frame, and there only what the model pointed at is drawn
+                put("boxes", buildJsonArray {
+                    boxesOf(r, s).forEach { b ->
+                        val of = b.of.filter { it in ps }
+                        if (of.isNotEmpty()) add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { of.forEach { add(JsonPrimitive(it)) } }) })
+                    }
                 })
             }
         })

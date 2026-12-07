@@ -37,6 +37,9 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     sb.append("<span class=\"chip big passed\">${tx.passed} ${passed.size}</span>")
     val recFailed = rows.count { it.recordFailed }
     if (recFailed > 0) sb.append("<span class=\"chip big failed\">${tx.recordFailed} $recFailed</span>")
+    // steps that ask what the screen does not say: they fail no scenario, and are not left to be counted as passed
+    val unsure = rows.mapNotNull { row -> row.result.steps.filter { it.status == "UNVERIFIABLE" }.takeIf { it.isNotEmpty() }?.let { row to it } }
+    if (unsure.isNotEmpty()) sb.append("<span class=\"chip big unsure\">${tx.unverifiable} ${unsure.sumOf { it.second.size }}</span>")
     sb.append("</div></div>")
     sb.append("<div class=gsum>${tx.summaryLine(total, ok, rows.count { !it.isEntry }, screens.size, esc(humanDuration(wall)))}</div>")
     sb.append("<div class=gcells>${screens.joinToString("") { cells(it.onPage) }}</div></header>")
@@ -58,6 +61,18 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
         sb.append("</div>")
     }
     sb.append("</section>")
+
+    // ---- what has to be rewritten: not the app's failures, the scenarios'
+    if (unsure.isNotEmpty()) {
+        sb.append("<section><div class=sh><h2>${tx.toRewrite}</h2><span class=dim>${tx.nItems(unsure.size)} · ${tx.toRewriteNote}</span></div><div class=fix>")
+        for ((row, steps) in unsure) {
+            val r = row.result
+            sb.append("<div class=fx>${icon("UNVERIFIABLE")}<div><a href=\"${attr(pageOf(r))}\"><b>${esc(pathName(r.feature))} › ${titleOf(row)}</b></a>")
+            for (s in steps) sb.append("<div class=mono>${noOf(r, s)}. ${stepText(s.text)}</div><div class=fxw>${esc(whyUnsure(r, s))}</div>")
+            sb.append("</div></div>")
+        }
+        sb.append("</div></section>")
+    }
 
     // ---- the whole run, by screen
     sb.append("<section><div class=sh><h2>${tx.allScreens}</h2><span class=dim>${tx.screens} ${screens.size} · ${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.clickScreenHint}</span>")

@@ -6,6 +6,11 @@ import dev.nate.uiagent.device.DeviceSettings
 import dev.nate.uiagent.device.AdbOps
 import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.Bounds
+import dev.nate.uiagent.depthsOf
+import dev.nate.uiagent.device.computeDiff
+import dev.nate.uiagent.device.elementJson
+import dev.nate.uiagent.device.handleOf
 import dev.nate.uiagent.ProcessError
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.agent.ScenarioSession
@@ -17,9 +22,16 @@ import java.io.File
 /** How many times the `by` steps of a scenario's [Scenario.Ensure] are done before the state is given up on: one round removes one of what is there. */
 private const val ENSURE_ROUNDS = 5
 
+/** The reason of a replayed step whose recording was [StepStatus.UNVERIFIABLE]. */
+const val UNVERIFIABLE_IN_RECORDING = "the recording could not tell this from the screen"
+
 enum class RunMode { LLM, REPLAY, AUTO }
 
-enum class StepStatus { PASSED, FAILED, SKIPPED }
+/**
+ * [UNVERIFIABLE]: the model answered that the screen cannot say what the step asks. The scenario goes on and is not
+ * failed by it — the app did nothing wrong — but the step checked nothing, and says so wherever it is shown.
+ */
+enum class StepStatus { PASSED, FAILED, SKIPPED, UNVERIFIABLE }
 
 data class StepReport(
     val index: Int,
@@ -50,6 +62,13 @@ data class StepReport(
     val expectedEvidence: List<String> = emptyList(),
     /** `layout/NN.json` of the screen when the step ended, relative to the report dir; null when not captured. */
     val layout: String? = null,
+    /**
+     * The lines of the screen a question of its own picked as why the step passed — none for "nothing on screen",
+     * null when it was not asked or not answered — and what a replay looks for because of them ([points]): they are
+     * in [evidence] and [stateEvidence]. A replay asks nothing: it has them from the trace ([TraceStep.because]).
+     */
+    val pointLines: List<Int>? = null,
+    val points: List<Because> = emptyList(),
 )
 
 /**
@@ -276,6 +295,9 @@ class ScenarioRunner(
         // A trace step is found by its section and its place in it (by its place alone without sections).
         val oldBySection = trace?.steps?.groupBy { it.section }
         val newSteps = mutableListOf<TraceStep>()
+        /** The questions the passed steps left ([WhyAsk]), each with where its answer goes: the step's report, and its trace step if it has one. */
+        val asks = mutableListOf<Triple<Int, Int?, WhyAsk>>()
+        toAsk = null
         /** Did the part before this one touch the device? A preparation that found nothing to do leaves the entry screen as it was. */
         var touched = true
         /** The gesture count when the preparation last started the app over: nothing after it means the entry screen is as a section needs it. */
@@ -383,18 +405,44 @@ class ScenarioRunner(
                 }
                 reports += done
                 log("  step $n: ${renderResult(done, controller.meter.cost - stepCost0)}")
+                val ask = toAsk.also { toAsk = null }
+                var kept: Int? = null
                 if (done.status == StepStatus.FAILED) { broke = true; if (failedAt == null) failedAt = n }
                 else if (!part.preparation) {
                     if (done.mode == "replay" && n in coordDirtySteps) coordDirty = true
                     // the trace keeps the step as the scenario wrote it — `$name`, not the value this run picked
-                    newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned }))
+                    newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned },
+                        unverifiable = done.status == StepStatus.UNVERIFIABLE,
+                        because = done.points))
+                    kept = newSteps.lastIndex
                 }
+                if (ask != null) asks += Triple(reports.lastIndex, kept, ask)
             }
             touched = !part.preparation || controller.meter.cost.gestures > (freshAt ?: gestures0)
             close(if (broke) StepStatus.FAILED else StepStatus.PASSED)
             if (broke) {
                 if (!part.looksElsewhere) stop = true
                 else if (pi < parts.lastIndex) log("  section '${part.title}' looked at another screen and failed — the sections after it run")
+            }
+        }
+
+        // the steps are done and so is their conversation: now the passed ones are asked what showed it
+        if (asks.isNotEmpty()) {
+            val asked0 = System.currentTimeMillis()
+            for ((at, kept, ask) in asks) {
+                val told = pointed(reports[at], ask)
+                reports[at] = told
+                // answered: what it pointed at is what a replay holds the step by — the trace's step is still as the scenario wrote it
+                if (kept != null && told.pointLines != null) newSteps[kept] = newSteps[kept].copy(
+                    evidence = told.evidence.map(picks::template),
+                    stateEvidence = told.stateEvidence.map { it.copy(ref = picks.template(it.ref)) },
+                    because = told.points.map { it.copy(ref = picks.template(it.ref)) })
+            }
+            log("  why: ${asks.size} passed step${if (asks.size == 1) "" else "s"} asked, ${reports.count { it.points.isNotEmpty() }} pointed at the screen (${secs(System.currentTimeMillis() - asked0)})")
+            // what a replay will hold each step by, for whoever is writing the scenario to read: evidence that is content
+            // or nothing is the app's to fix, with a testTag
+            for ((at, _, _) in asks) reports[at].let { r ->
+                log("    step ${r.index} held by: ${(r.evidence + r.stateEvidence.map { it.toString() }).distinct().joinToString(", ").ifEmpty { "nothing" }}")
             }
         }
 
@@ -540,7 +588,11 @@ class ScenarioRunner(
             // a step that only looked has no diff of its own: it read the screen the action before it left
             .let { if (!acted && verdict.passed) it.orLeftBy(leftByAction, after, turnedOff) else it }
         if (acted) { leftByAction = ev.newIds; turnedOff = ev.states.filterNot { it.on } }
-        var status = if (verdict.passed) StepStatus.PASSED else StepStatus.FAILED
+        var status = when {
+            verdict.passed -> StepStatus.PASSED
+            verdict.unverifiable -> StepStatus.UNVERIFIABLE
+            else -> StepStatus.FAILED
+        }
         var reason = verdict.reason
         val anchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()
         // A criterion's quoted anchors must be machine-present, or the assertion the model just
@@ -555,9 +607,91 @@ class ScenarioRunner(
                     missing.joinToString(", ") { "\"$it\"" } + " — replay could not gate this"
             }
         }
-        return StepReport(n, text, status, "llm", recorder.actions.toList(), ev.appeared,
-            reason, 0, recorder.screenshots.toList(), stateEvidence = ev.states, llm = verdict.llm,
+        // a step that only looked and could not tell saw nothing a replay could hold it by: the quoted labels being on
+        // screen is not what it asked
+        val told = status != StepStatus.UNVERIFIABLE || acted
+        // a passed step is asked which line of the screen shows it ([pointAt]) — when the scenario is over, see [WhyAsk]
+        if (status == StepStatus.PASSED && after.isNotEmpty()) {
+            val diff = computeDiff(before, after, controller.volatileKeys)
+            val added = diff.added.map { it.id }.toSet()
+            val changed = diff.changed.map { it.id }.toSet()
+            val depths = depthsOf(after)
+            val screen = after.mapIndexed { i, e ->
+                "%3d %s %s%s".format(i + 1, if (e.id in added) "+" else if (e.id in changed) "~" else " ", "  ".repeat(depths[i]), elementJson(e))
+            }.joinToString("\n")
+            toAsk = WhyAsk(text, reason ?: "", screen, after, before, ev, scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" })
+        }
+        return StepReport(n, text, status, "llm", recorder.actions.toList(), if (told) ev.appeared else emptyList(),
+            reason, 0, recorder.screenshots.toList(), stateEvidence = if (told) ev.states else emptyList(), llm = verdict.llm,
             marks = recorder.marks.toList(), expectedEvidence = anchors)
+    }
+
+    /**
+     * What a passed step leaves to be asked: which line of [screen] — the numbered screen it ended on — shows it.
+     * It is a prompt of its own, with none of the scenario's conversation in it, so it is not sent between two steps:
+     * a server that keeps one conversation's prefix warm (a llama-server with one slot) would drop the scenario's for
+     * it, and the next step would read the whole conversation again. The questions wait until the last step is done.
+     */
+    private class WhyAsk(
+        val step: String, val reason: String, val screen: String, val elements: List<dev.nate.uiagent.LogicalElement>,
+        /** The screen the step started on: what is not on it, the step brought. */
+        val before: List<dev.nate.uiagent.LogicalElement>,
+        /** What the runner took for the step by itself: its quoted part stays, the rest stands only when the question is not answered. */
+        val own: Evidence,
+        val scrolled: Boolean,
+    )
+
+    /** The question the step that just ran left ([runLlmStep]); taken by the step loop. */
+    private var toAsk: WhyAsk? = null
+
+    /**
+     * [ask] answered: the step is held by what the model pointed at. Its evidence becomes the labels its sentence
+     * quotes — the author's — and the pointed elements ([becauseOf]); what the runner had taken from the diff by
+     * itself (every id that appeared, every state gained) is dropped: it said what happened to show up, not what the
+     * step was for (stone 필터 초기화: `"개 보기"를 누른다` was held by `activity_cell, home, search`, the list being back,
+     * and the model pointed at "필터 1개 적용"). Not answered — no model, a failed call, no number in the answer — the
+     * step keeps the diff's evidence. A step that scrolled keeps to its quoted target: where a scroll stops differs
+     * by run, and so does what is on screen beside the target.
+     */
+    private fun pointed(report: StepReport, ask: WhyAsk): StepReport {
+        val lines = llm.point(ask.step, ask.reason, ask.screen, ask.elements.size) ?: return report
+        val points = if (ask.scrolled) emptyList() else lines.flatMap { becauseOf(ask.elements[it - 1], ask) }
+            .filterNot { it.ref in controller.volatileKeys }.distinctBy { it.ref to it.state }
+        return report.copy(
+            pointLines = lines, points = points,
+            evidence = (ask.own.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
+            stateEvidence = (ask.own.quotedStates + points.mapNotNull { b ->
+                b.state?.let { StateEvidence(b.ref, it.removePrefix("≠"), on = !it.startsWith("≠")) }
+            }).distinct())
+    }
+
+    /**
+     * What a replay looks for because the model pointed at [p].
+     *  - [p] carries a stable state, or the step took one from it: that state of it — a chip that is checked, a like
+     *    that no longer is. That the element is there says nothing: it was there before the tap.
+     *  - else an id the step brought — on [p] or around it, the outermost such: the view that opened. A text inside a
+     *    component is content — a rating, a title, a count — and a replay on another day's data would not find it,
+     *    while the component's id names the view whatever it shows; and of the ids around it the outermost says the
+     *    most (stone 활동상세: a cell is `activity_cell` in the grid and in the list, the one around it is
+     *    `activity_grid` or `activity_list`).
+     *  - else, when [p] has an id that was there before and words that were not, its words: a button keeps its id
+     *    while what it reads changes (stone 프로필: `my_follow_button` reads "팔로우 취소", then "팔로우").
+     *  - else the outermost id on it or around it — nothing of it is new: a step that only looked, a list whose
+     *    content changed — and, with no id there, its label.
+     */
+    private fun becauseOf(p: dev.nate.uiagent.LogicalElement, ask: WhyAsk): List<Because> {
+        fun inside(e: dev.nate.uiagent.LogicalElement) =
+            generateSequence(listOf(e.id)) { ids -> ask.elements.filter { it.parentId in ids }.map { it.id }.ifEmpty { null } }.drop(1).sumOf { it.size }
+        val ref = p.resourceId ?: p.label
+        val states = stableStatesOf(p).map { it.state } + ask.own.lost.filter { it.ref == ref }.map { "≠${it.state}" }
+        if (ref != null && states.isNotEmpty()) return states.map { Because(ref, p.bounds, inside(p), it) }
+        val around = generateSequence(p) { e -> e.parentId?.let { id -> ask.elements.firstOrNull { it.id == id } } }.filter { it.resourceId != null }.toList()
+        val idsBefore = ask.before.mapNotNull { it.resourceId }.toSet()
+        around.lastOrNull { it.resourceId !in idsBefore }?.let { return listOf(Because(it.resourceId!!, it.bounds, inside(it))) }
+        val words = p.label
+        if (p.resourceId != null && words != null && ask.before.none { it.label == words }) return listOf(Because(words, p.bounds, inside(p)))
+        val component = around.lastOrNull() ?: p
+        return listOfNotNull((component.resourceId ?: component.label)?.let { Because(it, component.bounds, inside(component)) })
     }
 
     /**
@@ -644,9 +778,12 @@ class ScenarioRunner(
         if (replay.broken == null) {
             if (replay.coordUpdates.isNotEmpty()) coordDirtySteps += n
             val updated = applyCoordUpdates(ts, replay.coordUpdates)
-            return StepReport(n, text, StepStatus.PASSED, "replay", updated.actions, updated.evidence,
-                null, 0, emptyList(), stateEvidence = updated.stateEvidence,
-                marks = marker.marks.toList(), expectedEvidence = expected)
+            // what the recording could not tell, a replay — which only repeats it — cannot either: the step stays what it was
+            return StepReport(n, text, if (ts.unverifiable) StepStatus.UNVERIFIABLE else StepStatus.PASSED, "replay", updated.actions, updated.evidence,
+                if (ts.unverifiable) UNVERIFIABLE_IN_RECORDING else null, 0, emptyList(), stateEvidence = updated.stateEvidence,
+                marks = marker.marks.toList(), expectedEvidence = expected,
+                // why the recording passed it, carried as it is: the report shows it, nothing here checks it
+                points = ts.because)
         }
         return StepReport(n, text, StepStatus.FAILED, "replay", emptyList(), expected - replay.missing.toSet(),
             "replay broken: ${replay.broken.why}", 0, emptyList(),

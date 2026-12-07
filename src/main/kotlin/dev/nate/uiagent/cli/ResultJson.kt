@@ -217,6 +217,17 @@ object ResultJson {
                         put("status", s.status.name)
                         put("mode", s.mode?.let(::JsonPrimitive) ?: JsonNull)
                         put("reason", s.reason?.let(::JsonPrimitive) ?: JsonNull)
+                        s.pointLines?.let { ls -> put("point_lines", buildJsonArray { ls.forEach { add(JsonPrimitive(it)) } }) }
+                        if (s.points.isNotEmpty()) put("points", buildJsonArray {
+                            s.points.forEach { p ->
+                                add(buildJsonObject {
+                                    put("handle", p.ref)
+                                    p.state?.let { put("state", it) }
+                                    put("inside", p.inside)
+                                    p.bounds?.let { b -> put("bounds", buildJsonArray { listOf(b.x0, b.y0, b.x1, b.y1).forEach { add(JsonPrimitive(it)) } }) }
+                                })
+                            }
+                        })
                         put("started_ms", s.startedMs)
                         put("duration_ms", s.durationMs)
                         if (s.status != StepStatus.SKIPPED) put("video_ms", videoMs(r.startedAtMs + s.startedMs)?.let(::JsonPrimitive) ?: JsonNull)
@@ -359,7 +370,19 @@ object ResultJson {
         val screenshots: List<String> = listOfNotNull(screenshot),
         /** The app's Firebase Analytics events that fell in this step, in log order. */
         val events: List<Event> = emptyList(),
+        /** What the recording's model pointed at as why the step passed ([dev.nate.uiagent.agent.pointAt]) — a replay has it from the trace; empty when it was not asked or named nothing on screen. */
+        val points: List<Point> = emptyList(),
     )
+
+    /**
+     * One thing a step is held by because the model pointed at it: the element or component of that [handle]
+     * (resourceId, else label) and where it was, [inside] elements under it when it is a group, and the [state] it
+     * has to carry ("checked") or not carry ("≠selected") — null for "it is there".
+     */
+    data class Point(val handle: String, val bounds: List<Int>, val inside: Int, val state: String? = null) {
+        /** As the step's evidence writes it: `영화`, `영화=checked`, `textLike≠selected`. */
+        val text: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
+    }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
 
@@ -448,6 +471,11 @@ object ResultJson {
                     screen = s.strList("screen"),
                     screenshots = s.strList("screenshots").ifEmpty { listOfNotNull(s.str("screenshot")) },
                     events = events(s, "events"),
+                    // `point`: one object, in a result from when a step had one
+                    points = (s.arr("points")?.mapNotNull { it as? JsonObject } ?: listOfNotNull(s.obj("point"))).mapNotNull { p ->
+                        val handle = p.str("handle") ?: return@mapNotNull null
+                        Point(handle, p.arr("bounds")?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() } ?: emptyList(), p.int("inside") ?: 0, p.str("state"))
+                    },
                 )
             } ?: emptyList(),
             setupEvents = events(o, "setup_events"),

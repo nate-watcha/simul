@@ -74,6 +74,8 @@ data class ScenarioOutcome(
     val video: String? = null,
     /** The scenario's one-line prose (what the journey checks) — what a report shows as its title. */
     val description: String = "",
+    /** Steps the model could not judge from the screen ([StepStatus.UNVERIFIABLE]): they failed nothing and checked nothing. */
+    val unverifiableSteps: Int = 0,
 ) {
     val passed get() = status == "PASSED"
 }
@@ -123,6 +125,7 @@ fun outcomeOf(project: SimulProject, md: File, scenario: Scenario, r: ScenarioRu
         passedSteps = r.steps.count { it.status == StepStatus.PASSED },
         failedSteps = r.steps.count { it.status == StepStatus.FAILED },
         skippedSteps = r.steps.count { it.status == StepStatus.SKIPPED },
+        unverifiableSteps = r.steps.count { it.status == StepStatus.UNVERIFIABLE },
         failedStep = failed?.let { s ->
             FailedStep(
                 index = s.index,
@@ -193,6 +196,7 @@ object RunSummaryJson {
                         put("passed", o.passedSteps)
                         put("failed", o.failedSteps)
                         put("skipped", o.skippedSteps)
+                        if (o.unverifiableSteps > 0) put("unverifiable", o.unverifiableSteps)
                     })
                     o.failedStep?.let { f ->
                         put("failedStep", buildJsonObject {
@@ -243,6 +247,7 @@ object RunSummaryJson {
                     passedSteps = steps?.int("passed") ?: 0,
                     failedSteps = steps?.int("failed") ?: 0,
                     skippedSteps = steps?.int("skipped") ?: 0,
+                    unverifiableSteps = steps?.int("unverifiable") ?: 0,
                     failedStep = s.obj("failedStep")?.let {
                         FailedStep(
                             index = it.int("index") ?: 0,

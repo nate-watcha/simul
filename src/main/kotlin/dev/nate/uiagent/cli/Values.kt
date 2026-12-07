@@ -82,6 +82,7 @@ class ValuePicks(
         },
         evidence = step.evidence.map(::fill),
         stateEvidence = step.stateEvidence.map { it.copy(ref = fill(it.ref)) },
+        because = step.because.map { it.copy(ref = fill(it.ref)) },
     )
 
     /**
@@ -99,6 +100,7 @@ class ValuePicks(
         },
         evidence = step.evidence.map(::template),
         stateEvidence = step.stateEvidence.map { it.copy(ref = template(it.ref)) },
+        because = step.because.map { it.copy(ref = template(it.ref)) },
     )
 
     private fun templateTyped(text: String): String = templates[text]

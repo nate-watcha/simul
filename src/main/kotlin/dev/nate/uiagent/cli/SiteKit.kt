@@ -28,6 +28,19 @@ internal class SiteKit(val tx: ReportText, rows: List<Site.Row>) {
     /** Every mention among the run's scenarios ([Site.links]): what one screen's page shows of another's. */
     val links: List<Site.Link> = Site.links(screens)
 
+    /** Why a step was UNVERIFIABLE as the recording's model said it, by scenario id and step: a replay only repeats that the recording could not tell. */
+    private val unsureWhy: Map<Pair<String, Int>, String> =
+        rows.flatMap { row -> row.recording?.steps.orEmpty().filter { it.status == "UNVERIFIABLE" && it.reason != null }.map { (row.id to it.n) to it.reason!! } }.toMap()
+    fun whyUnsure(r: ResultJson.Result, s: ResultJson.Step) = unsureWhy[r.id to s.n] ?: s.reason ?: ""
+
+    /** What the recording's model pointed at as why a step passed — a replayed step has it from its trace. */
+    fun pointsOf(s: ResultJson.Step): List<ResultJson.Point> = if (s.status == "PASSED") s.points else emptyList()
+    /** The chip of one of [pointsOf]: a button where the frame can show it ([boxed]), told apart from the rest of the evidence by its label. */
+    fun whyChip(p: ResultJson.Point, boxed: Boolean): String {
+        val a = " data-k=\"${attr(tx.because)}\"" + if (p.inside > 0) " title=\"${attr(tx.groupOf(p.inside))}\"" else ""
+        return if (boxed) "<button type=button class=\"ev why\"$a>${esc(p.text)}</button>" else "<span class=\"ev why\"$a>${esc(p.text)}</span>"
+    }
+
     // ------------------------------------------------------------------ words
 
     fun esc(s: String) = escapeHtml(s)
@@ -116,8 +129,8 @@ internal class SiteKit(val tx: ReportText, rows: List<Site.Row>) {
 
     fun chip(kind: Site.Kind, text: String = tx.kind(kind)) = "<span class=\"chip ${kind.cls}\">${esc(text)}</span>"
     fun avatar(owner: String?) = owner?.let { "<span class=owner><span class=avatar>${esc(it.take(1).uppercase())}</span>${esc(it)}</span>" } ?: ""
-    fun cls(status: String) = when (status) { "PASSED" -> "passed"; "FAILED" -> "failed"; else -> "skipped" }
-    fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }}</i>"
+    fun cls(status: String) = when (status) { "PASSED" -> "passed"; "FAILED" -> "failed"; "UNVERIFIABLE" -> "unsure"; else -> "skipped" }
+    fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; "UNVERIFIABLE" -> "?"; else -> "–" }}</i>"
     fun statusOf(rows: List<Site.Row>) = when (Site.kindOf(rows)) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
 
     // ------------------------------------------------------------------ where a step stands, and how a run went

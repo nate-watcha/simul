@@ -106,6 +106,9 @@ internal class ScriptedExecutor(private val behavior: (String) -> ScenarioSessio
     val criteria = mutableListOf<String?>()
     /** Why the model cannot be consulted; null = it can. */
     var problem: String? = null
+    /** What [point] answers: the lines of the numbered screen, by the step's text; null = not asked. */
+    var pointer: ((String, String) -> List<Int>?)? = null
+    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? = pointer?.invoke(stepText, numberedScreen)
 
     /** The account each conversation was told its section runs as; null = the scenario's. */
     val accounts = mutableListOf<String?>()

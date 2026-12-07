@@ -219,7 +219,10 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             app = project.config.app,
             endedAt = RunSummaryJson.stamp(ended),
         )
-        val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed)"
+        // steps the model could not judge from the screen fail no scenario, and are not left to be read as passed either
+        val unverifiable = outcomes.sumOf { it.unverifiableSteps }
+        val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
+            (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") + ")"
         fun shown(f: File) = f.relativeToOrSelf(cwd).path.let { if (it.startsWith("..")) f.absolutePath else it }
         summaryPath?.let { p ->
             val file = resolvePath(cwd, p)

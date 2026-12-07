@@ -24,7 +24,17 @@ fun labelPresent(elements: List<LogicalElement>, label: String): Boolean =
  * The two evidence channels replay checks: label presence and label+state presence.
  * [newIds] is the part of [appeared] the step's diff gave — the resourceIds it made appear.
  */
-data class Evidence(val appeared: List<String>, val states: List<StateEvidence>, val newIds: List<String> = emptyList())
+data class Evidence(
+    val appeared: List<String>, val states: List<StateEvidence>, val newIds: List<String> = emptyList(),
+    /** The part of [appeared] and of [states] the step's sentence asked for: its quoted labels, and the state of what it quotes. */
+    val quoted: List<String> = emptyList(), val quotedStates: List<StateEvidence> = emptyList(),
+    /** Every stable state the step turned off on an element that is still there — what a pointed element may have lost. */
+    val lost: List<StateEvidence> = emptyList(),
+)
+
+/** The stable states [e] carries now, by the ref a replay looks it up by; none for an element with no name. */
+fun stableStatesOf(e: LogicalElement): List<StateEvidence> =
+    (e.resourceId ?: e.label)?.let { ref -> e.state.filter { it in STABLE_STATES }.map { StateEvidence(ref, it) } } ?: emptyList()
 
 /** States that survive across observations — worth asserting. (focused is IME-transient.) */
 private val STABLE_STATES = setOf("selected", "checked")
@@ -103,7 +113,9 @@ fun extractEvidence(
         .mapNotNull { it.resourceId }
         .distinct()
         .take(3)
-    return Evidence((quotedPresent.take(3) + newIds).distinct(), states, newIds)
+    return Evidence((quotedPresent.take(3) + newIds).distinct(), states, newIds,
+        quoted = quotedPresent.take(3), quotedStates = (quotedStates + quotedOff).distinct().filterNot { it.ref in volatileKeys }.take(2),
+        lost = lost.filterNot { it.ref in volatileKeys })
 }
 
 /**

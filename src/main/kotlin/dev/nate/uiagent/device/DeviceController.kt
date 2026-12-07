@@ -68,7 +68,11 @@ class DeviceController(
     /** Clear the verdict so the same controller can execute another isolated step. */
     fun resetVerdict() {
         verdict = null
+        unverifiableAsked = false
     }
+
+    /** Whether this step's first UNVERIFIABLE was already sent back ([report]). */
+    private var unverifiableAsked = false
 
     data class Verdict(val status: String, val reason: String)
 
@@ -545,17 +549,36 @@ class DeviceController(
 
     fun report(status: String, reason: String): String = traced("report", "status" to status, "reason" to reason) {
         val s = status.trim().uppercase()
-        if (s != "PASSED" && s != "FAILED")
-            return@traced "ERROR: status must be PASSED or FAILED."
+        if (s != "PASSED" && s != "FAILED" && s != UNVERIFIABLE)
+            return@traced "ERROR: status must be PASSED, FAILED or $UNVERIFIABLE."
+        // The third answer is taken the second time it is given. Once it exists a model that is merely unsure reaches
+        // for it — stone's `화면에 보이는 작품이 내 별점이 높은 것부터 놓였는지 확인한다` came back UNVERIFIABLE "4.0, 3.5,
+        // 3.5 is descending, but the whole list cannot be confirmed", eight judgments of ten, whatever the rules said —
+        // so the first one is answered with what it is for, where the model reads it: right after its own call.
+        if (s == UNVERIFIABLE && !unverifiableAsked) {
+            unverifiableAsked = true
+            return@traced UNVERIFIABLE_ASK
+        }
         verdict = Verdict(s, reason)
         "Verdict recorded: $s."
     }
 
-    private companion object {
+    companion object {
+        /**
+         * The third answer of report(): the step asks what the screen does not say (whether a title is a film), so
+         * neither PASSED nor FAILED would be about the app. It is the scenario that has to change.
+         */
+        const val UNVERIFIABLE = "UNVERIFIABLE"
+
+        /** What the first UNVERIFIABLE of a step is answered with, instead of being recorded. */
+        const val UNVERIFIABLE_ASK = "Not recorded yet. UNVERIFIABLE is only for a fact that no text and no state on this screen carries. " +
+            "A check is about what is shown now: if the values it asks about are on the screen — even only the first few items of a list — " +
+            "judge those and report PASSED or FAILED. If nothing on the screen carries the fact, report UNVERIFIABLE again."
+
         /** Drags [centre] spends on one target. */
-        const val CENTRE_DRAGS = 2
+        private const val CENTRE_DRAGS = 2
         /** A target within this fraction (1/n) of the scroll area's size from its middle is in the middle. */
-        const val CENTRE_SLACK = 8
+        private const val CENTRE_SLACK = 8
     }
 
     // ---------------------------------------------------------------- plumbing

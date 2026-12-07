@@ -28,7 +28,7 @@ class SiteTest {
             startedMs = startedMs, marks = marks, expectedEvidence = listOf("list", "toast"), layout = "layout/0$n.json")
 
     /** One scenario directory under [date] with two steps, their layouts and screenshots. */
-    private fun scenario(date: String, feature: String, name: String, state: String?, status: StepStatus, layouts: List<List<dev.nate.uiagent.LogicalElement>>, video: Boolean = false, traceAt: String? = "2026-10-14", setupFailed: Boolean = false, os: String? = null, traceOs: String? = null) {
+    private fun scenario(date: String, feature: String, name: String, state: String?, status: StepStatus, layouts: List<List<dev.nate.uiagent.LogicalElement>>, video: Boolean = false, traceAt: String? = "2026-10-14", setupFailed: Boolean = false, os: String? = null, traceOs: String? = null, each: (StepReport) -> StepReport = { it }) {
         val dir = File(runs, "$date/$feature/$name${state?.let { ".$it" } ?: ""}").apply { mkdirs() }
         val t0 = 1_792_000_000_000L
         layouts.forEachIndexed { i, els ->
@@ -39,7 +39,7 @@ class SiteTest {
         else listOf(
             step(1, StepStatus.PASSED, marks = listOf(ActionMark("tap", "btn1", t0 + 300))),
             step(2, if (status == StepStatus.FAILED) StepStatus.FAILED else StepStatus.PASSED, if (status == StepStatus.FAILED) "replay broken: evidence not on screen: toast" else null, marks = listOf(ActionMark("tap", "btn2", t0 + 1200))),
-        )
+        ).map(each)
         val vid = if (video) { File(dir, "replay.mp4").writeText("mp4"); VideoInfo(File(dir, "replay.mp4"), t0 - 2500, 9000) } else null
         if (status == StepStatus.FAILED) File(dir, "logcat.txt").writeText(
             "--------- beginning of main\n" +
@@ -82,6 +82,57 @@ class SiteTest {
 
         assertEquals("실패 1 · 안 돌림 1 · 통과 1", SitePages.build(day, day, KO).counts())
         assertTrue("<html lang=\"ko\">" in File(day, "index.html").readText() && "<h2>봐야 할 것</h2>" in File(day, "index.html").readText())
+    }
+
+    @Test
+    fun `a step the model could not judge is shown as neither passed nor failed, and its scenario is gathered on the first page to be rewritten`() {
+        val dir = File(runs, "2026-12-08/search/kind").apply { mkdirs() }
+        listOf(screenA, screenB).forEachIndexed { i, els ->
+            LayoutJson.write(els, File(dir, "layout/0${i + 1}.json"))
+            ImageIO.write(BufferedImage(72, 128, BufferedImage.TYPE_INT_RGB), "png", File(dir, "steps/0${i + 1}.png").also { it.parentFile.mkdirs() })
+        }
+        // the replay only knows that the recording could not tell; the recording beside it (record/) has the model's words
+        val meta = ResultJson.Meta("search", "kind", null, "search/kind.md", "종류 칩", "nate", "칩을 누르면 그 종류만 남는다.", "2026-10-14",
+            ResultJson.Env("4.21.0", "sdk_gphone64", "1.0.1", null), setup = ResultJson.Setup("app://search", false, null))
+        val steps = listOf(step(1, StepStatus.PASSED), step(2, StepStatus.UNVERIFIABLE, UNVERIFIABLE_IN_RECORDING))
+        val r = ScenarioRunResult("kind", StepStatus.PASSED, steps, null, 2000, startedAtMs = 1_792_000_000_000L, reportDir = dir)
+        ResultJson.write(r, "replay", meta, dir)
+        val recDir = File(runs, "2026-12-08/record/search/kind").apply { mkdirs() }
+        val said = listOf(step(1, StepStatus.PASSED), step(2, StepStatus.UNVERIFIABLE, "the screen does not say what kind a title is"))
+        ResultJson.write(ScenarioRunResult("kind", StepStatus.PASSED, said, null, 2000, startedAtMs = 1_792_000_000_000L, reportDir = recDir), "llm", meta, recDir)
+        val read = assertNotNull(ResultJson.read(File(dir, "result.json")))
+        assertEquals("PASSED", read.status, "the app did nothing wrong")
+        assertEquals(listOf("PASSED", "UNVERIFIABLE"), read.steps.map { it.status })
+        val day = File(runs, "2026-12-08")
+
+        assertEquals("passed 1", SitePages.build(day, day).counts())
+        val home = File(day, "index.html").readText()
+        assertTrue("<span class=\"chip big unsure\">unverifiable 1</span>" in home, "beside the verdict, not inside the passed count's silence")
+        assertTrue("<h2>Scenarios to rewrite</h2>" in home && "the screen does not say what kind a title is" in home && "href=\"search/kind.html\"" in home)
+        val page = File(day, "search/kind.html").readText()
+        assertTrue("<div class=\"step unsure" in page && "unverifiable · the screen does not say what kind a title is" in page, "the step says why, in its own colour")
+
+        SitePages.build(day, day, KO)
+        val ko = File(day, "index.html").readText()
+        assertTrue("판단 불가 1</span>" in ko && "<h2>고칠 시나리오</h2>" in ko)
+    }
+
+    @Test
+    fun `what the recording's model pointed at as why a step passed is a chip on the replayed step, and a box the player can draw`() {
+        // a replay has it from its trace, with no line of a screen: the list item for step 2, nothing for step 1
+        scenario("2026-12-09", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB), video = true) {
+            if (it.index == 2) it.copy(points = listOf(Because("coupon_list_item", Bounds(0, 0, 100, 50), 3))) else it
+        }
+        val day = File(runs, "2026-12-09")
+        val read = assertNotNull(ResultJson.read(File(day, "coupon/list/result.json")))
+        assertEquals(listOf(emptyList(), listOf(ResultJson.Point("coupon_list_item", listOf(0, 0, 100, 50), 3))), read.steps.map { it.points })
+
+        SitePages.build(day, day)
+
+        val page = File(day, "coupon/list.html").readText()
+        assertTrue("<button type=button class=\"ev why\" data-k=\"why\" title=\"a group of 3\">coupon_list_item</button>" in page, "a chip under the step, labelled, saying it is a group")
+        assertEquals(1, Regex("class=\"ev why\"").findAll(page).count(), "only where the model pointed at something on screen")
+        assertTrue(Regex("\"of\":\\[[^\\]]*\"coupon_list_item\"").containsMatchIn(page), "and a box of that name for the player")
     }
 
     @Test

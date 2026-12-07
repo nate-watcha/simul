@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 class RunnerTest {
 
     private val tabA = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
-    private val home = el("웹툰 홈", id = 1, center = Point(360, 300))
+    private val home = el("웹툰 홈", id = 1, center = Point(360, 300), bounds = dev.nate.uiagent.Bounds(0, 250, 720, 350))
     private val screenA = layout(tabA)
     private val screenB = layout(tabA.copy(state = listOf("selected")), home)
 
@@ -261,6 +261,158 @@ class RunnerTest {
         assertEquals(StepStatus.FAILED, named.status)
         assertEquals("by 1 (\"지우기\"를 누른다): \"지우기\" is not on screen", named.steps[0].reason)
         assertEquals(1, wrong.count)
+    }
+
+    // ------------------------------------------------------------------ a step the screen cannot answer
+
+    @Test
+    fun `a check the model cannot judge from the screen is neither passed nor failed — the scenario goes on, and a replay says the same`() {
+        val asks = scenario.copy(steps = listOf("Tap the \"웹툰\" tab", "Verify every title in the list is a webtoon", "Verify \"웹툰 홈\" is shown"))
+        val h = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { c, text ->
+            when {
+                text.startsWith("Tap") -> { c.tap("웹툰"); ScenarioSession.Verdict(true, "ok") }
+                "webtoon" in text -> ScenarioSession.Verdict(false, "the screen does not say what kind a title is", unverifiable = true)
+                else -> ScenarioSession.Verdict(true, "ok")
+            }
+        }
+
+        val recorded = h.runner.run(asks, trace = null, mode = RunMode.LLM)
+
+        assertEquals(StepStatus.PASSED, recorded.status, "the app did nothing wrong")
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.UNVERIFIABLE, StepStatus.PASSED), recorded.steps.map { it.status })
+        assertEquals("the screen does not say what kind a title is", recorded.steps[1].reason)
+        val trace = assertNotNull(recorded.updatedTrace)
+        assertEquals(listOf(false, true, false), trace.steps.map { it.unverifiable })
+        assertTrue(trace.steps[1].evidence.isEmpty() && trace.steps[1].stateEvidence.isEmpty(), "nothing was seen that a replay could hold it by")
+
+        val again = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { _, _ -> error("a replay asks no model") }
+        val replayed = again.runner.run(asks, trace = trace, mode = RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, replayed.status)
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.UNVERIFIABLE, StepStatus.PASSED), replayed.steps.map { it.status })
+        assertEquals(UNVERIFIABLE_IN_RECORDING, replayed.steps[1].reason)
+        assertNull(replayed.updatedTrace, "a replay writes no trace")
+    }
+
+    // ------------------------------------------------------------------ why a step passed
+
+    /** A feed that opens under the tab: the list has an id, the title in it is content, and a banner comes up beside it. */
+    private val feedTitle = el("오늘의 웹툰", id = 2, center = Point(360, 420), bounds = dev.nate.uiagent.Bounds(0, 400, 720, 440), parentId = 1)
+    private val feedOpen = layout(
+        tabA.copy(state = listOf("selected")),
+        el(null, resourceId = "feed_list", interactions = listOf("scrollable"), id = 1, center = Point(360, 700), bounds = dev.nate.uiagent.Bounds(0, 380, 720, 1100)),
+        feedTitle,
+        el("이벤트", resourceId = "promo_banner", id = 3, center = Point(360, 200)),
+    )
+    private val feedScenario = Scenario("feed", emptyList(), Scenario.Setup(deeplink = "app://home", launch = false),
+        listOf("Tap the webtoon tab", "Verify the feed shows"))
+    private fun lineOf(numbered: String, what: String) = numbered.lines().indexOfFirst { what in it } + 1
+
+    @Test
+    fun `a passed step is held by what the model pointed at, asked once the last step is done — a state for what carries one, the component's id for what is inside one`() {
+        val order = mutableListOf<String>()
+        val h = Harness(FakeDevice(screenA, screenA, feedOpen, feedOpen)) { c, text ->
+            order += "step"
+            if (text.startsWith("Tap")) c.tap("웹툰")
+            ScenarioSession.Verdict(true, "ok")
+        }
+        val screens = mutableListOf<String>()
+        // the tap: the tab that became selected and the title in the feed; the check: the title
+        h.executor.pointer = { step, numbered ->
+            order += "why"; screens += numbered
+            if (step.startsWith("Tap")) listOf(lineOf(numbered, "\"웹툰\""), lineOf(numbered, "오늘의 웹툰")) else listOf(lineOf(numbered, "오늘의 웹툰"))
+        }
+
+        val recorded = h.runner.run(feedScenario, trace = null, mode = RunMode.LLM)
+
+        assertEquals(StepStatus.PASSED, recorded.status)
+        // not between two steps: the question is a prompt of its own, and a server holding the scenario's conversation would drop it for it
+        assertEquals(listOf("step", "step", "why", "why"), order)
+        assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
+        val trace = assertNotNull(recorded.updatedTrace)
+        // the tab by its state, the title by the list it is in — and the banner that came up beside them, which nobody pointed at, is no evidence
+        assertEquals(listOf(Because("웹툰", tabA.bounds, 0, "selected"), Because("feed_list", dev.nate.uiagent.Bounds(0, 380, 720, 1100), 1)), trace.steps[0].because)
+        assertEquals(listOf("feed_list"), trace.steps[0].evidence)
+        assertEquals(listOf(StateEvidence("웹툰", "selected")), trace.steps[0].stateEvidence)
+        assertEquals(listOf("feed_list"), trace.steps[1].evidence, "a step that only looked is held by what it was shown by")
+        assertEquals(recorded.steps.map { it.evidence }, trace.steps.map { it.evidence }, "the report shows what the trace holds")
+        // through the file and back
+        val reread = TraceJson.parse(TraceJson.render(trace))
+        assertEquals(trace.steps, reread.steps)
+
+        // a replay asks nothing: it holds the steps by that evidence and reports what the trace pointed at
+        val again = Harness(FakeDevice(screenA, screenA, feedOpen, feedOpen)) { _, _ -> error("a replay asks no model") }
+        again.executor.pointer = { _, _ -> error("a replay asks no model") }
+        val replayed = again.runner.run(feedScenario, trace = reread, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.PASSED, replayed.status)
+        assertEquals(trace.steps.map { it.because }, replayed.steps.map { it.points })
+        assertEquals(listOf<List<Int>?>(null, null), replayed.steps.map { it.pointLines })
+        // …and breaks when the list is not there, though the tab is selected and the banner is up
+        val noFeed = layout(tabA.copy(state = listOf("selected")), el("이벤트", resourceId = "promo_banner", id = 1, center = Point(360, 200)))
+        val broken = Harness(FakeDevice(screenA, screenA, noFeed, noFeed)) { _, _ -> error("a replay asks no model") }
+        assertEquals(StepStatus.FAILED, broken.runner.run(feedScenario, trace = reread, mode = RunMode.REPLAY).status)
+    }
+
+    @Test
+    fun `a question that is not answered leaves the step what the diff gave it, and one answered with nothing leaves it what its sentence quotes`() {
+        fun record(answer: List<Int>?): TraceFile {
+            val h = Harness(FakeDevice(screenA, screenA, feedOpen, feedOpen)) { c, text ->
+                if (text.startsWith("Tap")) c.tap("웹툰")
+                ScenarioSession.Verdict(true, "ok")
+            }
+            h.executor.pointer = { _, _ -> answer }
+            return assertNotNull(h.runner.run(feedScenario, trace = null, mode = RunMode.LLM).updatedTrace)
+        }
+        val unanswered = record(null)
+        assertEquals(listOf("feed_list", "promo_banner"), unanswered.steps[0].evidence)
+        assertEquals(listOf(StateEvidence("웹툰", "selected")), unanswered.steps[0].stateEvidence)
+        assertTrue(unanswered.steps.all { it.because.isEmpty() })
+
+        val nothing = record(emptyList())
+        assertTrue(nothing.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.because.isEmpty() }, "nothing on screen shows it, and the sentences quote nothing")
+    }
+
+    @Test
+    fun `a pointed button that kept its id and changed its words is held by the words, and a text in a list that was there by the list`() {
+        fun screen(button: String, rating: String) = layout(
+            el(button, resourceId = "follow_button", interactions = listOf("clickable"), id = 0, center = Point(360, 300)),
+            el(null, resourceId = "feed_list", interactions = listOf("scrollable"), id = 1, center = Point(360, 700)),
+            el(rating, id = 2, center = Point(360, 420), parentId = 1),
+        )
+        val unfollow = Scenario("f", emptyList(), null, listOf("Tap Unfollow"))
+        val h = Harness(FakeDevice(screen("Unfollow", "3.5"), screen("Unfollow", "3.5"), screen("Follow", "4.0"), screen("Follow", "4.0"))) { c, _ ->
+            c.tap("Unfollow"); ScenarioSession.Verdict(true, "ok")
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "\"Follow\""), lineOf(numbered, "4.0")) }
+        val trace = assertNotNull(h.runner.run(unfollow, trace = null, mode = RunMode.LLM).updatedTrace)
+        // the id was there before the tap and says nothing of it; the rating is content, and the list it is in was there too
+        assertEquals(listOf("Follow", "feed_list"), trace.steps[0].evidence)
+        // the words are looked for whole: a button that still reads "Unfollow" does not show "Follow"
+        val stuck = Harness(FakeDevice(screen("Unfollow", "3.5"))) { _, _ -> error("a replay asks no model") }
+        assertEquals(StepStatus.FAILED, stuck.runner.run(unfollow, trace = trace, mode = RunMode.REPLAY).status)
+        val works = Harness(FakeDevice(screen("Unfollow", "3.5"), screen("Unfollow", "3.5"), screen("Follow", "4.0"), screen("Follow", "4.0"))) { _, _ -> error("a replay asks no model") }
+        assertEquals(StepStatus.PASSED, works.runner.run(unfollow, trace = trace, mode = RunMode.REPLAY).status)
+    }
+
+    @Test
+    fun `the answer to the question is read as line numbers — in range, each once, three at most, 0 for nothing`() {
+        assertEquals(listOf(3, 17), dev.nate.uiagent.agent.pointsIn("3, 17", 20))
+        assertEquals(listOf(3), dev.nate.uiagent.agent.pointsIn("3 3 99", 20))
+        assertEquals(listOf(1, 2, 3), dev.nate.uiagent.agent.pointsIn("1,2,3,4", 20))
+        assertEquals(emptyList(), dev.nate.uiagent.agent.pointsIn("0", 20))
+        assertNull(dev.nate.uiagent.agent.pointsIn("the list", 20))
+    }
+
+    @Test
+    fun `a trace from when a step had one pointed element is read, and one with none replays the same`() {
+        val one = """{"scenario":"t","recordedWith":{"agentVersion":"0"},"steps":[{"text":"Tap the tab","because":{"ref":"웹툰 홈","bounds":[0,250,720,350],"inside":2},"actions":[],"evidence":{"appeared":["웹툰 홈"]}}]}"""
+        assertEquals(listOf(Because("웹툰 홈", dev.nate.uiagent.Bounds(0, 250, 720, 350), 2)), TraceJson.parse(one).steps[0].because)
+        val none = TraceFile("t", AGENT_VERSION, null, listOf(TraceStep("Verify \"웹툰\" is shown", emptyList(), listOf("웹툰"))))
+        assertTrue("because" !in TraceJson.render(none))
+        val old = Harness(FakeDevice(screenA)) { _, _ -> error("a replay asks no model") }
+        val plain = old.runner.run(Scenario("t", emptyList(), null, listOf("Verify \"웹툰\" is shown")), trace = none, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.PASSED, plain.status)
+        assertTrue(plain.steps.all { it.points.isEmpty() })
     }
 
     // ------------------------------------------------------------------ device settings
