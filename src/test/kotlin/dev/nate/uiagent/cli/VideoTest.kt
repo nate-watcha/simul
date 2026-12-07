@@ -37,6 +37,10 @@ private class FakeShell {
 
     /** adb no longer answers: every command runs into its time limit. */
     var deviceGone = false
+    /** What a pulled mp4 holds; null = a few bytes that are no video. */
+    var mp4: ByteArray? = null
+    /** What the device's `/proc/uptime` reads; null = it does not say. */
+    var uptime: String? = null
 
     fun run(argv: List<String>, timeout: Long): String {
         ran += argv
@@ -44,7 +48,8 @@ private class FakeShell {
         when {
             argv[0] == "adb" && argv[1] == "shell" && argv[2].startsWith("kill -2") ->
                 segments.lastOrNull()?.takeIf { it.done.count > 0 }?.finish(0)
-            argv[0] == "adb" && argv[1] == "pull" -> File(argv[3]).writeText("mp4:" + argv[2])
+            argv[0] == "adb" && argv[1] == "pull" -> mp4?.let { File(argv[3]).writeBytes(it) } ?: File(argv[3]).writeText("mp4:" + argv[2])
+            argv[0] == "adb" && argv.takeLast(2) == listOf("cat", "/proc/uptime") -> return uptime ?: ""
             argv[0] == "ffmpeg" -> {
                 if (!ffmpeg) throw java.io.IOException("ffmpeg: No such file or directory")
                 File(argv.last()).writeText("joined")
@@ -142,6 +147,76 @@ class VideoTest {
 
         assertEquals(12_500L, r.durationMs)
         assertEquals(1_020_000L - 12_500L, r.startedAtMs, "t=0 of the mp4 = the moment it was interrupted minus its length")
+        dir.deleteRecursively()
+    }
+
+    /** A file as screenrecord writes it, as far as the frame times go: [before] bytes of video, then the marks. */
+    private fun winscope(firstFrameElapsedUs: Long, v2: Boolean = true, legacy: Boolean = true, before: Int = 0): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun le(v: Long, bytes: Int) = repeat(bytes) { out.write((v shr (8 * it)).toInt() and 0xff) }
+        out.write(ByteArray(before) { 0x23 }) // '#', the mark's own first byte, all the way up to it
+        if (legacy) { out.write("#VV1NSC0PET1ME!#".toByteArray()); le(2, 4); le(firstFrameElapsedUs, 8); le(firstFrameElapsedUs + 16_000, 8) }
+        if (v2) { out.write("#VV1NSC0PET1ME2#".toByteArray()); le(2, 4); le(1_796_000_000_000_000_000L, 8); le(2, 4); le(firstFrameElapsedUs * 1000, 8); le((firstFrameElapsedUs + 16_000) * 1000, 8) }
+        out.write("moov".toByteArray())
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `the time of the first frame is read out of the mp4 — either mark, wherever it lies`() {
+        val dir = kotlin.io.path.createTempDirectory("simul-video").toFile()
+        fun at(bytes: ByteArray) = firstFrameElapsedMs(File(dir, "v.mp4").apply { writeBytes(bytes) })
+
+        assertEquals(2_627_511L, at(winscope(2_627_511_917L)))
+        assertEquals(2_627_511L, at(winscope(2_627_511_917L, legacy = false)), "the newer mark alone, in ns")
+        assertEquals(2_627_511L, at(winscope(2_627_511_917L, v2 = false)), "the older one alone, in µs")
+        // past the first read, and straddling the end of it
+        assertEquals(42L, at(winscope(42_000L, before = (1 shl 20) + 77)))
+        assertEquals(42L, at(winscope(42_000L, before = (1 shl 20) - 5)))
+        assertEquals(null, at("mp4 without the track".toByteArray()))
+        assertEquals(null, firstFrameElapsedMs(File(dir, "missing.mp4")))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `the recording's start is its first frame's own time — the device's clock placed on this one`() {
+        // the first frame was taken 2 627.5s after the device booted; the device now reads 2 640.0s, and here it is 1 020 000
+        val shell = FakeShell().apply { probe = "12.500\n"; mp4 = winscope(2_627_500_000L); uptime = "2640.00 1234.56\n" }
+        val rec = recorder(shell)
+        rec.start()
+        waitForSegments(shell, 1)
+        now = 1_020_000L
+        val dir = kotlin.io.path.createTempDirectory("simul-video").toFile()
+
+        val r = rec.stop(File(dir, "replay.mp4"))
+
+        // 12.5s before now on the device's clock — not `now − 12.5s of video`, which only happens to agree here
+        assertEquals(1_020_000L - 12_500L, r.startedAtMs)
+        dir.deleteRecursively()
+
+        // the length the file states is no part of it: a file that claims 9s starts where its first frame says
+        val other = FakeShell().apply { probe = "9.000\n"; mp4 = winscope(2_627_500_000L); uptime = "2640.00 1234.56\n" }
+        val rec2 = recorder(other)
+        now = 1_000_000L
+        rec2.start()
+        waitForSegments(other, 1)
+        now = 1_020_000L
+        val dir2 = kotlin.io.path.createTempDirectory("simul-video").toFile()
+        assertEquals(1_020_000L - 12_500L, rec2.stop(File(dir2, "replay.mp4")).startedAtMs)
+        dir2.deleteRecursively()
+    }
+
+    @Test
+    fun `a first frame that would lie outside the recording is not believed — the start is guessed from the end as before`() {
+        // the device's clock puts the first frame before the recorder was even started
+        val shell = FakeShell().apply { probe = "12.500\n"; mp4 = winscope(1_000_000L); uptime = "2640.00 1234.56\n" }
+        val rec = recorder(shell)
+        rec.start()
+        waitForSegments(shell, 1)
+        now = 1_020_000L
+        val dir = kotlin.io.path.createTempDirectory("simul-video").toFile()
+
+        assertEquals(1_020_000L - 12_500L + 0, rec.stop(File(dir, "replay.mp4")).startedAtMs)
+        assertTrue(shell.ran.any { it.takeLast(2) == listOf("cat", "/proc/uptime") })
         dir.deleteRecursively()
     }
 }

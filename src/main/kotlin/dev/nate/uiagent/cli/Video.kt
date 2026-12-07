@@ -6,6 +6,7 @@ import dev.nate.uiagent.device.adbCommand
 import dev.nate.uiagent.runProcess
 import dev.nate.uiagent.spawnProcess
 import java.io.File
+import java.io.RandomAccessFile
 
 /**
  * Records the device screen for the duration of a scenario with `adb shell screenrecord`.
@@ -17,9 +18,15 @@ import java.io.File
  * adb client would leave an mp4 without its moov atom, unreadable by anything.
  *
  * The recording is a timeline the report seeks into (click a step → the video jumps there),
- * so [stop] also returns where the mp4's t=0 sits on the wall clock: screenrecord takes a
- * moment to start, but it ends exactly when it is interrupted, so the start is anchored from
- * the end — `stoppedAt − duration` when ffprobe can read the duration, the spawn time otherwise.
+ * so [stop] also returns where the mp4's t=0 sits on the wall clock. screenrecord says so itself:
+ * it writes every frame's time on the device's elapsed-realtime clock into the mp4
+ * ([firstFrameElapsedMs]), and the device is asked what that clock reads now ([clockOffsetMs]).
+ * Without either — an Android from before that metadata, a device that does not answer — the
+ * start is guessed from the end, `stoppedAt − duration`, or is the spawn time. That guess was the
+ * only anchor once and was off by up to a second either way: the length an mp4 states ends one
+ * made-up frame interval after its last frame (the muxer gives the last frame the length of the
+ * one before), and a screen that stood still before the interrupt left no frame to say so — so a
+ * step's last frame in the report was the next step's (stone, 2026-12-08: 13 replays, −0.97s…+0.47s).
  */
 class ScreenRecorder(
     private val adbBin: String = "adb",
@@ -106,6 +113,7 @@ class ScreenRecorder(
             return Recording(emptyList(), spawnedAt, null)
         }
 
+        val clockOffset = clockOffsetMs()
         dest.parentFile?.mkdirs()
         val segments = synchronized(remotes) { remotes.toList() }
         val parts = mutableListOf<File>()
@@ -119,15 +127,30 @@ class ScreenRecorder(
             if (problem == null) problem = "nothing was recorded"
             return Recording(emptyList(), spawnedAt, null)
         }
+        val firstFrame = firstFrameElapsedMs(parts.first())
         val files = when {
             parts.size == 1 -> { if (parts[0] != dest) parts[0].renameTo(dest); listOf(dest) }
             else -> concat(parts, dest)
         }
         val duration = files.singleOrNull()?.let(::probeDurationMs)
-        // the end of the recording is the moment it was interrupted; the start is derived from it
-        val startedAt = if (duration != null) stoppedAt - duration else spawnedAt
+        // the first frame's own time, when the file and the device tell it — and it lies inside the recording
+        val told = firstFrame?.let { at -> clockOffset?.let { at + it } }?.takeIf { it in spawnedAt..stoppedAt }
+        val startedAt = told ?: if (duration != null) stoppedAt - duration else spawnedAt
         return Recording(files, startedAt, duration)
     }
+
+    /**
+     * Host wall clock minus the device's elapsed-realtime clock, in ms: `/proc/uptime` is that clock (boot time,
+     * sleep included, to 10ms). The answer is placed in the middle of its round trip, and of a few the quickest
+     * is kept — half of it is all the placing can be off by. Null when the device does not say.
+     */
+    private fun clockOffsetMs(): Long? = (1..3).mapNotNull {
+        val asked = clock()
+        val up = runCatching { run(adb("shell", "cat", "/proc/uptime"), 5_000) }.getOrNull()
+            ?.trim()?.substringBefore(' ')?.toDoubleOrNull() ?: return@mapNotNull null
+        val answered = clock()
+        (answered - asked) to ((asked + answered) / 2 - (up * 1000).toLong())
+    }.minByOrNull { it.first }?.second
 
     /** The playable length of [mp4] via ffprobe; null without ffprobe or when it cannot read the file. */
     fun probeDurationMs(mp4: File): Long? = runCatching {
@@ -152,3 +175,43 @@ class ScreenRecorder(
         return listOf(dest)
     }
 }
+
+/**
+ * When the first frame of a screenrecord [mp4] was taken, in ms on the device's elapsed-realtime clock — read out
+ * of the file. screenrecord writes the time of every frame into a track of its own, for Winscope to line the
+ * video up with its traces: `#VV1NSC0PET1ME2#`, a version (4 bytes), an offset to the wall clock (8), the frame
+ * count (4), then each frame in ns; and, on every Android that has either, the older `#VV1NSC0PET1ME!#`, the
+ * frame count (4), then each frame in µs. All little endian. Null when the file carries neither.
+ */
+internal fun firstFrameElapsedMs(mp4: File): Long? = runCatching {
+    val magic = "#VV1NSC0PET1ME".toByteArray(Charsets.US_ASCII)
+    RandomAccessFile(mp4, "r").use { f ->
+        fun le(bytes: Int): Long { var v = 0L; for (i in 0 until bytes) v = v or (f.read().toLong() and 0xff shl (8 * i)); return v }
+        val buf = ByteArray(1 shl 20)
+        var base = 0L
+        while (base < f.length()) {
+            f.seek(base)
+            val n = f.read(buf)
+            if (n < magic.size) break
+            var i = 0
+            while (i <= n - magic.size) {
+                if (buf[i] == magic[0] && magic.indices.all { buf[i + it] == magic[it] }) {
+                    f.seek(base + i + magic.size)
+                    val kind = f.read().toChar()
+                    f.read() // the closing '#'
+                    val perMs = when (kind) {
+                        '2' -> { f.skipBytes(12); 1_000_000L }
+                        '!' -> 1_000L
+                        else -> 0L
+                    }
+                    if (perMs > 0 && le(4) > 0) return@runCatching le(8) / perMs
+                }
+                i++
+            }
+            // a mark that straddles two reads is found on the next one
+            base += (n - magic.size + 1).coerceAtLeast(1)
+        }
+        null
+    }
+}.getOrNull()
+
