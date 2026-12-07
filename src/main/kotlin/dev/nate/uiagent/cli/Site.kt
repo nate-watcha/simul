@@ -5,7 +5,7 @@ import java.io.File
 /**
  * The HTML report of one run as pages (docs/ci.md): what the builder reads from a runs
  * directory and how it groups each scenario — by screen (its group directory), each scenario counted by
- * what it confirms ([Check]). Rendering lives in SitePages.kt.
+ * what it confirms ([Check]). Rendering starts in SitePages.kt.
  *
  * ```
  * .simul/reports/<stamp>/                  one `simul report`
