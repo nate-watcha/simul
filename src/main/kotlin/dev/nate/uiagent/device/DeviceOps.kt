@@ -1,6 +1,7 @@
 package dev.nate.uiagent.device
 
 import dev.nate.uiagent.ProcessError
+import dev.nate.uiagent.ProcessFailure
 import dev.nate.uiagent.ProcessTimeout
 import dev.nate.uiagent.runProcess
 import dev.nate.uiagent.runToFile
@@ -348,6 +349,24 @@ class AdbOps(
     fun installed(app: String): Boolean =
         runCatching { runProcess(adb("shell", "pm", "path", app)).lineSequence().any { it.startsWith("package:") } }.getOrDefault(false)
 
+    /**
+     * What to tell the person when the device answers and does not know [app], or null. Asked before a run on the one
+     * device there is: an app that is not on it was a `pm clear` (or a launch) that failed in every scenario's setup,
+     * which names a command and not the cause. A device that does not answer is not asked here — adb says why on
+     * stderr, and the device check reports that; `pm` itself exits 1 in silence for a package it does not know.
+     */
+    fun notInstalled(app: String): String? {
+        val known = try {
+            runProcess(adb("shell", "pm", "path", app)).lineSequence().any { it.startsWith("package:") }
+        } catch (e: ProcessFailure) {
+            if (e.stderr.isNotBlank()) return null
+            false
+        } catch (_: Exception) {
+            return null
+        }
+        return if (known) null else notInstalledMessage(app, serial)
+    }
+
     override fun dedicated(): Boolean =
         isEmulator() || runCatching { settingGet("global", DEDICATED_KEY) == "1" }.getOrDefault(false)
 
@@ -426,6 +445,14 @@ class AdbOps(
     }
 
     companion object {
+        fun notInstalledMessage(app: String, serial: String?): String = """
+            $app is not installed on the device${serial?.let { " ($it)" } ?: ""}
+              simul runs the build that is on the device — it does not install one:
+                - install a debug build of the app, e.g.  ./gradlew installDebug
+                - or correct `app` in .simul/config.yaml: it is the applicationId of that build, which for a debug
+                  build often carries a suffix (.debug, .dev)
+        """.trimIndent()
+
         /** `settings put global simul_device 1`: the mark of a physical device placed for simul (see [DeviceOps.dedicated]). */
         const val DEDICATED_KEY = "simul_device"
 
