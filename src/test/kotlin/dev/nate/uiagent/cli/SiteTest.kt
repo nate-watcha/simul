@@ -488,7 +488,7 @@ class SiteTest {
         val seen = activity.substringAfter("<section class=\"blk chg\">").substringBefore("</section>")
         assertTrue("다른 화면의 변경 반영" !in activity && activity.indexOf("<section class=\"blk chg\">") in 0 until activity.indexOf("<h3>이 화면에서</h3>"), "ahead of the screen's own")
         assertTrue("<h3><span class=cgt>변경 확인</span><span class=hn>1 · <b class=bad>실패 1</b></span></h3>" in seen &&
-            "<div class=\"in failed\"><i class=\"ic failed\">✕</i><a class=ip href=\"../작품 상세/_screen.html#comment\" title=\"이 변경을 하는 시나리오\">작품 상세 › <b>추가</b></a>" +
+            "<div class=\"in failed\"><i class=\"ic failed\">✕</i><a class=ip href=\"../작품 상세/comment.check1.html\" title=\"이 확인의 스텝과 영상\">작품 상세 › <b>추가</b></a>" +
             "<span class=it><b class=\"mn here\">나의왓챠-활동</b> 코멘트 영역 맨 앞에 나온다. <span class=to>member-empty 계정으로</span>" +
             "<br><span class=reason>녹화 때 있던 것이 화면에 없음: 방금 쓴 코멘트</span>" in seen, seen)
         val own = activity.substringAfter("<h3>이 화면에서</h3>")
@@ -521,7 +521,7 @@ class SiteTest {
         val line = home.split("<tbody").first { "나의왓챠-활동/_screen.html" in it }
         assertTrue("<code class=e>app://my</code> <span class=dim>→ 진입</span>" in line && "<td class=r>1 <b class=bad>· 실패 1</b></td><td class=r>1</td>" in line, line.take(900))
         assertTrue(line.startsWith(" class=\"g failed") && "<b class=\"bad\">2/3</b>" in line && "<tr class=\"sub failed\"" in line &&
-            "<a href=\"작품 상세/comment.html\">작품 상세 › 코멘트 추가와 삭제 › 추가 뒤 활동 탭</a>" in line, "the first page counts and lists the look under the screen it looked at: " + line.take(300))
+            "<a href=\"작품 상세/comment.check1.html\">작품 상세 › 코멘트 추가와 삭제 › 추가 뒤 활동 탭</a>" in line, "the first page counts and lists the look under the screen it looked at: " + line.take(300))
         val steps = File(day, "작품 상세/comment.html").readText()
         assertTrue("@나의왓챠-활동" !in home && "@나의왓챠-활동" !in content && "@나의왓챠-활동" !in steps, "a mention reads as the screen's name wherever it is not a link")
         assertTrue("나의왓챠-활동 코멘트 영역 맨 앞에 나온다." in steps)
@@ -590,7 +590,7 @@ class SiteTest {
         assertTrue("class=pk>부분" !in my, "a part's band is its name alone: the panel says it is one")
         assertTrue("이 부분에서" !in my, "a part's own checks carry no heading: the band of its panel names the part")
         assertTrue("</div><section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>" +
-            "<a class=ip href=\"../나의 왓챠/프로필 수정/_screen.html#link\" title=\"이 변경을 하는 시나리오\">프로필 수정 › <b>저장</b></a>" +
+            "<a class=ip href=\"../나의 왓챠/프로필 수정/link.check1.html\" title=\"이 확인의 스텝과 영상\">프로필 수정 › <b>저장</b></a>" +
             "<span class=it><b class=\"mn here\">프로필 헤더</b>의 링크가 바뀌어 있다.</span></div></div></section><section class=blk><div class=fl><details" in part, "at the head of the part, ahead of its own: " + part.take(900))
         // the screen's own scenarios sit between its parts and its tabs; a mention of a tab goes to the tab
         val own = my.substringAfter("<h3>이 화면에서</h3>").substringBefore("<section class=\"part tabpart\">")
@@ -671,7 +671,7 @@ class SiteTest {
         assertTrue("id=\"평가/포스터\"><summary><i class=\"ic passed\">✓</i><b class=fn>포스터</b><span class=fs>누르면 그 작품의 상세로 간다.</span>" in rated &&
             "id=\"평가/헤더\"><summary><i class=\"ic passed\">✓</i><b class=fn>헤더</b>" in rated, rated.take(1200))
         // the look from the other screen is the component's check: a line of 변경 확인 at the head of the component it names
-        assertTrue("<span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a>" +
+        assertTrue("<span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i><a class=ip href=\"../작품상세/rating.check1.html\" title=\"이 확인의 스텝과 영상\">작품상세 › <b>평가</b></a>" +
             "<span class=it><b class=\"mn here\">평가</b> 맨 앞에 나온다.</span></div></div></section><section class=blk><div class=fl><details class=\"ft passed\" id=\"평가/포스터\">" in rated, rated.take(1500))
         assertTrue("blk chg" !in page.substringBefore("<section class=part id=\"s:평가\">").substringAfter("</nav>") && "blk chg" !in page.substringAfter("<section class=part id=\"s:재감상\">") && "평가 뒤 활동 탭" !in page.substringAfter("</nav>"),
             "nowhere else on the page, and by what was done rather than the name of the section that looked")
@@ -857,17 +857,17 @@ class SiteTest {
         // what another screen changed that shows here is this place's check: a line of 변경 확인 at the head of the place,
         // by the screen and what was done there. One seen in one mode says the mode and goes when the page shows
         // another — the block with it, where every line is that mode's
-        val after = "<a class=ip href=\"../작품상세/_screen.html#rating\" title=\"이 변경을 하는 시나리오\">작품상세 › <b>평가</b></a><span class=it>"
+        fun after(section: Int) = "<a class=ip href=\"../작품상세/rating.check$section.html\" title=\"이 확인의 스텝과 영상\">작품상세 › <b>평가</b></a><span class=it>"
         val home = page.substringAfter("id=\"s:홈\"").substringBefore("role=tabpanel")
         assertTrue("<section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>2</span></h3><div class=ways>" +
-            "<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>$after<i class=\"mc m0\">본인</i><b class=\"mn here\">홈</b> 맨 앞에 나온다.</span></div>" +
-            "<div class=\"in passed\" data-m=1><i class=\"ic passed\">✓</i>$after<i class=\"mc m1\">타인</i><b class=\"mn here\">홈</b> 에도 나온다.</span></div></div></section>" in home, "its entry names the other mode: $home")
+            "<div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>${after(1)}<i class=\"mc m0\">본인</i><b class=\"mn here\">홈</b> 맨 앞에 나온다.</span></div>" +
+            "<div class=\"in passed\" data-m=1><i class=\"ic passed\">✓</i>${after(2)}<i class=\"mc m1\">타인</i><b class=\"mn here\">홈</b> 에도 나온다.</span></div></div></section>" in home, "its entry names the other mode: $home")
         assertTrue(home.indexOf("blk chg") in 0 until home.indexOf("<div class=fl>") && "평가 뒤 홈" !in home && "남이 보면" !in home, "ahead of the place's own, and not by the name of the section that looked")
         val bar = page.substringAfter("id=\"s:상단_바\"").substringBefore("<section class=part")
-        assertTrue("<section class=\"blk chg\" data-m=0><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>$after<i class=\"mc m0\">본인</i><b class=\"mn here\">상단 바</b> 알림에 점이 붙는다.</span></div></div></section>" in bar, bar)
+        assertTrue("<section class=\"blk chg\" data-m=0><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\" data-m=0><i class=\"ic passed\">✓</i>${after(3)}<i class=\"mc m0\">본인</i><b class=\"mn here\">상단 바</b> 알림에 점이 붙는다.</span></div></div></section>" in bar, bar)
         // seen in no one mode: the line says none and stays in every mode
         val header = page.substringAfter("id=\"s:프로필_헤더\"").substringBefore("</section></section>")
-        assertTrue("다른 화면의 변경 반영" !in page && "<section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>$after<b class=\"mn here\">프로필 헤더</b> 숫자가 는다.</span></div></div></section>" in header, header.take(900))
+        assertTrue("다른 화면의 변경 반영" !in page && "<section class=\"blk chg\"><h3><span class=cgt>변경 확인</span><span class=hn>1</span></h3><div class=ways><div class=\"in passed\"><i class=\"ic passed\">✓</i>${after(4)}<b class=\"mn here\">프로필 헤더</b> 숫자가 는다.</span></div></div></section>" in header, header.take(900))
         // where it is written, the scenario is what happens on that screen
         val rating = File(day, "작품상세/_screen.html").readText()
         assertTrue("<span class=\"fla passed\">평가</span><i class=flr aria-hidden=true>→</i><span class=\"flm\">변경 확인 <b>4</b></span></span></span><span class=ckn>확인 1</span>" in rating && "평가 뒤 홈" !in rating && "남이 보면" !in rating, rating.substringAfter("이 화면에서").take(600))
