@@ -297,19 +297,23 @@ class RunnerTest {
     // ------------------------------------------------------------------ why a step passed
 
     @Test
-    fun `after a step passes the model is asked which line of the screen shows it — the trace keeps the element, and a replay reports it without asking`() {
+    fun `a passed step is asked which line of the screen shows it, once the last step is done — the trace keeps the element, and a replay reports it without asking`() {
+        val order = mutableListOf<String>()
         val h = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { c, text ->
+            order += "step"
             if (text.startsWith("Tap")) c.tap("웹툰")
             ScenarioSession.Verdict(true, "ok")
         }
         val screens = mutableListOf<String>()
         // the line whose element is "웹툰 홈": what the tap made appear
-        h.executor.pointer = { _, numbered -> screens += numbered; numbered.lines().indexOfFirst { "웹툰 홈" in it } + 1 }
+        h.executor.pointer = { _, numbered -> order += "why"; screens += numbered; numbered.lines().indexOfFirst { "웹툰 홈" in it } + 1 }
 
         val recorded = h.runner.run(scenario, trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.PASSED, recorded.status)
         assertEquals(listOf("웹툰 홈", "웹툰 홈"), recorded.steps.map { it.pointHandle })
+        // not between two steps: the question is a prompt of its own, and a server holding the scenario's conversation would drop it for it
+        assertEquals(listOf("step", "step", "why", "why"), order)
         assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
         val trace = assertNotNull(recorded.updatedTrace)
         assertEquals(listOf("웹툰 홈", "웹툰 홈"), trace.steps.map { it.because?.ref })

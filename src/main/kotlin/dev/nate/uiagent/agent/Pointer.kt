@@ -6,8 +6,10 @@ import ai.koog.prompt.llm.LLModel
 import kotlinx.coroutines.runBlocking
 
 /**
- * Not a gate and not in the trace: for the report. After a step passed, a question of its own: which ONE line of the
- * screen shows it? The judge is not asked — what is appended to its work it reads badly (the `::` clause under a
+ * Not a gate: for the report, and kept in the trace so a replay's report has it too. A passed step gets a question
+ * of its own: which ONE line of the screen shows it? It is asked when the scenario's last step is done, not between
+ * two steps — it carries none of the conversation, and a server that keeps one prefix warm would drop the scenario's
+ * for it. The judge is not asked — what is appended to its work it reads badly (the `::` clause under a
  * diff was mostly ignored, and a `because` argument of report() came back as a sentence in 43 of 102 steps), while a
  * question that is the whole of a call it answers. The screen is given with line numbers and the answer is a number,
  * so there is nothing to copy wrong, and a line that is a group (a dialog, a card, a list) is a region.

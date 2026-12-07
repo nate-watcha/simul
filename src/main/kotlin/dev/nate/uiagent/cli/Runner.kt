@@ -297,6 +297,9 @@ class ScenarioRunner(
         // A trace step is found by its section and its place in it (by its place alone without sections).
         val oldBySection = trace?.steps?.groupBy { it.section }
         val newSteps = mutableListOf<TraceStep>()
+        /** The questions the passed steps left ([WhyAsk]), each with where its answer goes: the step's report, and its trace step if it has one. */
+        val asks = mutableListOf<Triple<Int, Int?, WhyAsk>>()
+        toAsk = null
         /** Did the part before this one touch the device? A preparation that found nothing to do leaves the entry screen as it was. */
         var touched = true
         /** The gesture count when the preparation last started the app over: nothing after it means the entry screen is as a section needs it. */
@@ -404,6 +407,8 @@ class ScenarioRunner(
                 }
                 reports += done
                 log("  step $n: ${renderResult(done, controller.meter.cost - stepCost0)}")
+                val ask = toAsk.also { toAsk = null }
+                var kept: Int? = null
                 if (done.status == StepStatus.FAILED) { broke = true; if (failedAt == null) failedAt = n }
                 else if (!part.preparation) {
                     if (done.mode == "replay" && n in coordDirtySteps) coordDirty = true
@@ -411,7 +416,9 @@ class ScenarioRunner(
                     newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned },
                         unverifiable = done.status == StepStatus.UNVERIFIABLE,
                         because = done.pointHandle?.let { Because(it, done.pointBounds, done.pointInside) }))
+                    kept = newSteps.lastIndex
                 }
+                if (ask != null) asks += Triple(reports.lastIndex, kept, ask)
             }
             touched = !part.preparation || controller.meter.cost.gestures > (freshAt ?: gestures0)
             close(if (broke) StepStatus.FAILED else StepStatus.PASSED)
@@ -419,6 +426,18 @@ class ScenarioRunner(
                 if (!part.looksElsewhere) stop = true
                 else if (pi < parts.lastIndex) log("  section '${part.title}' looked at another screen and failed — the sections after it run")
             }
+        }
+
+        // the steps are done and so is their conversation: now the passed ones are asked what showed it
+        if (asks.isNotEmpty()) {
+            val asked0 = System.currentTimeMillis()
+            for ((at, kept, ask) in asks) {
+                val told = pointed(reports[at], ask)
+                reports[at] = told
+                if (kept != null && told.pointHandle != null)
+                    newSteps[kept] = newSteps[kept].copy(because = Because(picks.template(told.pointHandle), told.pointBounds, told.pointInside))
+            }
+            log("  why: ${asks.size} passed step${if (asks.size == 1) "" else "s"} asked, ${reports.count { it.pointHandle != null }} pointed at the screen (${secs(System.currentTimeMillis() - asked0)})")
         }
 
         val status = if (failedAt != null) StepStatus.FAILED else StepStatus.PASSED
@@ -585,8 +604,7 @@ class ScenarioRunner(
         // a step that only looked and could not tell saw nothing a replay could hold it by: the quoted labels being on
         // screen is not what it asked
         val told = status != StepStatus.UNVERIFIABLE || acted
-        // after a pass, a call of its own asks which line of the screen shows it ([pointAt]) — for the report, never a gate
-        var line: Int? = null
+        // a passed step is asked which line of the screen shows it ([pointAt]) — when the scenario is over, see [WhyAsk]
         if (status == StepStatus.PASSED && after.isNotEmpty()) {
             val diff = computeDiff(before, after, controller.volatileKeys)
             val added = diff.added.map { it.id }.toSet()
@@ -595,14 +613,31 @@ class ScenarioRunner(
             val screen = after.mapIndexed { i, e ->
                 "%3d %s %s%s".format(i + 1, if (e.id in added) "+" else if (e.id in changed) "~" else " ", "  ".repeat(depths[i]), elementJson(e))
             }.joinToString("\n")
-            line = llm.point(text, reason ?: "", screen, after.size)
+            toAsk = WhyAsk(text, reason ?: "", screen, after)
         }
-        val picked = line?.takeIf { it > 0 }?.let { after[it - 1] }
         return StepReport(n, text, status, "llm", recorder.actions.toList(), if (told) ev.appeared else emptyList(),
             reason, 0, recorder.screenshots.toList(), stateEvidence = if (told) ev.states else emptyList(), llm = verdict.llm,
-            marks = recorder.marks.toList(), expectedEvidence = anchors,
+            marks = recorder.marks.toList(), expectedEvidence = anchors)
+    }
+
+    /**
+     * What a passed step leaves to be asked: which line of [screen] — the numbered screen it ended on — shows it.
+     * It is a prompt of its own, with none of the scenario's conversation in it, so it is not sent between two steps:
+     * a server that keeps one conversation's prefix warm (a llama-server with one slot) would drop the scenario's for
+     * it, and the next step would read the whole conversation again. The questions wait until the last step is done.
+     */
+    private class WhyAsk(val step: String, val reason: String, val screen: String, val elements: List<dev.nate.uiagent.LogicalElement>)
+
+    /** The question the step that just ran left ([runLlmStep]); taken by the step loop. */
+    private var toAsk: WhyAsk? = null
+
+    /** [ask] answered: the step's report with the element the model pointed at — for the report and the trace, never a gate. */
+    private fun pointed(report: StepReport, ask: WhyAsk): StepReport {
+        val line = llm.point(ask.step, ask.reason, ask.screen, ask.elements.size)
+        val picked = line?.takeIf { it > 0 }?.let { ask.elements[it - 1] }
+        return report.copy(
             pointLine = line, pointHandle = picked?.let(::handleOf), pointBounds = picked?.bounds,
-            pointInside = picked?.let { p -> generateSequence(listOf(p.id)) { ids -> after.filter { it.parentId in ids }.map { it.id }.ifEmpty { null } }.drop(1).sumOf { it.size } } ?: 0)
+            pointInside = picked?.let { p -> generateSequence(listOf(p.id)) { ids -> ask.elements.filter { it.parentId in ids }.map { it.id }.ifEmpty { null } }.drop(1).sumOf { it.size } } ?: 0)
     }
 
     /**
