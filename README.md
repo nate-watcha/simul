@@ -99,7 +99,7 @@ This creates:
 Try it before writing anything — with your app open on the emulator:
 
 ```bash
-simul 'Tap the "Settings" button'
+simul 'Tap the Settings button'
 ```
 
 ### 5. Write a scenario
