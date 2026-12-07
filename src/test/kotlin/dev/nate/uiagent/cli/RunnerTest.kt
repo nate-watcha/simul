@@ -263,6 +263,37 @@ class RunnerTest {
         assertEquals(1, wrong.count)
     }
 
+    // ------------------------------------------------------------------ a step the screen cannot answer
+
+    @Test
+    fun `a check the model cannot judge from the screen is neither passed nor failed — the scenario goes on, and a replay says the same`() {
+        val asks = scenario.copy(steps = listOf("Tap the \"웹툰\" tab", "Verify every title in the list is a webtoon", "Verify \"웹툰 홈\" is shown"))
+        val h = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { c, text ->
+            when {
+                text.startsWith("Tap") -> { c.tap("웹툰"); ScenarioSession.Verdict(true, "ok") }
+                "webtoon" in text -> ScenarioSession.Verdict(false, "the screen does not say what kind a title is", unverifiable = true)
+                else -> ScenarioSession.Verdict(true, "ok")
+            }
+        }
+
+        val recorded = h.runner.run(asks, trace = null, mode = RunMode.LLM)
+
+        assertEquals(StepStatus.PASSED, recorded.status, "the app did nothing wrong")
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.UNVERIFIABLE, StepStatus.PASSED), recorded.steps.map { it.status })
+        assertEquals("the screen does not say what kind a title is", recorded.steps[1].reason)
+        val trace = assertNotNull(recorded.updatedTrace)
+        assertEquals(listOf(false, true, false), trace.steps.map { it.unverifiable })
+        assertTrue(trace.steps[1].evidence.isEmpty() && trace.steps[1].stateEvidence.isEmpty(), "nothing was seen that a replay could hold it by")
+
+        val again = Harness(FakeDevice(screenA, screenA, screenB, screenB)) { _, _ -> error("a replay asks no model") }
+        val replayed = again.runner.run(asks, trace = trace, mode = RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, replayed.status)
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.UNVERIFIABLE, StepStatus.PASSED), replayed.steps.map { it.status })
+        assertEquals(UNVERIFIABLE_IN_RECORDING, replayed.steps[1].reason)
+        assertNull(replayed.updatedTrace, "a replay writes no trace")
+    }
+
     // ------------------------------------------------------------------ device settings
 
     @Test

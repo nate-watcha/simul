@@ -67,7 +67,11 @@ class ScenarioSession(
     preparation: Boolean = false,
 ) {
     /** [llm]: what the step cost in model calls, time and tokens; null for executors that never consult the model. */
-    data class Verdict(val passed: Boolean, val reason: String, val llm: LlmStats? = null)
+    /**
+     * [unverifiable]: the model answered that the screen cannot say what the step asks ([DeviceController.UNVERIFIABLE]) —
+     * not [passed], and not a failure of the app either.
+     */
+    data class Verdict(val passed: Boolean, val reason: String, val llm: LlmStats? = null, val unverifiable: Boolean = false)
 
     private val sessionId = "scenario-" + UUID.randomUUID()
     private val gate = StepGate()
@@ -152,7 +156,7 @@ class ScenarioSession(
             val v = controller.verdict
             val llm = turns.stats
             when {
-                v != null -> Verdict(v.status == "PASSED", v.reason, llm)
+                v != null -> Verdict(v.status == "PASSED", v.reason, llm, unverifiable = v.status == DeviceController.UNVERIFIABLE)
                 turns.turns >= maxTurnsPerStep -> Verdict(false, "no report() within $maxTurnsPerStep turns", llm)
                 else -> Verdict(false, "no report() — agent said: ${said.take(120)}", llm)
             }

@@ -85,6 +85,39 @@ class SiteTest {
     }
 
     @Test
+    fun `a step the model could not judge is shown as neither passed nor failed, and its scenario is gathered on the first page to be rewritten`() {
+        val dir = File(runs, "2026-12-08/search/kind").apply { mkdirs() }
+        listOf(screenA, screenB).forEachIndexed { i, els ->
+            LayoutJson.write(els, File(dir, "layout/0${i + 1}.json"))
+            ImageIO.write(BufferedImage(72, 128, BufferedImage.TYPE_INT_RGB), "png", File(dir, "steps/0${i + 1}.png").also { it.parentFile.mkdirs() })
+        }
+        // the replay only knows that the recording could not tell; the recording beside it (record/) has the model's words
+        val meta = ResultJson.Meta("search", "kind", null, "search/kind.md", "종류 칩", "nate", "칩을 누르면 그 종류만 남는다.", "2026-10-14",
+            ResultJson.Env("4.21.0", "sdk_gphone64", "1.0.1", null), setup = ResultJson.Setup("app://search", false, null))
+        val steps = listOf(step(1, StepStatus.PASSED), step(2, StepStatus.UNVERIFIABLE, UNVERIFIABLE_IN_RECORDING))
+        val r = ScenarioRunResult("kind", StepStatus.PASSED, steps, null, 2000, startedAtMs = 1_792_000_000_000L, reportDir = dir)
+        ResultJson.write(r, "replay", meta, dir)
+        val recDir = File(runs, "2026-12-08/record/search/kind").apply { mkdirs() }
+        val said = listOf(step(1, StepStatus.PASSED), step(2, StepStatus.UNVERIFIABLE, "the screen does not say what kind a title is"))
+        ResultJson.write(ScenarioRunResult("kind", StepStatus.PASSED, said, null, 2000, startedAtMs = 1_792_000_000_000L, reportDir = recDir), "llm", meta, recDir)
+        val read = assertNotNull(ResultJson.read(File(dir, "result.json")))
+        assertEquals("PASSED", read.status, "the app did nothing wrong")
+        assertEquals(listOf("PASSED", "UNVERIFIABLE"), read.steps.map { it.status })
+        val day = File(runs, "2026-12-08")
+
+        assertEquals("passed 1", SitePages.build(day, day).counts())
+        val home = File(day, "index.html").readText()
+        assertTrue("<span class=\"chip big unsure\">unverifiable 1</span>" in home, "beside the verdict, not inside the passed count's silence")
+        assertTrue("<h2>Scenarios to rewrite</h2>" in home && "the screen does not say what kind a title is" in home && "href=\"search/kind.html\"" in home)
+        val page = File(day, "search/kind.html").readText()
+        assertTrue("<div class=\"step unsure" in page && "unverifiable · the screen does not say what kind a title is" in page, "the step says why, in its own colour")
+
+        SitePages.build(day, day, KO)
+        val ko = File(day, "index.html").readText()
+        assertTrue("판단 불가 1</span>" in ko && "<h2>고칠 시나리오</h2>" in ko)
+    }
+
+    @Test
     fun `a trace replayed on another OS version than it was recorded on says so on its page, small`() {
         scenario("2026-11-27", "share", "other", null, StepStatus.FAILED, listOf(screenA, screenB), os = "API 35", traceOs = "API 37")
         scenario("2026-11-27", "share", "same", null, StepStatus.PASSED, listOf(screenA, screenB), os = "API 35", traceOs = "API 35")

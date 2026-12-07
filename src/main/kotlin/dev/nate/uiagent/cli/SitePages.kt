@@ -87,6 +87,8 @@ object SitePages {
         tx = opts.text
         val run = Site.load(runDir)
         val rows = Site.classify(run, tx.entry)
+        // a replay only repeats that the recording could not tell; why it could not is what the model said then
+        unsureWhy = rows.flatMap { row -> row.recording?.steps.orEmpty().filter { it.status == "UNVERIFIABLE" && it.reason != null }.map { (row.id to it.n) to it.reason!! } }.toMap()
         val screens = plant(rows)
         out.mkdirs()
         val frames = rows.associate { it.id to (it.recordTimeline?.let { rec -> copyRecordFrames(rec, out, opts) } ?: RecordFrames.NONE) }
@@ -99,6 +101,10 @@ object SitePages {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** Why a step was UNVERIFIABLE as the recording's model said it, by scenario id and step — set by [build]. */
+    private var unsureWhy: Map<Pair<String, Int>, String> = emptyMap()
+    private fun whyUnsure(r: ResultJson.Result, s: ResultJson.Step) = unsureWhy[r.id to s.n] ?: s.reason ?: ""
 
     /** The words of the pages being built ([Options.text]) — set by [build], like [known] and [tree]. */
     private var tx: ReportText = ReportText.En
@@ -164,7 +170,7 @@ object SitePages {
     private fun chip(kind: Site.Kind, text: String = tx.kind(kind)) = "<span class=\"chip ${kind.cls}\">${esc(text)}</span>"
     private fun avatar(owner: String?) = owner?.let { "<span class=owner><span class=avatar>${esc(it.take(1).uppercase())}</span>${esc(it)}</span>" } ?: ""
     private fun nn(n: Int) = n.toString().padStart(2, '0')
-    private fun cls(status: String) = when (status) { "PASSED" -> "passed"; "FAILED" -> "failed"; else -> "skipped" }
+    private fun cls(status: String) = when (status) { "PASSED" -> "passed"; "FAILED" -> "failed"; "UNVERIFIABLE" -> "unsure"; else -> "skipped" }
     /** One cell per step, coloured by its status — the scenario's shape at a glance. */
     private fun strip(steps: List<ResultJson.Step>) =
         "<span class=\"strip wide\">" + steps.joinToString("") { "<i class=\"${cls(it.status)}\" title=\"${it.n}. ${attr(it.text)}\"></i>" } + "</span>"
@@ -325,7 +331,7 @@ object SitePages {
     private fun humanReason(reason: String?): String = reason?.let {
         Regex("^replay broken: evidence not on screen: (.+)$").find(it)?.let { m -> tx.evidenceGone(m.groupValues[1]) } ?: it
     } ?: "failed"
-    private fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; else -> "–" }}</i>"
+    private fun icon(status: String) = "<i class=\"ic ${cls(status)}\">${when (status) { "PASSED" -> "✓"; "FAILED" -> "✕"; "UNVERIFIABLE" -> "?"; else -> "–" }}</i>"
     /** One cell per check read on [screens], a scenario's together — the shape of a screen (or of the run) at a glance. */
     private fun cells(screens: List<Site.Screen>) = "<span class=cells>" + Site.rowsOf(screens).joinToString("") { row ->
         "<span title=\"${attr(row.result.title)}\">" + row.own.joinToString("") { "<i class=\"${cls(it.status)}\"></i>" } + "</span>"
@@ -603,6 +609,9 @@ object SitePages {
         sb.append("<span class=\"chip big passed\">${tx.passed} ${passed.size}</span>")
         val recFailed = rows.count { it.recordFailed }
         if (recFailed > 0) sb.append("<span class=\"chip big failed\">${tx.recordFailed} $recFailed</span>")
+        // steps that ask what the screen does not say: they fail no scenario, and are not left to be counted as passed
+        val unsure = rows.mapNotNull { row -> row.result.steps.filter { it.status == "UNVERIFIABLE" }.takeIf { it.isNotEmpty() }?.let { row to it } }
+        if (unsure.isNotEmpty()) sb.append("<span class=\"chip big unsure\">${tx.unverifiable} ${unsure.sumOf { it.second.size }}</span>")
         sb.append("</div></div>")
         sb.append("<div class=gsum>${tx.summaryLine(total, ok, rows.count { !it.isEntry }, screens.size, esc(humanDuration(wall)))}</div>")
         sb.append("<div class=gcells>${screens.joinToString("") { cells(it.onPage) }}</div></header>")
@@ -624,6 +633,18 @@ object SitePages {
             sb.append("</div>")
         }
         sb.append("</section>")
+
+        // ---- what has to be rewritten: not the app's failures, the scenarios'
+        if (unsure.isNotEmpty()) {
+            sb.append("<section><div class=sh><h2>${tx.toRewrite}</h2><span class=dim>${tx.nItems(unsure.size)} · ${tx.toRewriteNote}</span></div><div class=fix>")
+            for ((row, steps) in unsure) {
+                val r = row.result
+                sb.append("<div class=fx>${icon("UNVERIFIABLE")}<div><a href=\"${attr(pageOf(r))}\"><b>${esc(pathName(r.feature))} › ${titleOf(row)}</b></a>")
+                for (s in steps) sb.append("<div class=mono>${noOf(r, s)}. ${stepText(s.text)}</div><div class=fxw>${esc(whyUnsure(r, s))}</div>")
+                sb.append("</div></div>")
+            }
+            sb.append("</div></section>")
+        }
 
         // ---- the whole run, by screen
         sb.append("<section><div class=sh><h2>${tx.allScreens}</h2><span class=dim>${tx.screens} ${screens.size} · ${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.clickScreenHint}</span>")
@@ -1218,6 +1239,7 @@ object SitePages {
         for (s in steps) {
             sb.append("<li class=\"${cls(s.status)}${if (s.status == "PASSED" && verifies(s.text)) " v" else ""}\">${stepText(s.text)}")
             if (s.status == "FAILED") sb.append("<br><span class=why>${esc(humanReason(s.reason))}</span>")
+            if (s.status == "UNVERIFIABLE") sb.append("<br><span class=\"why unsure\">${esc(tx.unverifiable)}</span>")
             sb.append("</li>")
         }
         sb.append("</ol>")
@@ -1634,6 +1656,7 @@ object SitePages {
             prep && s.status != "SKIPPED" -> tx.kindPrep
             s.actions.isNotEmpty() -> tx.kindAction
             s.status == "PASSED" -> tx.kindCheck
+            s.status == "UNVERIFIABLE" -> "?"
             s.status == "FAILED" -> "✕"
             else -> "–"
         }
@@ -1649,6 +1672,8 @@ object SitePages {
             else -> when (s.status) {
             "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0)
             "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
+            // neither: the screen does not say what the step asks — the reason is what it lacks
+            "UNVERIFIABLE" -> target + "${esc(tx.unverifiable)} · ${esc(whyUnsure(r, s))}"
             else -> "SKIPPED"
             }
         })
@@ -1983,7 +2008,7 @@ $EV_JS
         .progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
         details.replaysec{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}details.replaysec summary{cursor:pointer;font-weight:500;font-size:13px}details.replaysec .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px}
         .step.setup{cursor:default;border-style:dashed;border-color:var(--line2)}.step.setup .icon{background:var(--chipbg);color:var(--dim)}
-        .step .kind{flex-shrink:0;align-self:flex-start;box-sizing:border-box;min-width:40px;padding:0 6px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line2);color:var(--ink2)}.step.failed>.line .kind{background:var(--fail);border-color:var(--fail);color:var(--onfail)}.step.skipped .kind{color:var(--faint)}.step.setup>.line .kind{border-style:dashed;color:var(--dim)}
+        .step .kind{flex-shrink:0;align-self:flex-start;box-sizing:border-box;min-width:40px;padding:0 6px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line2);color:var(--ink2)}.step.failed>.line .kind{background:var(--fail);border-color:var(--fail);color:var(--onfail)}.step.skipped .kind{color:var(--faint)}.step.unsure>.line .kind{background:var(--warnbg);border-color:var(--warn);color:var(--warnfg)}.step.unsure .meta{color:var(--warnfg)}.step.setup>.line .kind{border-style:dashed;color:var(--dim)}
         .step{overflow:hidden}.step .chk{margin:12px -14px 0;padding:11px 14px 11px 11px;border-top:1px solid var(--line);border-left:3px solid transparent;background:color-mix(in srgb,var(--okbg) 55%,var(--card))}.step .chk+.chk{margin-top:0}.step .chk:last-child{margin-bottom:-12px}.step .chk .kind{background:var(--ok);border-color:var(--ok);color:var(--onfg)}
         .step .sub[data-step]{cursor:pointer}.step .chk:has(.sub.on){background:var(--okbg);border-left-color:var(--ok)}.step>.line:has(.kind)+details.events,.step .chk details.events{margin-left:52px}
         .evbox{position:absolute;box-sizing:border-box;border:3px solid #12C27A;border-radius:4px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.5)}.evbox b{position:absolute;left:-3px;bottom:100%;white-space:nowrap;background:#12C27A;color:#04130C;font:600 11.5px/1.6 'IBM Plex Mono',ui-monospace,Menlo,monospace;padding:0 7px;border-radius:4px 4px 0 0}.evbox.r b{left:auto;right:-3px}.evbox.low b{bottom:auto;top:100%;border-radius:0 0 4px 4px}
@@ -2009,7 +2034,8 @@ $EV_JS
         .gate{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}.gate .grow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.gate h1{font-size:30px}.gate.failed h1{color:var(--fail)}.gate.passed h1{color:var(--ok)}.gate .chips{display:flex;gap:8px;flex-wrap:wrap}
         .gsum{color:var(--dim);font-size:13px}.gcells{display:flex;flex-wrap:wrap;gap:4px 9px}.gcells i{height:16px}
         .cells{display:inline-flex;flex-wrap:wrap;gap:3px 5px;vertical-align:middle}.cells span{display:inline-flex;gap:1px}.cells i{display:block;width:8px;height:13px;border-radius:2px;background:var(--line2)}.cells i.passed{background:var(--ok)}.cells i.failed{background:var(--fail)}
-        .ic{flex-shrink:0;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-style:normal;background:var(--okbg);color:var(--okfg)}.ic.failed{background:var(--fail);color:var(--onfail)}.ic.skipped{background:var(--chipbg);color:var(--faint)}
+        .ic{flex-shrink:0;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-style:normal;background:var(--okbg);color:var(--okfg)}.ic.failed{background:var(--fail);color:var(--onfail)}.ic.skipped{background:var(--chipbg);color:var(--faint)}.ic.unsure{background:var(--warnbg);color:var(--warnfg)}.chip.unsure{color:var(--warnfg);background:var(--warnbg)}
+        .fix{display:flex;flex-direction:column;gap:10px}.fx{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px}.fx a{color:inherit;text-decoration:none}.fx a:hover{text-decoration:underline}.fx .mono{margin-top:4px}.fxw{font-size:12.5px;color:var(--warnfg)}.strip i.unsure,.segments i.unsure{background:var(--warn)}
         code.e{background:var(--code);padding:1px 6px;border-radius:4px;font-size:12px;overflow-wrap:anywhere}.bad{color:var(--failfg);font-weight:600}.note{font-size:13px}
         .todo{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}.frow{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;padding:12px 16px;border-top:1px solid var(--line);align-items:start}.frow:first-child{border-top:0}
         .frow .shot{display:block;width:52px;border-radius:6px;overflow:hidden;border:1px solid var(--line2);background:var(--chipbg)}.frow .shot img{display:block;width:100%}.frow .shot.empty{aspect-ratio:9/19}.frow .shot.none{border:0;background:none}
@@ -2045,7 +2071,7 @@ $EV_JS
         .fb{padding:0 0 12px 30px;display:flex;flex-direction:column;gap:2px}.fb>ol.st{margin-left:0}.fb p.reason,.fb p.dim{margin:0 0 4px}.fm{font-size:12px;color:var(--faint);margin-top:4px}
         .spd{margin:0 0 4px;color:var(--ink2);max-width:70ch;line-height:1.65}.prep{margin:0 0 4px;font-size:12.5px;color:var(--faint);border-left:2px dashed var(--line2);padding-left:10px}
         .ft.skipped .fn,.ft.skipped .fs{color:var(--dim)}.ckn{font-size:12px;color:var(--faint);white-space:nowrap}.ckn::after{content:' ▸'}details[open]>summary>.ckn::after{content:' ▾'}
-        ol.st{margin:4px 0 10px 28px;padding:10px 12px 10px 34px;background:var(--panel);border-radius:8px;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:3px}ol.st li.v{color:var(--fg);font-weight:500}ol.st li.failed{color:var(--failfg)}ol.st li.skipped{color:var(--faint)}
+        ol.st{margin:4px 0 10px 28px;padding:10px 12px 10px 34px;background:var(--panel);border-radius:8px;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:3px}ol.st li.v{color:var(--fg);font-weight:500}ol.st li.failed{color:var(--failfg)}ol.st li.skipped{color:var(--faint)}ol.st li.unsure{color:var(--warnfg)}ol.st .why.unsure{background:var(--warnbg)}
         ol.st .why{display:inline-block;font-weight:400;font-size:12.5px;background:var(--failbg);border-radius:4px;padding:2px 8px;margin-top:2px}
         .grp{border-top:1px solid var(--line);padding:10px 0 12px;display:flex;flex-direction:column;gap:6px;min-width:0;scroll-margin-top:12px}.grp:first-child{border-top:0}
         .gh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.gh .ic{align-self:center}.gh .gt{font-size:13px;color:var(--dim)}.grp.failed>.gh .fn{color:var(--failfg)}

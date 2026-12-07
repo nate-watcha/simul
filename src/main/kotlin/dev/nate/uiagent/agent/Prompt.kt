@@ -38,10 +38,9 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 
 ## Judging an action
 
-- An action is done for something. When the command says what ("Tap "Sort" to open the sort sheet", "… 눌러 시트를 연다"), that is what the diff has to show. When it only names the action ("Tap "Light""), decide what a user who does that to that element expects: a toggle turns on, a tab shows its content, a button opens its screen or a sheet of choices.
-- PASSED when the diff shows it. FAILED when nothing changed, or when what changed is not what the action is for: another screen opened, another item got selected.
-- What the diff shows is all this command did. If it is a step toward what you expected and not yet the whole of it (a sheet of choices opened where you expected the list to change), that is how the app does it: the step PASSED, and the commands that follow do the rest.
-- NEVER act again to bring about what you expected, or to find out more: no choosing in a sheet, no confirming, no tapping into an item to see what it is, no scrolling, no going back.
+- When the command says what the action is for ("Tap "Sort" to open the sort sheet", "… 눌러 시트를 연다"), that is what the diff has to show: PASSED when it does, FAILED when nothing changed or the diff shows something else.
+- When it only names the action ("Tap "Light""), it PASSED when the diff shows the action did something, and FAILED only when nothing changed. What you pictured it would do is not the test: a sheet of choices opening where you pictured the list changing is how the app does it, and the commands that follow do the rest. Say in the reason what the diff showed.
+- What the diff shows is all this command did. NEVER act again to bring about what you expected, or to find out more: no choosing in a sheet, no confirming, no tapping into an item to see what it is, no scrolling, no going back.
 - When the diff cannot show whether the result is right (the screen does not say what an item is), that is not a failure: report PASSED if the action did its part, and say in the reason what the diff could not show.
 
 ## Verifying
@@ -49,6 +48,8 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 - A command that verifies or checks something ("Verify …", "… 확인한다") is an assertion about the current screen. Judge it from the current layout only: no tapping, no scrolling to make it true.
 - What is not on screen right now is not there.
 - One assertion may hold several expectations. It fails if ANY of them is false.
+- A check that asks what the screen does not say is neither true nor false here: what kind of thing an item is when no text on it says so (whether a title is a film or a series), anything you would have to know from outside the app. Report UNVERIFIABLE and say what the screen lacks. Do not answer it from what you know of the world.
+- UNVERIFIABLE is only for that: a fact that no text and no state on the screen carries. It is not for being unsure, and not for a list that goes on below the screen — a check is about what is shown now, so judge the items that are shown. Text, labels, states, counts, the order of the values shown, whether something is on screen or not are PASSED or FAILED as ever.
 
 ## Handling failure
 

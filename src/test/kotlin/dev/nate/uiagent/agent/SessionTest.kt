@@ -135,6 +135,26 @@ class SessionTest {
     }
 
     @Test
+    fun `report takes a third answer for a check the screen cannot settle`() {
+        val dev = StaticDevice(screen())
+        val llm = FakeExecutor(reportCall("UNVERIFIABLE"), reportCall("UNVERIFIABLE", id = "c8"), reportCall("MAYBE"), reportCall("FAILED", id = "c10"),
+            reportCall("UNVERIFIABLE", id = "c11"), reportCall("PASSED", id = "c12"))
+        val session = ScenarioSession(llm, controller(dev))
+        // the first one is sent back with what it is for; given again, it stands
+        val v = session.runStep("Verify every title is a webtoon", "[L]")
+        assertTrue(!v.passed && v.unverifiable, v.toString())
+        assertEquals(2, llm.requests.size)
+
+        // any other word is still refused, and the model answers again
+        val v2 = session.runStep("Verify \"웹툰\"", null)
+        assertTrue(!v2.passed && !v2.unverifiable, v2.toString())
+
+        // a model that was only unsure judges what is shown when asked, and that is the verdict
+        val v3 = session.runStep("Verify the list is in descending order", null)
+        assertTrue(v3.passed && !v3.unverifiable, v3.toString())
+    }
+
+    @Test
     fun `a verdict given in text becomes a report when asked for it`() {
         val dev = StaticDevice(screen())
         val llm = FakeExecutor(text("\"웹툰\" is present in the initial layout."), reportCall())

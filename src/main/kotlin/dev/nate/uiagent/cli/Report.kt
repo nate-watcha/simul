@@ -342,6 +342,14 @@ fun renderMarkdown(r: PipelineReport): String = buildString {
             " | ${row.verdict.emoji} ${row.verdict.title} |")
     }
     r.llmUsageLines().forEach { appendLine(); appendLine("<sub>$it</sub>") }
+    // not failures of the app, so not among the verdicts: steps that ask what the screen does not say check nothing
+    val unverifiable = r.rows.mapNotNull { row -> row.outcomes.filterNotNull().maxOfOrNull { it.unverifiableSteps }?.takeIf { it > 0 }?.let { row.path to it } }
+    if (unverifiable.isNotEmpty()) {
+        appendLine()
+        appendLine("### Scenarios to rewrite")
+        appendLine("A step asks what the screen does not say, so it was neither passed nor failed — it checks nothing as written.")
+        for ((path, n) in unverifiable) appendLine("- `$path` — $n step${if (n == 1) "" else "s"} unverifiable")
+    }
     if (r.attention.isNotEmpty()) {
         appendLine()
         appendLine("### Needs attention")

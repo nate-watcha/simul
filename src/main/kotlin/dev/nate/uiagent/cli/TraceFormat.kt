@@ -57,6 +57,11 @@ data class TraceStep(
      * recording skipped (its condition did not hold) keeps the steps an earlier recording left.
      */
     val section: String? = null,
+    /**
+     * The recording could not judge this step from the screen ([StepStatus.UNVERIFIABLE]); omitted from JSON when
+     * false. A replay does what the step did and reports it as the recording did — it has no evidence to hold it by.
+     */
+    val unverifiable: Boolean = false,
 )
 
 /**
@@ -122,6 +127,7 @@ object TraceJson {
 
     private fun stepJson(s: TraceStep): JsonObject = buildJsonObject {
         s.section?.let { put("section", it) }
+        if (s.unverifiable) put("unverifiable", true)
         put("text", s.text)
         put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
         put("evidence", buildJsonObject {
@@ -185,6 +191,7 @@ object TraceJson {
                 } ?: emptyList()
             },
             section = o.str("section"),
+            unverifiable = o.str("unverifiable") == "true",
         )
     }
 

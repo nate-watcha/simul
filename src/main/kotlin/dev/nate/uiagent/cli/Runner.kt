@@ -17,9 +17,16 @@ import java.io.File
 /** How many times the `by` steps of a scenario's [Scenario.Ensure] are done before the state is given up on: one round removes one of what is there. */
 private const val ENSURE_ROUNDS = 5
 
+/** The reason of a replayed step whose recording was [StepStatus.UNVERIFIABLE]. */
+const val UNVERIFIABLE_IN_RECORDING = "the recording could not tell this from the screen"
+
 enum class RunMode { LLM, REPLAY, AUTO }
 
-enum class StepStatus { PASSED, FAILED, SKIPPED }
+/**
+ * [UNVERIFIABLE]: the model answered that the screen cannot say what the step asks. The scenario goes on and is not
+ * failed by it — the app did nothing wrong — but the step checked nothing, and says so wherever it is shown.
+ */
+enum class StepStatus { PASSED, FAILED, SKIPPED, UNVERIFIABLE }
 
 data class StepReport(
     val index: Int,
@@ -387,7 +394,8 @@ class ScenarioRunner(
                 else if (!part.preparation) {
                     if (done.mode == "replay" && n in coordDirtySteps) coordDirty = true
                     // the trace keeps the step as the scenario wrote it — `$name`, not the value this run picked
-                    newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned }))
+                    newSteps += picks.template(TraceStep(text, done.actions, done.evidence, done.stateEvidence, section = part.title.takeIf { sectioned },
+                        unverifiable = done.status == StepStatus.UNVERIFIABLE))
                 }
             }
             touched = !part.preparation || controller.meter.cost.gestures > (freshAt ?: gestures0)
@@ -540,7 +548,11 @@ class ScenarioRunner(
             // a step that only looked has no diff of its own: it read the screen the action before it left
             .let { if (!acted && verdict.passed) it.orLeftBy(leftByAction, after, turnedOff) else it }
         if (acted) { leftByAction = ev.newIds; turnedOff = ev.states.filterNot { it.on } }
-        var status = if (verdict.passed) StepStatus.PASSED else StepStatus.FAILED
+        var status = when {
+            verdict.passed -> StepStatus.PASSED
+            verdict.unverifiable -> StepStatus.UNVERIFIABLE
+            else -> StepStatus.FAILED
+        }
         var reason = verdict.reason
         val anchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()
         // A criterion's quoted anchors must be machine-present, or the assertion the model just
@@ -555,8 +567,11 @@ class ScenarioRunner(
                     missing.joinToString(", ") { "\"$it\"" } + " — replay could not gate this"
             }
         }
-        return StepReport(n, text, status, "llm", recorder.actions.toList(), ev.appeared,
-            reason, 0, recorder.screenshots.toList(), stateEvidence = ev.states, llm = verdict.llm,
+        // a step that only looked and could not tell saw nothing a replay could hold it by: the quoted labels being on
+        // screen is not what it asked
+        val told = status != StepStatus.UNVERIFIABLE || acted
+        return StepReport(n, text, status, "llm", recorder.actions.toList(), if (told) ev.appeared else emptyList(),
+            reason, 0, recorder.screenshots.toList(), stateEvidence = if (told) ev.states else emptyList(), llm = verdict.llm,
             marks = recorder.marks.toList(), expectedEvidence = anchors)
     }
 
@@ -644,8 +659,9 @@ class ScenarioRunner(
         if (replay.broken == null) {
             if (replay.coordUpdates.isNotEmpty()) coordDirtySteps += n
             val updated = applyCoordUpdates(ts, replay.coordUpdates)
-            return StepReport(n, text, StepStatus.PASSED, "replay", updated.actions, updated.evidence,
-                null, 0, emptyList(), stateEvidence = updated.stateEvidence,
+            // what the recording could not tell, a replay — which only repeats it — cannot either: the step stays what it was
+            return StepReport(n, text, if (ts.unverifiable) StepStatus.UNVERIFIABLE else StepStatus.PASSED, "replay", updated.actions, updated.evidence,
+                if (ts.unverifiable) UNVERIFIABLE_IN_RECORDING else null, 0, emptyList(), stateEvidence = updated.stateEvidence,
                 marks = marker.marks.toList(), expectedEvidence = expected)
         }
         return StepReport(n, text, StepStatus.FAILED, "replay", emptyList(), expected - replay.missing.toSet(),
