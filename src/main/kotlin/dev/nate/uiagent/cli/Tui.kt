@@ -11,8 +11,8 @@ import dev.nate.uiagent.cli.TuiText.plain
 import dev.nate.uiagent.cli.TuiText.red
 import dev.nate.uiagent.cli.TuiText.yellow
 import dev.nate.uiagent.device.AdbOps
-import dev.nate.uiagent.device.AndroidCli
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.DeviceTools
 import dev.nate.uiagent.device.syntheticHandle
 import dev.nate.uiagent.runProcess
 import dev.nate.uiagent.secs
@@ -343,8 +343,9 @@ class Tui(private val project: SimulProject) {
      */
     private fun runScenariosWithPanel(targets: List<ScenarioStatus>, mode: RunMode, title: String, video: Boolean = false) {
         if (targets.isEmpty()) return
-        androidCliMissing()?.let { message = red(it); return }
+        DeviceTools.missingLine()?.let { message = red(it); return }
         val ops = AdbOps(statesDir = project.statesDir)
+        project.config.app?.let { ops.notInstalled(it) }?.let { message = red(it.lineSequence().first()); return }
         val log = java.util.Collections.synchronizedList(mutableListOf<String>())
         val idx = java.util.concurrent.atomic.AtomicInteger(0)
         val cur = java.util.concurrent.atomic.AtomicReference(Pair("", "")) // name, desc
@@ -501,13 +502,9 @@ class Tui(private val project: SimulProject) {
      */
     private fun adhocRepl() {
         project.config.llm.keyProblem()?.let { message = red(it); return }
-        androidCliMissing()?.let { message = red(it); return }
+        DeviceTools.missingLine()?.let { message = red(it); return }
         onNormalScreen { adhocLoop() }
     }
-
-    /** [AndroidCli.missing] for the one line the list has for a message: what is wrong and where to get it. */
-    private fun androidCliMissing(): String? =
-        AndroidCli.missing()?.let { "${it.lineSequence().first()} — install: ${AndroidCli.INSTALL_URL}" }
 
     private fun adhocLoop() {
         val cfg = project.config

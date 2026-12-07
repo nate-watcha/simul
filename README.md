@@ -52,7 +52,7 @@ look for another way through, and a replay never repairs itself.
 
 ### 1. What you need
 
-- **JDK 21** and **Android SDK platform-tools** (`adb`) on your `PATH`.
+- **JDK 17 or newer** and **Android SDK platform-tools** (`adb`) on your `PATH`.
 - **Android CLI** (`android`), which simul uses to read the screen and to type:
   [download and install](https://developer.android.com/tools/agents/android-cli), then `android update`.
 - **An emulator** with a debug build of your app installed. (A real device works as well; see

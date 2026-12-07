@@ -2,9 +2,9 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.Trace
 import dev.nate.uiagent.device.AdbOps
-import dev.nate.uiagent.device.AndroidCli
 import dev.nate.uiagent.device.DeviceCost
 import dev.nate.uiagent.device.DeviceOps
+import dev.nate.uiagent.device.DeviceTools
 import dev.nate.uiagent.humanDuration
 import dev.nate.uiagent.runProcess
 import dev.nate.uiagent.secs
@@ -125,9 +125,11 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     if (mode != RunMode.REPLAY && !dryRun) llm.keyProblem()?.let { return err(it) }
     // at the terminal a model that is not there is said once, before the device is touched; a pipeline's recording goes on and reports it
     if (mode == RunMode.LLM && !dryRun && summaryPath == null && runsPath == null) llm.unreachable()?.let { return err(it) }
-    // no `android` command is said once too, and in a pipeline as well: nothing can be read off any screen without it.
-    // Only when something is about to run — a run that skips every scenario for want of a trace needs no device at all
-    if (!dryRun && (mode == RunMode.LLM || runs.any { (md, sc) -> project.traceFileFor(md, sc).isFile })) AndroidCli.missing()?.let { return err(it) }
+    // what a run cannot do without is said once too, and in a pipeline as well: `adb` and `android` on this machine (here),
+    // the app on the device (below). Only when something is about to run — a run that skips every scenario for want of a
+    // trace needs no device at all
+    val touchesDevice = !dryRun && (mode == RunMode.LLM || runs.any { (md, sc) -> project.traceFileFor(md, sc).isFile })
+    if (touchesDevice) DeviceTools.missing()?.let { return err(it) }
     val runsDir = runsPath?.let { resolvePath(cwd, it).absoluteFile }
     var anyFailed = false
     var anyRan = false
@@ -141,6 +143,8 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val serials = if (dryRun) Devices.ADB_PICKS else try { Devices.forRun(project.config.app) } catch (e: IllegalStateException) { return err(e.message ?: "no device") }
     val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }
     val ops = devices.first()
+    // over several devices the ones without the app are left out (Devices.forRun); the one device there is has to have it
+    if (touchesDevice && devices.size == 1) project.config.app?.let { app -> ops.notInstalled(app)?.let { return err(it) } }
     if (devices.size > 1) {
         println("devices: ${devices.size} — ${serials.joinToString(", ")}")
         for (r in runOverDevices(project, runs, devices, mode, llm, video, runsDir, thenReplay = thenReplay)) {
