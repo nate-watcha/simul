@@ -6,6 +6,7 @@ import dev.nate.uiagent.LogicalLayout
 import dev.nate.uiagent.Trace
 import dev.nate.uiagent.agent.ScenarioSession
 import dev.nate.uiagent.agent.SimulLlm
+import dev.nate.uiagent.device.AndroidCli
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.web.DeviceStack
 import java.io.File
@@ -74,6 +75,8 @@ internal fun adhocCommand(argv: Array<String>, cwd: File): Int {
         i++
     }
 
+    // a layout file stands in for the device; a live one is read through `android`
+    if (layoutFile == null) AndroidCli.missing()?.let { return err(it) }
     val trace = traceDir?.let { Trace.inDir(File(it)) } ?: Trace.DISABLED
     DeviceStack(appId, trace, device = layoutFile?.let(::FileDevice)).use { stack ->
         val controller = stack.controller
