@@ -601,35 +601,37 @@ other than where the scenario starts. `appState: account` sees it as that accoun
 ## trace: what a replay looks at
 
 When the model takes a scenario through to the end, that run is kept next to the md as `<name>.trace.json`. For every step it holds the
-actions the model made (what it tapped and typed) and **the evidence taken from the layout diff** between the screens before and after the
-step. A replay makes the same actions again without the model and looks only at whether the evidence is on the screen when the step ends. If
-any one is missing, that step is FAILED.
-
-Only signals that stay the same when the screen's content changes are evidence.
+actions the model made (what it tapped and typed) and **the evidence of the step**: what the model, asked after the step passed, pointed
+at on the screen as showing it. A replay makes the same actions again without the model and looks only at whether the evidence is on the
+screen when the step ends. If any one is missing, that step is FAILED. The report shows the same thing under each step, and a click on it
+stops the video with the element outlined: what is drawn there is what a replay looks for.
 
 - **The quotes of the step sentence.** Those that were on the screen when the step ended. The only evidence the author chooses directly.
-- **The resourceId of elements that newly appeared.** The ids of the elements the step brought onto the screen are picked up automatically.
-  A step that scrolled is the exception. Where it stops differs every time, so no ids are taken, and only a quoted scroll target is evidence.
-- **A newly gained selected/checked state.** A tab that became selected by being tapped.
-- **A selected/checked state that was turned off.** A like pressed again: the button is there and is no longer selected. Not when
-  the state went to another element, since a tab that lost it is told by the tab that got it.
+- **What the model pointed at**, up to three elements a step, written down as the thing about it that stays:
+  - its selected/checked state when it has one, or the state the step took from it (a like pressed again);
+  - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
+  - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words;
+  - else the outermost resourceId around it, and its own label only when there is no id there.
 
-Screen text that is not in quotes is not evidence. If text that changes every time, like a banner, got in, every later replay would break.
+  A step that scrolled keeps to its quoted scroll target: where a scroll stops differs every time.
+
+**Evidence is only as good as the app's ids.** A resourceId (a Compose `testTag`, a view id) names a view whatever it shows, so evidence
+written down as an id says which view the step brought and holds on another day's data: a rating in a list cell becomes the list's id.
+Without an id the evidence is words as they read (a count, a title), and a replay breaks on the day they read otherwise; for an element
+with no name it is nothing. Putting testTags in the app is part of writing the scenario, not something to ask for afterwards.
 
 When writing, it follows that:
 
-- A check step does not change the screen, so it has no diff. A check without quotes too inherits as evidence the ids the action right
-  before it made appear, and if that action made no id appear, a replay has nothing to tell that check by. Conversely, text that changes every
+- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. Text that changes every
   time put in quotes passes the recording and breaks only the replay.
-- The app's ids (testTag) work without being written in steps. The ids of the screen arrived at newly appear in the diff and become the
-  evidence of arrival, and a replay finds the tapped element again by its id first. A Compose testTag shows as `resourceId` only on a screen
-  with `testTagsAsResourceId = true`.
+- The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
+  tapped element again by its id first. A Compose testTag shows as `resourceId` only on a screen with `testTagsAsResourceId = true`.
 - The trace is committed together with the md. After changing steps, record again.
 
 ## Checks after writing
 
 - For every step: **had this action not taken, would this step have been FAILED?** The most dangerous thing is not a failure but a false
-  pass.
+  pass. The same of the replay: read what each step is held by, and tag the app where it is poor ("Running it" below).
 - For every check: **had what the description says not happened, would this check still pass?** Text beside it picked to have something to
   quote, something that was on the screen before the tap, and the first screen come back to after going away all pass.
 - The last step closes by checking the result with a fixed anchor.
@@ -655,6 +657,13 @@ reported) streams on stdout, and each run prints one line, `PASSED|FAILED: <name
 passed and, for every failed scenario, the step it stopped at, the reason and the report path are printed again at the end. Without `--mode`
 it only replays when there is a trace and SKIPs when there is none, so while writing or changing, always `--mode both`.
 
+**Read what a scenario that passed is held by.** Under `why:` the recording prints the evidence of each step (`step 3 held by: …`), and
+the HTML report shows the same as chips under the step. For each step ask two things: would it still be there had the step done nothing,
+and will it still read the same next month. `held by nothing`, a text that is content (`4개`), an id that is the whole screen
+(`recyclerView`) or was there before the step: put a testTag on the view the step opens or changes (the sheet, the list, the section),
+build, record again and read the evidence again. A tag is named for the view (`filter_sheet`, not the scenario), and every cell of a list
+gets the same one. When everything is done, report together which element got which tag.
+
 **When writing several, get one of each kind through the replay first.** Scenarios of the same shape (switching tabs, scrolling to find,
 typing then saving, going in and coming back) break for the same reason. Writing all of them and running them at once shows the same failure
 as many times as there are.
@@ -674,8 +683,8 @@ When it fails, look in `<dir>` (`.simul/reports/<stamp>/`):
 What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
 the step. If it was written as the scenario and the app behaved differently, the app, and the scenario stays as it is.
 
-When the recording passes and only the replay breaks, first see whether that step's quoted anchor is text that changes every time. If the
-anchor is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it
+When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: a quoted
+anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it
 with the report path.
 
 The HTML report to show people is `simul report <file>`; to run by hand or to make a state snapshot, `simul` (the TUI).

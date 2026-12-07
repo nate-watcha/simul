@@ -121,11 +121,11 @@ class SiteTest {
     fun `what the recording's model pointed at as why a step passed is a chip on the replayed step, and a box the player can draw`() {
         // a replay has it from its trace, with no line of a screen: the list item for step 2, nothing for step 1
         scenario("2026-12-09", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB), video = true) {
-            if (it.index == 2) it.copy(pointHandle = "coupon_list_item", pointBounds = Bounds(0, 0, 100, 50), pointInside = 3) else it
+            if (it.index == 2) it.copy(points = listOf(Because("coupon_list_item", Bounds(0, 0, 100, 50), 3))) else it
         }
         val day = File(runs, "2026-12-09")
         val read = assertNotNull(ResultJson.read(File(day, "coupon/list/result.json")))
-        assertEquals(listOf(null, ResultJson.Point("coupon_list_item", listOf(0, 0, 100, 50), 3)), read.steps.map { it.point })
+        assertEquals(listOf(emptyList(), listOf(ResultJson.Point("coupon_list_item", listOf(0, 0, 100, 50), 3))), read.steps.map { it.points })
 
         SitePages.build(day, day)
 

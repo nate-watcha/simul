@@ -48,10 +48,13 @@ class Replayer(
             val broken = replayAction(i, action, coordUpdates)
             if (broken != null) return StepReplay(broken, coordUpdates)
         }
-        // both channels must resolve: label presence + label-carries-state (e.g. 구독=selected)
+        // both channels must resolve: label presence + label-carries-state (e.g. 구독=selected).
+        // What the recording's model pointed at is an element's whole name, so it is looked for whole: a button that
+        // came to read "팔로우" is not shown by one that still reads "팔로우 취소" — a quoted label may be a part of one.
+        val pointed = step.because.filter { it.state == null }.map { it.ref }.toSet()
         fun missingNow(): List<String> {
             val els = controller.currentElements
-            return step.evidence.filterNot { labelPresent(els, it) } +
+            return step.evidence.filterNot { ev -> if (ev in pointed) els.any { it.matchesExact(ev) } else labelPresent(els, ev) } +
                 step.stateEvidence.filterNot { statePresent(els, it) }.map { it.toString() }
         }
 

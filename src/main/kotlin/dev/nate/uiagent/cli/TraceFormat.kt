@@ -64,15 +64,20 @@ data class TraceStep(
      */
     val unverifiable: Boolean = false,
     /**
-     * The element the recording's model pointed at as why the step passed ([dev.nate.uiagent.agent.pointAt]); null —
-     * and omitted from JSON — when it named nothing on screen. For the report only: a replay carries it into its
-     * result and holds the step by [evidence] as ever, so a trace without it replays the same.
+     * The elements the recording's model pointed at as why the step passed ([dev.nate.uiagent.agent.pointAt]) — what
+     * [evidence] and [stateEvidence] were made of, kept with where each was so the report can draw it. Empty, and
+     * omitted from JSON, when it named nothing on screen. A replay holds the step by [evidence] and [stateEvidence]
+     * and carries these into its result; a trace from before them replays by the evidence it has.
      */
-    val because: Because? = null,
+    val because: List<Because> = emptyList(),
 )
 
-/** [ref] is the element's resourceId when it has one, else its label; [bounds] where the recording saw it; [inside] how many elements it groups (0 for one). */
-data class Because(val ref: String, val bounds: Bounds? = null, val inside: Int = 0)
+/**
+ * [ref] is what a replay looks for: the resourceId of the element or of the component it is in, else its label;
+ * [bounds] where the recording saw it; [inside] how many elements it groups (0 for one); [state] the state the step
+ * gave it ("checked") or took from it ("≠selected") when that is what the replay holds — null for "it is there".
+ */
+data class Because(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null)
 
 /**
  * [ref] is the element's resourceId when it has one, else its label. [on] false says the element is on screen
@@ -139,13 +144,16 @@ object TraceJson {
         s.section?.let { put("section", it) }
         if (s.unverifiable) put("unverifiable", true)
         put("text", s.text)
-        s.because?.let { b ->
-            put("because", buildJsonObject {
-                put("ref", b.ref)
-                b.bounds?.let { r -> put("bounds", buildJsonArray { listOf(r.x0, r.y0, r.x1, r.y1).forEach { add(JsonPrimitive(it)) } }) }
-                if (b.inside > 0) put("inside", b.inside)
-            })
-        }
+        if (s.because.isNotEmpty()) put("because", buildJsonArray {
+            s.because.forEach { b ->
+                add(buildJsonObject {
+                    put("ref", b.ref)
+                    b.state?.let { put("state", it) }
+                    b.bounds?.let { r -> put("bounds", buildJsonArray { listOf(r.x0, r.y0, r.x1, r.y1).forEach { add(JsonPrimitive(it)) } }) }
+                    if (b.inside > 0) put("inside", b.inside)
+                })
+            }
+        })
         put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
         put("evidence", buildJsonObject {
             put("appeared", buildJsonArray { s.evidence.forEach { add(JsonPrimitive(it)) } })
@@ -209,9 +217,10 @@ object TraceJson {
             },
             section = o.str("section"),
             unverifiable = o.str("unverifiable") == "true",
-            because = o.obj("because")?.let { b ->
+            // one object in a trace from when a step had one
+            because = (o.arr("because")?.mapNotNull { it as? JsonObject } ?: listOfNotNull(o.obj("because"))).mapNotNull { b ->
                 val at = b.arr("bounds")?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }?.takeIf { it.size == 4 }
-                Because(b.str("ref") ?: return@let null, at?.let { Bounds(it[0], it[1], it[2], it[3]) }, b.str("inside")?.toIntOrNull() ?: 0)
+                Because(b.str("ref") ?: return@mapNotNull null, at?.let { Bounds(it[0], it[1], it[2], it[3]) }, b.str("inside")?.toIntOrNull() ?: 0, b.str("state"))
             },
         )
     }

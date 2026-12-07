@@ -106,12 +106,12 @@ object SitePages {
     private var unsureWhy: Map<Pair<String, Int>, String> = emptyMap()
     private fun whyUnsure(r: ResultJson.Result, s: ResultJson.Step) = unsureWhy[r.id to s.n] ?: s.reason ?: ""
 
-    /** The element the recording's model pointed at as why a step passed — a replayed step has it from its trace. */
-    private fun pointOf(s: ResultJson.Step): ResultJson.Point? = s.point.takeIf { s.status == "PASSED" }
-    /** The chip of [pointOf]: a button where the frame can show it ([boxed]), told apart from the runner's evidence by its label. */
+    /** What the recording's model pointed at as why a step passed — a replayed step has it from its trace. */
+    private fun pointsOf(s: ResultJson.Step): List<ResultJson.Point> = if (s.status == "PASSED") s.points else emptyList()
+    /** The chip of one of [pointsOf]: a button where the frame can show it ([boxed]), told apart from the rest of the evidence by its label. */
     private fun whyChip(p: ResultJson.Point, boxed: Boolean): String {
         val a = " data-k=\"${attr(tx.because)}\"" + if (p.inside > 0) " title=\"${attr(tx.groupOf(p.inside))}\"" else ""
-        return if (boxed) "<button type=button class=\"ev why\"$a>${esc(p.handle)}</button>" else "<span class=\"ev why\"$a>${esc(p.handle)}</span>"
+        return if (boxed) "<button type=button class=\"ev why\"$a>${esc(p.text)}</button>" else "<span class=\"ev why\"$a>${esc(p.text)}</span>"
     }
 
     /** The words of the pages being built ([Options.text]) — set by [build], like [known] and [tree]. */
@@ -252,14 +252,17 @@ object SitePages {
             at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += e
         }
         // what the model pointed at: the element of that name nearest to where the recording saw it (a list has many of one id)
-        pointOf(s)?.let { p ->
+        for (p in pointsOf(s)) {
             fun far(n: LayoutJson.Node): Long = if (p.bounds.size < 4) 0 else n.bounds!!.let { b ->
                 val dx = (b.x0 + b.x1 - p.bounds[0] - p.bounds[2]).toLong(); val dy = (b.y0 + b.y1 - p.bounds[1] - p.bounds[3]).toLong(); dx * dx + dy * dy
             }
             nodes.filter { named(it, p.handle) }.minByOrNull(::far)?.let { node ->
-                at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of.let { if (p.handle !in it) it += p.handle }
+                // the evidence of the same words may have been put on another element of that name: the pointed one is where the recording saw it
+                at.values.forEach { it.of -= p.text }
+                at.getOrPut(node.id) { Box(node.bounds!!, mutableListOf()) }.of += p.text
             }
         }
+        at.values.removeAll { it.of.isEmpty() }
         return at.values.toList()
     }
 
@@ -1689,7 +1692,7 @@ object SitePages {
             else -> when (s.status) {
             "PASSED" -> target + (s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence) + " · " + "%.1fs".format(s.durationMs / 1000.0) +
                 // why it passed, as the recording's model pointed at it: a click stops the video on the step's last frame with that element outlined
-                (pointOf(s)?.let { p -> "<br>" + whyChip(p, interactive && boxesOf(r, s).any { p.handle in it.of }) } ?: "")
+                (pointsOf(s).takeIf { it.isNotEmpty() }?.let { ps -> "<br>" + boxesOf(r, s).let { bs -> ps.joinToString("") { p -> whyChip(p, interactive && bs.any { p.text in it.of }) } } } ?: "")
             "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
             // neither: the screen does not say what the step asks — the reason is what it lacks
             "UNVERIFIABLE" -> target + "${esc(tx.unverifiable)} · ${esc(whyUnsure(r, s))}"
@@ -1741,11 +1744,11 @@ object SitePages {
         s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
         val boxed = if (interactive) boxesOf(r, s).flatMap { it.of }.toSet() else emptySet()
         // what the model pointed at comes first — it is what the line shows when it is opened — unless the runner's evidence already names it
-        val why = pointOf(s)?.takeIf { it.handle !in s.found }
+        val why = pointsOf(s).filter { it.text !in s.found }
         val held = when {
-            s.found.isEmpty() && why == null -> tx.noEvidence
-            !interactive -> (why?.let { "${esc(tx.because)} ${esc(it.handle)} · " } ?: "") + s.found.joinToString(", ", prefix = "+ ") { esc(it) }
-            else -> (why?.let { whyChip(it, it.handle in boxed) } ?: "") +
+            s.found.isEmpty() && why.isEmpty() -> tx.noEvidence
+            !interactive -> why.joinToString("") { "${esc(tx.because)} ${esc(it.text)} · " } + s.found.joinToString(", ", prefix = "+ ") { esc(it) }
+            else -> why.joinToString("") { whyChip(it, it.text in boxed) } +
                 s.found.joinToString("") { if (it in boxed) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
         }
         sb.append("</div><div class=meta>$held</div></div></div>")
@@ -1806,10 +1809,13 @@ object SitePages {
                     put("boxes", buildJsonArray {
                         boxesOf(r, s).forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { b.of.forEach { add(JsonPrimitive(it)) } }) }) }
                     })
-                } else pointOf(s)?.let { p ->
-                    // a step that acted plays; its chip stops it on its last frame, and there only what the model pointed at is drawn
+                } else pointsOf(s).map { it.text }.takeIf { it.isNotEmpty() }?.let { ps ->
+                    // a step that acted plays; a chip of it stops it on its last frame, and there only what the model pointed at is drawn
                     put("boxes", buildJsonArray {
-                        boxesOf(r, s).filter { p.handle in it.of }.forEach { b -> add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { add(JsonPrimitive(p.handle)) }) }) }
+                        boxesOf(r, s).forEach { b ->
+                            val of = b.of.filter { it in ps }
+                            if (of.isNotEmpty()) add(buildJsonObject { put("x0", b.at.x0); put("y0", b.at.y0); put("x1", b.at.x1); put("y1", b.at.y1); put("of", buildJsonArray { of.forEach { add(JsonPrimitive(it)) } }) })
+                        }
                     })
                 }
             })

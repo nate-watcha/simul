@@ -34,8 +34,8 @@ interface StepExecutor {
      */
     fun unavailable(): String? = null
 
-    /** The line of [numberedScreen] that shows why [stepText] passed ([dev.nate.uiagent.agent.pointAt]); null when not asked or not answered. */
-    fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): Int? = null
+    /** The lines of [numberedScreen] that show why [stepText] passed ([dev.nate.uiagent.agent.pointAt]) — none when nothing on screen does; null when not asked or not answered. */
+    fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? = null
 }
 
 /**
@@ -81,6 +81,6 @@ class SessionStepExecutor(
 
     override fun unavailable(): String? = problem()
 
-    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): Int? =
+    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? =
         runCatching { dev.nate.uiagent.agent.pointAt(client, model, stepText, reason, numberedScreen, lines) }.getOrNull()
 }
