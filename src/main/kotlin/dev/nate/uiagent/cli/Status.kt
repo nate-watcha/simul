@@ -12,7 +12,7 @@ import java.io.File
 data class StatusReport(
     val scenarios: List<ScenarioStatus>,
     val states: List<StateFile>,
-    /** Traces under `.simul/traces/` that are no scenario's ([SimulProject.strayTraces]), as paths under `.simul/`. */
+    /** Traces that are no scenario's ([SimulProject.strayTraces]), as a command names them ([SimulProject.traceShown]). */
     val strayTraces: List<String> = emptyList(),
 )
 
@@ -68,7 +68,7 @@ fun collectStatus(project: SimulProject): StatusReport {
     val states = (project.statesDir.listFiles { f -> f.isFile && f.extension == "tar" } ?: emptyArray())
         .map { StateFile(it.nameWithoutExtension, it.length(), it.lastModified()) }
         .sortedBy { it.name }
-    return StatusReport(scenarios, states, project.strayTraces().map { it.relativeTo(project.dir).path })
+    return StatusReport(scenarios, states, project.strayTraces().map(project::traceShown))
 }
 
 private fun latestRun(reportsDir: File, name: String): LastRun? =

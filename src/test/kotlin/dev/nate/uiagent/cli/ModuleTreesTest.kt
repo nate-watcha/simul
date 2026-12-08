@@ -102,17 +102,73 @@ class ModuleTreesTest {
     }
 
     @Test
-    fun `the trace of a module's scenario is under the project's traces, at the same path`() {
+    fun `the trace of a module's scenario is in the module, under the traces of its tree at the same path`() {
         val root = app()
         val p = SimulProject.find(root)!!
         val header = File(root, "$my/프로필/활동/평가/헤더.md")
 
         val kept = p.keepTrace(header, p.load(header), TraceFile("t", AGENT_VERSION, null, emptyList()))
-        assertEquals(File(p.tracesDir, "프로필/활동/평가/헤더.trace.json"), kept)
-        assertEquals(listOf("새 평가.md", "헤더.md"), header.parentFile.list()!!.sorted(), "the module holds what people wrote")
+        assertEquals(File(root, "$my/traces/프로필/활동/평가/헤더.trace.json"), kept)
+        assertEquals(listOf("새 평가.md", "헤더.md"), header.parentFile.list()!!.sorted(), "beside the scenario is what people wrote")
         assertEquals(kept, p.traceFileFor(header))
         assertEquals(header.absoluteFile to null, p.scenarioOfTrace(kept))
         assertEquals(emptyList(), p.strayTraces())
+
+        // the scenarios under .simul/scenarios/ keep theirs under .simul/traces/
+        val rating = File(root, ".simul/scenarios/작품상세/rating.md")
+        assertEquals(File(p.tracesDir, "작품상세/rating.trace.json"), p.keepTrace(rating, p.load(rating), TraceFile("t", AGENT_VERSION, null, emptyList())))
+        assertEquals(emptyList(), p.strayTraces())
+    }
+
+    @Test
+    fun `a module's traces directory is no screen, and what is under it is no scenario`() {
+        val root = app()
+        File(root, "$my/traces/프로필/활동/평가/헤더.trace.json").apply { parentFile.mkdirs(); writeText("{}") }
+        File(root, "$my/traces/프로필/notes.md").writeText("left by hand\n")
+        // elsewhere the name is free: a screen of the project may be called traces
+        File(root, ".simul/scenarios/traces/list.md").apply { parentFile.mkdirs(); writeText("1. Tap \"Traces\"\n") }
+        val p = SimulProject.find(root)!!
+
+        assertEquals(listOf("traces/list.md", "작품상세/rating.md", "프로필/활동/_entry.md", "프로필/활동/평가/새 평가.md", "프로필/활동/평가/헤더.md"),
+            p.scenarios().map(p::relOf).sorted())
+        assertTrue("traces" in p.screens() && "프로필" in p.screens(), p.screens().toString())
+    }
+
+    @Test
+    fun `a trace left under the project's traces is the module scenario's until a recording moves it to the module`() {
+        val root = app()
+        val p = SimulProject.find(root)!!
+        val header = File(root, "$my/프로필/활동/평가/헤더.md")
+        val before = File(p.tracesDir, "프로필/활동/평가/헤더.trace.json").apply { parentFile.mkdirs() }
+        TraceJson.write(TraceFile("t", AGENT_VERSION, null, emptyList()), before)
+
+        assertEquals(before, p.traceFileFor(header))
+        assertEquals(header.absoluteFile to null, p.scenarioOfTrace(before))
+        assertEquals(emptyList(), p.strayTraces())
+
+        val kept = p.keepTrace(header, p.load(header), TraceFile("t", AGENT_VERSION, null, emptyList()))
+        assertEquals(File(root, "$my/traces/프로필/활동/평가/헤더.trace.json"), kept)
+        assertTrue(!before.exists(), "a run has one trace")
+        assertEquals(kept, p.traceFileFor(header))
+    }
+
+    @Test
+    fun `a trace in a module whose scenario is not in that module is stray - named from the app's root, and run by its path`() {
+        val root = app()
+        val p = SimulProject.find(root)!!
+        val header = File(root, "$my/프로필/활동/평가/헤더.md")
+        p.keepTrace(header, p.load(header), TraceFile("헤더", AGENT_VERSION, null, emptyList()))
+        // 작품상세 is under .simul/scenarios/: a trace of it in the my module is nobody's
+        val gone = File(root, "$my/traces/작품상세/rating.trace.json").apply { parentFile.mkdirs(); writeText("{}") }
+
+        assertEquals(listOf(gone), p.strayTraces())
+        assertTrue("  $my/traces/작품상세/rating.trace.json" in p.strayTracesNote()!!, p.strayTracesNote())
+
+        // a trace is named as git lists it, or by its path under the traces
+        for (path in listOf("$my/traces/프로필/활동/평가/헤더.trace.json", "프로필/활동/평가/헤더.trace.json")) {
+            val text = captureStdout { assertEquals(0, cliMain(arrayOf("run", path, "--dry-run"), root)) }
+            assertTrue("프로필/활동/평가/헤더.md" in text, "$path\n$text")
+        }
     }
 
     @Test

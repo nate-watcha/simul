@@ -39,7 +39,7 @@ setup:
 
 - A state's name = the name of the snapshot `.simul/states/<name>.tar`. Before the run: pm clear → restore the snapshot → launch. Only
   `guest` is an exception and needs no snapshot; then only the pm clear is done (fresh install).
-- A run is named `<name>@<state>`, and its trace is `<file name>@<state>.trace.json`, one for each state (under `.simul/traces/`, at the md's path).
+- A run is named `<name>@<state>`, and its trace is `<file name>@<state>.trace.json`, one for each state (under `traces/`, at the md's path).
   `simul status`/`simul list`/the report show a line per state too.
 - `simul run <path>` runs every state, and with `--state <name>` only that state.
 - The steps apply to every state alike. A flow whose result differs by state gets a file per state.
