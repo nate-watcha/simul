@@ -607,7 +607,8 @@ other than where the scenario starts. `appState: account` sees it as that accoun
 
 ## trace: what a replay looks at
 
-When the model takes a scenario through to the end, that run is kept next to the md as `<name>.trace.json`. For every step it holds the
+When the model takes a scenario through to the end, that run is kept as `<name>.trace.json` at the md's path under `.simul/traces/`
+(`scenarios/search/search-query.md` → `traces/search/search-query.trace.json`). For every step it holds the
 actions the model made (what it tapped and typed) and **the evidence of the step**: what the model, asked after the step passed, pointed
 at on the screen as showing it. A replay makes the same actions again without the model and looks only at whether the evidence is on the
 screen when the step ends. If any one is missing, that step is FAILED. The report shows the same thing under each step, and a click on it
@@ -636,6 +637,8 @@ When writing, it follows that:
   changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
   on a screen with `testTagsAsResourceId = true`.
 - The trace is committed together with the md. After changing steps, record again.
+- The md and its trace are in two trees. When you rename, move or delete an md, do the same to its trace under `.simul/traces/` (or delete
+  the trace and record again). `simul list` names the traces left with no md at their path.
 
 ## Checks after writing
 

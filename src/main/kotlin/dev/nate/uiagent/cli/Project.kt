@@ -23,10 +23,15 @@ fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT):
  * The `.simul/` convention: an app repo opts in by carrying config + scenarios; the agent
  * code itself lives in this repo and is distributed as an installDist binary. The agent never
  * writes outside `.simul/`.
+ *
+ * What people write and read is under `scenarios/`; what the runner writes for a replay to follow is under
+ * `traces/`, at the same path ([traceFileFor]).
  */
 class SimulProject(val appRoot: File) {
     val dir = File(appRoot, ".simul")
     val scenariosDir = File(dir, "scenarios")
+    /** The committed traces, apart from the scenarios: `traces/<screen>/<name>.trace.json` for `scenarios/<screen>/<name>.md`. */
+    val tracesDir = File(dir, "traces")
     val reportsDir = File(dir, "reports")
     /** App-data snapshots for `setup.appState` (created by `simul state save <name>`). */
     val statesDir = File(dir, "states")
@@ -385,15 +390,63 @@ class SimulProject(val appRoot: File) {
     }
 
     /**
-     * The committed trace sits next to the scenario: `<name>.trace.json` — or, for a scenario
-     * that declares `states:`, one per state: `<name>@<state>.trace.json`, and for one that runs in each mode
-     * ([Scenario.inModes]) one per mode: `<name>@<mode>.trace.json`. A file of one mode carries the mode in
-     * its own name, and so does its trace: `헤더@타인.trace.json`.
+     * The committed trace of a scenario is at the scenario's path under `traces/`: `traces/<screen>/<name>.trace.json`
+     * for `scenarios/<screen>/<name>.md` — or, for a scenario that declares `states:`, one per state:
+     * `<name>@<state>.trace.json`, and for one that runs in each mode ([Scenario.inModes]) one per mode:
+     * `<name>@<mode>.trace.json`. A file of one mode carries the mode in its own name, and so does its trace:
+     * `헤더@타인.trace.json`.
+     *
+     * Until 2026-12 a trace sat next to its scenario, and one that is still there is read from there: this is the
+     * trace of [md]'s [run] where it is, and where a recording puts it ([traceTargetFor]) when there is none.
      */
-    fun traceFileFor(md: File, run: String? = null): File =
-        File(md.parentFile, md.nameWithoutExtension + (run?.let { "@$it" } ?: "") + TRACE_SUFFIX)
+    fun traceFileFor(md: File, run: String? = null): File {
+        val (apart, beside) = tracePlaces(md, run)
+        return apart?.takeIf { it.isFile } ?: beside.takeIf { it.isFile } ?: traceTargetFor(md, run)
+    }
 
     fun traceFileFor(md: File, scenario: Scenario): File = traceFileFor(md, scenario.run)
+
+    /**
+     * Where a recording of [md]'s [run] writes its trace: under `traces/` — except in a project that has not moved
+     * its traces ([tracesBeside]), where it stays next to the scenario as every other trace of the project does.
+     */
+    fun traceTargetFor(md: File, run: String? = null): File {
+        val (apart, beside) = tracePlaces(md, run)
+        return apart?.takeUnless { tracesBeside } ?: beside
+    }
+
+    /**
+     * [trace] kept as the trace of [md]'s run of [scenario]: written where a recording writes ([traceTargetFor]),
+     * and the one left next to the scenario from before the traces were moved is taken away — a run has one trace.
+     */
+    fun keepTrace(md: File, scenario: Scenario, trace: TraceFile): File {
+        val (_, beside) = tracePlaces(md, scenario.run)
+        val to = traceTargetFor(md, scenario.run)
+        to.parentFile.mkdirs()
+        TraceJson.write(trace, to)
+        if (to.absoluteFile != beside.absoluteFile) beside.delete()
+        return to
+    }
+
+    /** The two places the trace of [md]'s [run] can be: under `traces/` (null for a file that is not under `scenarios/`), and next to the scenario. */
+    private fun tracePlaces(md: File, run: String?): Pair<File?, File> {
+        val name = md.nameWithoutExtension + (run?.let { "@$it" } ?: "") + TRACE_SUFFIX
+        return pathUnder(scenariosDir, md.absoluteFile.parentFile)?.let { File(File(tracesDir, it), name) } to File(md.parentFile, name)
+    }
+
+    /** [file]'s path under [base] ("" for [base] itself); null when it is not under it. */
+    private fun pathUnder(base: File, file: File): String? =
+        file.absoluteFile.relativeToOrNull(base.absoluteFile)?.invariantSeparatorsPath?.takeUnless { it == ".." || it.startsWith("../") }
+
+    /**
+     * The project keeps its traces next to its scenarios, as every project did until 2026-12: it has no `traces/`
+     * and has a trace beside a scenario. There a recording writes where the others are, so what the project's
+     * pipeline commits (the traces under `scenarios/`) stays whole until the project moves them — all at once, with
+     * `git mv`. Asked once: a run does not change which of the two a project is.
+     */
+    private val tracesBeside: Boolean by lazy {
+        !tracesDir.isDirectory && scenariosDir.walkTopDown().any { it.isFile && it.name.endsWith(TRACE_SUFFIX) }
+    }
 
     /** Whether the trace of [scenario] is there and newer than what it plays: its file, and the files of the checks it hands over to. */
     fun traceState(md: File, scenario: Scenario): TraceState {
@@ -404,13 +457,35 @@ class SimulProject(val appRoot: File) {
         return if (trace.lastModified() < handed) TraceState.STALE else own
     }
 
-    /** [traceFileFor] inverted: the scenario file a trace sits next to, and the run of it — a state, a mode — it is the trace of (null = the file's one run). */
+    /**
+     * [traceFileFor] inverted: the scenario file a trace is the trace of — at the trace's path under `scenarios/`,
+     * or next to a trace that is still beside its scenario — and the run of it — a state, a mode — it is the
+     * trace of (null = the file's one run).
+     */
     fun scenarioOfTrace(trace: File): Pair<File, String?> {
         val base = trace.name.removeSuffix(TRACE_SUFFIX)
-        val dir = trace.absoluteFile.parentFile
+        val at = trace.absoluteFile.parentFile
+        val under = pathUnder(tracesDir, at)
+        // the directory is found by name in one Unicode form, as a screen is: the two trees are named by different hands
+        val dir = under?.let { if (it.isEmpty()) scenariosDir.absoluteFile else dirOf(it)?.absoluteFile ?: File(scenariosDir.absoluteFile, it) } ?: at
         // `헤더@타인` is the file of a mode; a state comes after the file's name, whatever is in it
         File(dir, "$base.md").takeIf { it.isFile }?.let { return it to null }
         return File(dir, base.substringBeforeLast('@') + ".md") to base.substringAfterLast('@', "").ifEmpty { null }
+    }
+
+    /**
+     * The traces under `traces/` that are no scenario's: the scenario was renamed, moved or deleted, and its trace
+     * was not. A scenario and its trace are in two trees, so one moves without the other — the scenario then has
+     * no trace, and this is where it went.
+     */
+    fun strayTraces(): List<File> =
+        tracesDir.walkTopDown().filter { it.isFile && it.name.endsWith(TRACE_SUFFIX) && !scenarioOfTrace(it).first.isFile }
+            .sortedBy { it.path }.toList()
+
+    /** What a command says of [strayTraces]; null when there are none. */
+    fun strayTracesNote(): String? = strayTraces().takeIf { it.isNotEmpty() }?.let { stray ->
+        "traces with no scenario at their path — move each with its scenario, or delete it:\n" +
+            stray.joinToString("\n") { "  ${it.relativeTo(dir).path}" }
     }
 
     /**

@@ -20,7 +20,7 @@ each scenario.
   such as Qwen 3.8 or Gemma 4. Your app's screens never leave your machine and a test run costs nothing per token.
   Any OpenAI-compatible endpoint works too, when you would rather use a hosted one.
 - **Record once, replay forever.** The model is only used to *record* a scenario. What it did — which element it
-  tapped, what appeared afterwards — is written to a `.trace.json` beside the scenario and committed. Replays follow
+  tapped, what appeared afterwards — is written to a `.trace.json` and committed with the scenario. Replays follow
   that trace without a model: fast, repeatable, and free to run on every build.
 - **A report people read.** Each run writes a self-contained HTML report: a checklist of every screen, the step a
   failed scenario stopped on with the screen at that moment, and a step-by-step timeline beside the video.
@@ -135,7 +135,8 @@ simul run "Onboarding/pick topics.md" --mode both
 `--mode both` records the scenario with the model and, if that passed, immediately replays the recording without
 it. This is the loop to stay in while writing: a scenario is done when its replay passes.
 
-Commit the scenario and the `pick topics.trace.json` that now sits beside it.
+Commit the scenario and its trace, `.simul/traces/Onboarding/pick topics.trace.json`. `scenarios/` holds what people
+write and read; `traces/` holds what the recordings wrote, at the same paths.
 
 ### 7. Get the report
 

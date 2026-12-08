@@ -119,6 +119,7 @@ private fun listCommand(cwd: File): Int {
         val tags = if (s.tags.isEmpty()) "" else "  tags=${s.tags.joinToString(",")}"
         println("${scenarioPath(project, md, s)}  steps=${s.steps.size}  trace=${project.traceState(md, s).name.lowercase()}$tags")
     }
+    project.strayTracesNote()?.let { println(); println(it) }
     return 0
 }
 

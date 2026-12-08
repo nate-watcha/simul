@@ -53,7 +53,7 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
           2. write the first scenario: .simul/scenarios/<screen>/<name>.md
              (the guide is .claude/skills/simul-scenarios/SKILL.md — a coding agent in this repo reads it by itself)
           3. simul run <screen>/<name>.md --mode both   record it with the model, then replay the recording without it
-          4. commit the scenario and the <name>.trace.json beside it
+          4. commit the scenario and its trace: .simul/traces/<screen>/<name>.trace.json
           5. simul report                               every scenario: record → replay → .simul/reports/<stamp>/index.html
         """.trimIndent()
     )

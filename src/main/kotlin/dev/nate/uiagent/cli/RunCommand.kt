@@ -82,11 +82,14 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val project = SimulProject.find(cwd)
         ?: return err("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
+    project.strayTracesNote()?.let { println("note: $it") }
 
     // A `states:` scenario is several runs — one variant per state, each with its own trace.
     val targets: List<Pair<File, Scenario>> = when {
         paths.isNotEmpty() -> paths.flatMap { p ->
+            // a path as written, or under scenarios/ — and for a trace under traces/, where the traces are
             val file = resolvePath(cwd, p).takeIf { it.isFile } ?: File(project.scenariosDir, p).takeIf { it.isFile }
+                ?: File(project.tracesDir, p).takeIf { it.isFile && p.endsWith(SimulProject.TRACE_SUFFIX) }
                 ?: return err("scenario not found: $p")
             // a committed trace names one run: its scenario in the state it was recorded in
             val ofTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
@@ -373,13 +376,13 @@ internal fun executeScenario(
     ), reportDir)
 
     result.updatedTrace?.let { updated ->
-        TraceJson.write(updated, traceFile)
+        val kept = project.keepTrace(md, scenario, updated)
         if (mode == RunMode.REPLAY) {
             // coordinate-fallback rewrite: leave a copy beside the report too; never auto-commit
             TraceJson.write(updated, File(reportDir, "trace.updated.json"))
-            log("  trace updated (lastCoords) — review the diff of ${traceFile.path}")
+            log("  trace updated (lastCoords) — review the diff of ${kept.path}")
         } else {
-            log("  trace recorded: ${traceFile.path}")
+            log("  trace recorded: ${kept.path}")
         }
     }
     val timed = full.copy(wallMs = System.currentTimeMillis() - t0)
