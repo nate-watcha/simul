@@ -33,8 +33,9 @@ import java.util.Properties
 
 /**
  * simul as a JUnit Platform engine (`simul`): each scenario is a test, replayed from its committed trace — no
- * recording, and no model but for a `setup: ensure` — as `simul report <trace>…` replays them, with the same report
- * written under `.simul/reports/<stamp>/`.
+ * recording, and no model but for a `setup: ensure` — as `simul report <trace>…` replays them, with the same report.
+ * A test suite's report is an output of its build, `<module>/build/reports/simul/<task>/` ([suiteReportDir]); any
+ * other run's is under `.simul/reports/<stamp>/`.
  *
  * What it runs is what it is pointed at, and without that it finds nothing (it is on the class path of test runs
  * that are not its own):
@@ -106,7 +107,7 @@ class SimulTestEngine internal constructor(
         }
         try {
             val project = root.project
-            val outcomes = runner.run(project, runs.map { it.md to it.scenario!! }, ::start) { md, scenario, outcome -> end(md, scenario, outcome, project.appRoot) }
+            val outcomes = runner.run(project, runs.map { it.md to it.scenario!! }, suiteReportDir(given()), ::start) { md, scenario, outcome -> end(md, scenario, outcome, project.appRoot) }
             // whatever the runner gave no end for was not run: said as it says of a scenario no device took
             for ((i, t) in runs.withIndex()) if (t !in ended) end(t.md, t.scenario!!, outcomes.getOrNull(i)
                 ?: outcomeWithout(project, t.md, t.scenario, "CRASH", "not run"), project.appRoot)
@@ -121,9 +122,10 @@ class SimulTestEngine internal constructor(
     internal fun interface Runner {
         /**
          * Run [runs], saying [start] as each one begins and [end] with what came of it; the outcomes, in the order of
-         * [runs]. Throws when nothing can run at all.
+         * [runs]. The report is written to [reports], in place of the one that was there — or, with none, under
+         * `.simul/reports/<stamp>/`. Throws when nothing can run at all.
          */
-        fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome>
+        fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, reports: File?, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome>
     }
 
     /** The engine's root when it was pointed at a project. */
@@ -147,7 +149,22 @@ class SimulTestEngine internal constructor(
         /** In that file, the directories of the test suite — for an `assets {}` suite, `src/<suite>/`. */
         const val AGP_SOURCES = "com.android.junit.engine.source.folders"
 
+        /** In that file, where the plugin keeps what the suite's task leaves: `<build>/intermediates/<variant>/<task>/results`. */
+        const val AGP_RESULTS = "com.android.junit.engine.results.dir"
+
         private const val SEGMENT = "scenario"
+
+        /**
+         * Where a test suite's report is written: `<build>/reports/simul/<task>/`, beside what Gradle reports of the
+         * same task (`<build>/reports/tests/<task>/`) — an output of the build, replaced by the next run and gone
+         * with `clean`. The build directory and the task are read off where the plugin keeps the task's results
+         * ([AGP_RESULTS]); null when it names no such place, for a run that is not a suite's.
+         */
+        internal fun suiteReportDir(given: Map<String, String>): File? {
+            val results = given[AGP_RESULTS]?.takeIf { it.isNotBlank() }?.let(::File)?.absoluteFile ?: return null
+            val build = generateSequence(results) { it.parentFile }.firstOrNull { it.name == "intermediates" }?.parentFile ?: return null
+            return File(build, "reports/simul/${results.parentFile.name}")
+        }
 
         private fun agpInputs(): Map<String, String> {
             val file = System.getenv(AGP_INPUTS)?.let(::File)?.takeIf { it.isFile } ?: return emptyMap()
@@ -160,7 +177,8 @@ class SimulTestEngine internal constructor(
          * trace, a way in that failed) as aborted — which a report shows as skipped; and a crash as the failure it is.
          */
         internal fun resultOf(o: ScenarioOutcome, appRoot: File?): TestExecutionResult {
-            val report = o.reportDir?.let { "\nreport: ${appRoot?.let { root -> File(root, it).path } ?: it}" }.orEmpty()
+            // the report is said from the app's root, unless it was written outside it
+            val report = o.reportDir?.let { "\nreport: ${appRoot?.takeUnless { _ -> File(it).isAbsolute }?.let { root -> File(root, it).path } ?: it}" }.orEmpty()
             // what is thrown says what happened on the device: where in the engine it was put into words says nothing
             fun <T : Throwable> T.plain(): T = apply { stackTrace = emptyArray() }
             return when (o.status) {
@@ -175,9 +193,9 @@ class SimulTestEngine internal constructor(
         }
     }
 
-    /** On the devices attached, as `simul report <trace>…` runs them: replayed with the screen recorded, the report written under `.simul/reports/<stamp>/`. */
+    /** On the devices attached, as `simul report <trace>…` runs them: replayed with the screen recorded, and the report written. */
     internal object OnDevices : Runner {
-        override fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome> {
+        override fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, reports: File?, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome> {
             project.versionWarning()?.let(::println)
             project.strayTracesNote()?.let { println("note: $it") }
             // nothing to replay needs no device: every scenario says it has no trace
@@ -192,7 +210,9 @@ class SimulTestEngine internal constructor(
             if (devices.size == 1) project.config.app?.let { app -> devices.first().notInstalled(app)?.let { error(it) } }
             if (devices.size > 1) println("devices: ${devices.size} — ${serials.joinToString(", ")}")
 
-            val dir = File(project.reportsDir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))).apply { mkdirs() }
+            // a suite's report is the last run's: what an earlier run left there would be read as this one's
+            val dir = (reports?.also { it.deleteRecursively() }
+                ?: File(project.reportsDir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")))).apply { mkdirs() }
             val llm = project.config.llm
             val began = System.currentTimeMillis()
             val results: List<BatchResult> = runOverDevices(project, runs, devices, mode, llm, video = true, runsDir = dir,

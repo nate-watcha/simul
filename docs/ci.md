@@ -123,9 +123,8 @@ place with everything under it: the same top directory in two trees stops the ru
 ## As a JUnit engine
 
 simul is also a JUnit Platform test engine, `simul`: each scenario is a test, replayed from its committed trace as
-`simul report <trace>…` replays it — nothing is recorded — and the same report is written under
-`.simul/reports/<stamp>/`. A scenario that fails is a failed test with the step it stopped at; one with no trace, or
-whose way in failed, is skipped. It runs on the devices attached, with `adb` and `android` on the `PATH` of the
+`simul report <trace>…` replays it — nothing is recorded — and the same report is written. A scenario that fails is a
+failed test with the step it stopped at; one with no trace, or whose way in failed, is skipped. It runs on the devices attached, with `adb` and `android` on the `PATH` of the
 build. Writing and recording a scenario stay the CLI's (`simul run … --mode both`): keep the two at the same version.
 
 The engine is in the same artifact as the CLI and is not on a public repository yet. Publish it to the local Maven
@@ -174,6 +173,10 @@ android {
 test is still the `app` of `.simul/config.yaml`, installed beforehand: the suite of a library module does not build
 or install it.
 
+The suite's report is an output of that build: `feature/profile/build/reports/simul/<task>/index.html`, beside what
+Gradle reports of the same task under `build/reports/tests/`. The next run replaces it, and `clean` removes it. The
+traces it replays are not an output: they are recorded, committed, and stay under `.simul/traces/`.
+
 In any Gradle build (9.4 or newer) a `Test` task can hand it a directory of scenarios:
 
 ```kotlin
@@ -188,7 +191,8 @@ tasks.test {
 ```
 
 A launcher that selects neither a directory nor a file points it with the configuration parameter `simul.scenarios`.
-Pointed at nothing, the engine has no tests.
+Pointed at nothing, the engine has no tests. Run this way the report is written under `.simul/reports/<stamp>/`, as
+the CLI writes it.
 
 ## Trying out one scenario
 

@@ -164,7 +164,7 @@ screen" and it follows the guide. In short:
   beside it starts from, replayed from its own trace.
 - **A screen can live beside its code.** Put its directory under `src/simulTest/` of the Gradle module that owns the
   screen (`feature/profile/src/simulTest/Profile/…`) instead of `.simul/scenarios/`. simul finds those by itself and
-  reads them all as one tree; the config, the account snapshots, the traces and the reports stay under `.simul/`.
+  reads them all as one tree; the config, the account snapshots, the traces and the CLI's reports stay under `.simul/`.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
@@ -220,8 +220,9 @@ simul report <stamp>/record.json <stamp>/run.json --check          # exit 1 on a
   recording and no model.
 - **Several emulators:** scenarios are spread over every attached emulator that has the app installed.
 - **As a Gradle test suite:** simul is a JUnit engine too. Declared as the engine of an Android test suite, a
-  module's `src/simulTest/` is replayed by `./gradlew :module:testDebugSimulTestDefaultTestSuite`
-  ([how](docs/ci.md#as-a-junit-engine); experimental, like the test suites it stands on).
+  module's `src/simulTest/` is replayed by `./gradlew :module:testDebugSimulTestDefaultTestSuite`, and the report is
+  in that module's `build/reports/simul/` ([how](docs/ci.md#as-a-junit-engine); experimental, like the test suites
+  it stands on).
 
 The exit code is `0` when everything passed and `1` otherwise. How to assemble the workflow, what the runner needs,
 and how the report is laid out: **[docs/ci.md](docs/ci.md)**.
