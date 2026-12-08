@@ -28,7 +28,7 @@ fun cliMain(argv: Array<String>, cwd: File): Int = when (argv.firstOrNull()) {
         0
     }
     "--version", "-v" -> {
-        println("simul $AGENT_VERSION")
+        println(versionLine())
         0
     }
     "run" -> runCommand(argv.drop(1), cwd)
@@ -59,7 +59,7 @@ private fun printUsage() {
           simul "<natural-language command>"  ad-hoc single command, no .simul/ needed
           simul run <scenario.md> --mode both record a scenario with the model, then replay the recording without it
           simul state save <name>             snapshot the app's data (a signed-in account) for `setup.appState: <name>`
-          simul --version                     print the version (for CI to check which simul is on the runner)
+          simul --version                     print the version and the commit it was built from (which simul is on the runner)
 
         the model: `llm.url` in .simul/config.yaml — by default a llama-server on http://localhost:8080
 
