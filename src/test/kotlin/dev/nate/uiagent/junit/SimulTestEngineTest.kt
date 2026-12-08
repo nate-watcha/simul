@@ -54,8 +54,10 @@ class SimulTestEngineTest {
     /** Stands in for the devices: every scenario ends as [say] has it, in the order it was given. */
     private class Stub(val say: (SimulProject, File, Scenario) -> ScenarioOutcome) : SimulTestEngine.Runner {
         val ran = mutableListOf<String>()
-        override fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome> =
+        var reports: File? = null
+        override fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, reports: File?, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome> =
             runs.map { (md, sc) ->
+                this.reports = reports
                 ran += project.relOf(md)
                 start(md, sc)
                 say(project, md, sc).also { end(md, sc, it) }
@@ -149,9 +151,40 @@ class SimulTestEngineTest {
     }
 
     @Test
+    fun `a test suite's report is an output of its build - beside what Gradle reports of the task`() {
+        val root = app()
+        val task = "testDebugSimulTestDefaultTestSuite"
+        val given = mapOf(
+            SimulTestEngine.AGP_SOURCES to File(root, my).path,
+            SimulTestEngine.AGP_RESULTS to File(root, "feature/my/build/intermediates/debug/$task/results").path,
+        )
+        val stub = Stub { p, md, sc ->
+            outcomeWithout(p, md, sc, "FAILED", "").copy(reportDir = "feature/my/build/reports/simul/$task/Profile/${md.nameWithoutExtension}")
+        }
+        val results = EngineTestKit.engine(SimulTestEngine({ given }, stub)).execute()
+
+        assertEquals(File(root, "feature/my/build/reports/simul/$task").absoluteFile, stub.reports)
+        val failed = results.why("Profile/Header/followers.md")
+        assertTrue("report: ${File(SimulProject.find(root)!!.appRoot, "feature/my/build/reports/simul/$task/Profile/followers").path}" in failed, failed)
+    }
+
+    @Test
+    fun `a run that is not a suite's keeps its report under the project - and a report outside the app is said as it is`() {
+        val root = app()
+        val stub = Stub { p, md, sc -> outcomeWithout(p, md, sc, "FAILED", "").copy(reportDir = "/elsewhere/build/reports/simul/t/Profile") }
+        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, stub)).execute()
+
+        assertEquals(null, stub.reports)
+        assertTrue(results.why("Profile/Header/followers.md").endsWith("report: /elsewhere/build/reports/simul/t/Profile"))
+        // a results directory that is not under a build's `intermediates/` names no build
+        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS to "/somewhere/results")))
+        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS to "")))
+    }
+
+    @Test
     fun `what stops the whole run is said once, of the engine`() {
         val root = app()
-        val runner = SimulTestEngine.Runner { _, _, _, _ -> error("`adb` could not be started") }
+        val runner = SimulTestEngine.Runner { _, _, _, _, _ -> error("`adb` could not be started") }
         val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, runner)).execute()
 
         results.testEvents().assertStatistics { it.started(0) }
