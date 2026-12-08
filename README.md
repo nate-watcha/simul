@@ -246,3 +246,8 @@ them yourself. The screenshots on this page are from that report.
 ./gradlew test          # unit tests; no device or model needed
 ./gradlew installDist   # build/install/simul/bin/simul
 ```
+
+Work lands on `develop`; `main` is the released line, and what the install step above clones. A release is
+`develop` merged into `main`: the commit is tagged `v<version>` with the `version` in
+[gradle.properties](gradle.properties), so that number is raised on `develop` before the merge.
+`simul --version` prints the version and the commit the binary was built from — `simul 0.3.0 (abc1234)`.

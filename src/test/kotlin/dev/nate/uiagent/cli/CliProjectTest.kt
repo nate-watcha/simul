@@ -50,7 +50,7 @@ class CliProjectTest {
         assertEquals(root.canonicalFile, p.appRoot.canonicalFile)
         assertEquals("com.example.app", p.config.app)
         assertEquals("http://localhost:8080", p.config.llm.url)
-        assertNull(p.versionWarning(), "0.2.0 satisfies >=0.2")
+        assertNull(p.versionWarning(), "$AGENT_VERSION satisfies >=0.2")
     }
 
     @Test
@@ -74,8 +74,16 @@ class CliProjectTest {
     fun `--version prints the version without needing a project or a device`() {
         val empty = tempDir()
         val text = captureStdout { assertEquals(0, cliMain(arrayOf("--version"), empty)) }
-        assertEquals("simul $AGENT_VERSION", text.trim())
+        assertEquals(versionLine(), text.trim())
         assertEquals(text, captureStdout { assertEquals(0, cliMain(arrayOf("-v"), empty)) })
+    }
+
+    @Test
+    fun `the version line names the commit the binary was built from, when there is one`() {
+        assertEquals("simul 0.3.0 (abc1234)", versionLine("0.3.0", "abc1234"))
+        assertEquals("simul 0.3.0 (abc1234-dirty)", versionLine("0.3.0", "abc1234-dirty"))
+        assertEquals("simul 0.3.0", versionLine("0.3.0", ""), "built outside a git checkout")
+        assertTrue(Regex("""\d+\.\d+\.\d+""").matches(AGENT_VERSION), "the build's own version is read from gradle.properties: $AGENT_VERSION")
     }
 
     @Test

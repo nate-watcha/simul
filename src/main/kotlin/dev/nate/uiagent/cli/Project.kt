@@ -3,8 +3,21 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.device.DevicePins
 import java.io.File
 
-/** Version of this tool, written into traces and checked against config `agentVersion`. */
-const val AGENT_VERSION = "0.2.0"
+/** What the build wrote down about itself (`buildInfo` in build.gradle.kts). */
+private val buildInfo = java.util.Properties().apply {
+    SimulProject::class.java.getResourceAsStream("/simul/build.properties")?.use(::load)
+        ?: throw IllegalStateException("packaging error: /simul/build.properties missing")
+}
+
+/** Version of this tool, written into traces and checked against config `agentVersion` — `version` in gradle.properties. */
+val AGENT_VERSION: String = buildInfo.getProperty("version")
+
+/** The commit this binary was built from: `abc1234`, `abc1234-dirty` with uncommitted changes, empty outside a git checkout. */
+val AGENT_COMMIT: String = buildInfo.getProperty("commit", "")
+
+/** `simul --version`: `simul 0.3.0 (abc1234)` — the version says which release, the commit which build. */
+fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT): String =
+    "simul $version" + if (commit.isEmpty()) "" else " ($commit)"
 
 /**
  * The `.simul/` convention: an app repo opts in by carrying config + scenarios; the agent
