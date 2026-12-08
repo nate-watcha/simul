@@ -120,6 +120,76 @@ is still called by its path from the screen (`Profile/Home/header.md`) in a run'
 report and under `traces/`, so moving a screen into a module changes no trace and no workflow. A screen is in one
 place with everything under it: the same top directory in two trees stops the run with both named.
 
+## As a JUnit engine
+
+simul is also a JUnit Platform test engine, `simul`: each scenario is a test, replayed from its committed trace as
+`simul report <trace>…` replays it — nothing is recorded — and the same report is written under
+`.simul/reports/<stamp>/`. A scenario that fails is a failed test with the step it stopped at; one with no trace, or
+whose way in failed, is skipped. It runs on the devices attached, with `adb` and `android` on the `PATH` of the
+build. Writing and recording a scenario stay the CLI's (`simul run … --mode both`): keep the two at the same version.
+
+The engine is in the same artifact as the CLI and is not on a public repository yet. Publish it to the local Maven
+repository from a checkout of simul, and let the app's build look there for it — and only for it:
+
+```bash
+./gradlew publishToMavenLocal        # ~/.m2/repository/com/song/simul/
+```
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeGroup("com.song") }
+        }
+        // google(), mavenCentral(), …
+    }
+}
+```
+
+Under the Android Gradle plugin it is the engine of a test suite whose directory is the module's `src/simulTest/`
+(needs `android.experimental.testSuiteSupport=true`; seen working with AGP 9.5.0):
+
+```kotlin
+android {
+    testOptions {
+        customSuites {
+            create("simulTest") {
+                targetVariants += listOf("debug")
+                assets {}
+                useJunitEngine {
+                    includeEngines += listOf("simul")
+                    enginesDependencies.add("com.song:simul:0.4.0")
+                    enginesDependencies.add("org.junit.platform:junit-platform-launcher:1.13.3")
+                }
+                targets { create("default") }
+            }
+        }
+    }
+}
+```
+
+`./gradlew :feature:profile:testDebugSimulTestDefaultTestSuite` then replays that module's scenarios. The app under
+test is still the `app` of `.simul/config.yaml`, installed beforehand: the suite of a library module does not build
+or install it.
+
+In any Gradle build (9.4 or newer) a `Test` task can hand it a directory of scenarios:
+
+```kotlin
+dependencies {
+    testRuntimeOnly("com.song:simul:0.4.0")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.3")
+}
+tasks.test {
+    useJUnitPlatform { includeEngines("simul") }
+    testDefinitionDirs.from(rootDir.resolve(".simul/scenarios"))   // or a module's src/simulTest, or one screen's directory
+}
+```
+
+A launcher that selects neither a directory nor a file points it with the configuration parameter `simul.scenarios`.
+Pointed at nothing, the engine has no tests.
+
 ## Trying out one scenario
 
 Before a newly written scenario joins the nightly run:

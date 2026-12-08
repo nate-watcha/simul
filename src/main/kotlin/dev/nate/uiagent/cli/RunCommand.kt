@@ -139,7 +139,6 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val outcomes = mutableListOf<ScenarioOutcome>()
     val results = mutableListOf<ScenarioRunResult>()
     val batchStart = System.currentTimeMillis()
-    val startedAt = RunSummaryJson.stamp(batchStart)
 
     // the devices attached are the devices it runs on — a recording too: every way in is recorded before the
     // scenarios that start from one, and that order holds over the devices (runOverDevices)
@@ -208,20 +207,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             timeLine(results.sumOf { it.wallMs }, results, ::humanDuration)
     )
     if (!dryRun && (summaryPath != null || runsDir != null)) {
-        val ended = System.currentTimeMillis()
-        val summary = RunSummary(
-            label = label ?: mode.name.lowercase(),
-            mode = mode.name.lowercase(),
-            startedAt = startedAt,
-            durationMs = ended - batchStart,
-            agentVersion = AGENT_VERSION,
-            appVersionName = ops.appVersionName(project.config.app),
-            device = devices.mapNotNull { it.deviceName() }.distinct().joinToString(", ").ifEmpty { null },
-            scenarios = outcomes,
-            androidCli = ops.androidCliVersion(),
-            app = project.config.app,
-            endedAt = RunSummaryJson.stamp(ended),
-        )
+        val summary = summaryOf(project, label ?: mode.name.lowercase(), mode, batchStart, outcomes, devices)
         // steps the model could not judge from the screen fail no scenario, and are not left to be read as passed either
         val unverifiable = outcomes.sumOf { it.unverifiableSteps }
         val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
@@ -233,15 +219,44 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             println("summary: ${shown(file)} $passedLine")
         }
         runsDir?.let { dir ->
-            RunSummaryJson.write(summary, File(dir, "run.json"))
             println("runs: ${shown(dir)} $passedLine")
-            // a recording is half of a report (`simul report` lays it under <stamp>/record/); the replay that follows builds the pages for both
-            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
-                .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
-                .onFailure { println("warning: report not written: ${it.message}") }
+            writeRuns(project, dir, summary, mode, ::shown)
         }
     }
     return if (anyFailed) 1 else 0
+}
+
+/** The summary of a batch that started at [batchStart] and has just ended: its [outcomes], and what it ran on. */
+internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batchStart: Long, outcomes: List<ScenarioOutcome>, devices: List<DeviceOps>): RunSummary {
+    val ended = System.currentTimeMillis()
+    val ops = devices.first()
+    return RunSummary(
+        label = label,
+        mode = mode.name.lowercase(),
+        startedAt = RunSummaryJson.stamp(batchStart),
+        durationMs = ended - batchStart,
+        agentVersion = AGENT_VERSION,
+        appVersionName = ops.appVersionName(project.config.app),
+        device = devices.mapNotNull { it.deviceName() }.distinct().joinToString(", ").ifEmpty { null },
+        scenarios = outcomes,
+        androidCli = ops.androidCliVersion(),
+        app = project.config.app,
+        endedAt = RunSummaryJson.stamp(ended),
+    )
+}
+
+/**
+ * What a run leaves in its `--runs` directory besides each scenario's own: `run.json`, and — unless it was a
+ * recording, which is half of a report (`simul report` lays it under <stamp>/record/; the replay that follows builds
+ * the pages for both) — the HTML report. The report's `index.html`, or null when it was not written.
+ */
+internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }, out: (String) -> Unit = ::println): File? {
+    RunSummaryJson.write(summary, File(dir, "run.json"))
+    if (mode == RunMode.LLM) return null
+    return runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
+        .onSuccess { out("report: ${shown(it.index)} — ${it.counts()}") }
+        .onFailure { out("warning: report not written: ${it.message}") }
+        .getOrNull()?.index
 }
 
 /**

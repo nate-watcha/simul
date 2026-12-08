@@ -219,6 +219,9 @@ simul report <stamp>/record.json <stamp>/run.json --check          # exit 1 on a
 - **On a feature branch:** `simul report <changed>.trace.json …` replays only the traces the branch changed, with no
   recording and no model.
 - **Several emulators:** scenarios are spread over every attached emulator that has the app installed.
+- **As a Gradle test suite:** simul is a JUnit engine too. Declared as the engine of an Android test suite, a
+  module's `src/simulTest/` is replayed by `./gradlew :module:testDebugSimulTestDefaultTestSuite`
+  ([how](docs/ci.md#as-a-junit-engine); experimental, like the test suites it stands on).
 
 The exit code is `0` when everything passed and `1` otherwise. How to assemble the workflow, what the runner needs,
 and how the report is laid out: **[docs/ci.md](docs/ci.md)**.
