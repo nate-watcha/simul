@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.song"
-version = "1.0-SNAPSHOT"
+// The version is `version` in gradle.properties — the one place it is written.
 
 repositories {
     mavenCentral()
@@ -39,6 +39,29 @@ application {
 tasks.test {
     useJUnitPlatform()
 }
+
+// What `simul --version` prints: the version, and the commit this binary was built from — `abc1234`, or
+// `abc1234-dirty` with uncommitted changes, or nothing when the source is not a git checkout. Two builds of one
+// version (develop's, and the release's) are told apart by the commit.
+val buildInfo = tasks.register("buildInfo") {
+    val out = layout.buildDirectory.dir("generated/buildInfo")
+    val version = project.version.toString()
+    val commit = runCatching {
+        val git = ProcessBuilder("git", "describe", "--always", "--dirty", "--exclude", "*")
+            .directory(rootDir).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        git.inputStream.bufferedReader().readText().trim().takeIf { git.waitFor() == 0 }
+    }.getOrNull().orEmpty()
+    inputs.property("version", version)
+    inputs.property("commit", commit)
+    outputs.dir(out)
+    doLast {
+        out.get().file("simul/build.properties").asFile.apply {
+            parentFile.mkdirs()
+            writeText("version=$version\ncommit=$commit\n")
+        }
+    }
+}
+sourceSets.main { resources.srcDir(buildInfo) }
 
 // ad-hoc agent entry point: ./gradlew runAgent --args="\"Tap the Library tab\""
 tasks.register<JavaExec>("runAgent") {

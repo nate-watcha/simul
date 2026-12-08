@@ -1,0 +1,28 @@
+name: release
+
+# main is the released line. Work lands on develop, and merging develop into main is the release: this tags the
+# commit main was moved to with the version it carries (`version` in gradle.properties) and writes the release
+# notes from the pull requests since the tag before.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          [ -n "$version" ] || { echo "::error::no version in gradle.properties"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already tagged: main moved without a new version. Raise version in gradle.properties on develop and merge again."
+            exit 1
+          fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --generate-notes
