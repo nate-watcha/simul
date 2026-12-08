@@ -461,7 +461,7 @@ class SiteTest {
         assertTrue("<nav class=flow aria-label=\"구간 흐름\"><a class=\"passed prep\" href=\"#sec-0\">준비<span>0.5s</span></a><i>→</i><a class=\"passed\" href=\"#sec-1\"><b>1</b>팔로우 취소<span>1.0s</span></a>" +
             "<i>→</i><a class=\"failed\" href=\"#sec-2\"><b>2</b>팔로우 추가<span>1.0s</span></a><i>→</i><a class=\"skipped\" href=\"#sec-3\"><b>3</b>다시 취소</a>" +
             "<button type=button class=\"btn chain\">▶ 이어 재생</button></nav>" in page, page.substringAfter("<nav class=flow").take(700))
-        assertTrue("chainBtn=document.querySelector('.chain')" in page, "with a recording the sections play through, one after the other")
+        assertTrue("chainBtn=document.querySelector('button.chain')" in page, "with a recording the sections play through, one after the other")
         assertTrue("<details class=\"sec failed\" id=sec-2 data-scope open>" in page, "the strip's links land on the blocks")
         assertTrue("<div class=sfrom><code class=e>app://users/42</code>에서 시작</div>" in page, "the first section starts at the scenario's way in")
         assertTrue("<div class=sfrom>앱을 다시 열어 <code class=e>app://users/42</code>에서 시작 · 앞 구간이 바꾼 것은 그대로</div>" in page, "one after it opens the app again, on what the one before it left")

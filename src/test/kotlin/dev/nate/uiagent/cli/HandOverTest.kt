@@ -383,10 +383,17 @@ class HandOverTest {
         val check = File(day, "작품상세/rating.check1.html").readText().substringBefore("<script>")
         assertTrue("<nav class=crumbs><a href=\"../index.html\">app</a><span>/</span><a href=\"../활동/_screen.html#s:평가\">활동 › 평가</a><span>/</span><b>새 평가</b></nav>" in check, check.substringAfter("crumbs").take(300))
         assertTrue("<h1>새 평가</h1><span class=\"chip passed\">PASSED · 1/1</span>" in check && "<span class=dim>.simul/scenarios/활동/평가/새 평가.md</span>" in check, check.substringAfter("<h1>").take(300))
-        assertTrue("<div class=chain><a class=\"csrc passed\" href=\"../작품상세/rating.html#sec-0\"><span class=cgt>변경</span><span class=csm><span class=csp><i class=\"ic passed\">✓</i>작품상세 › 평가하고 지우기 › <b>평가</b></span>" +
+        assertTrue("<div class=linked><a class=\"csrc passed\" href=\"../작품상세/rating.html#sec-0\"><span class=cgt>변경</span><span class=csm><span class=csp><i class=\"ic passed\">✓</i>작품상세 › 평가하고 지우기 › <b>평가</b></span>" +
             "<span class=css>별을 누르면 저장된다.<span class=cgv>작품 치이카와</span></span></span><span class=cgo>이 변경을 하는 시나리오 →</span></a>" +
             "<div class=\"conn\" aria-hidden=false><span>앱을 다시 열어 활동의 진입에서 시작 · 앞 구간이 바꾼 것은 그대로</span></div><div class=cols data-scope><section class=steps><h2>STEPS</h2>" in check, check.substringAfter("<div class=chain>").take(900))
         assertTrue("<span class=q>&quot;치이카와&quot;</span>를 찾는다" in check && "&quot;4점&quot;" !in check.substringAfter("<h2>STEPS</h2>"), "its steps only")
+        // the player's script takes the one `button.chain` of a scenario's page for 이어 재생 and writes its label on every
+        // click of a step or a player: nothing else of a page may answer to that — this page's own frame once did, and
+        // a click left the page with the label alone
+        val named = Regex("<(?!button\\b)[a-z0-9]+\\b[^>]*\\bclass=(?:\"[^\"]*\\bchain\\b|chain\\b)")
+        val whole = File(day, "작품상세/rating.check1.html").readText()
+        assertTrue("chainBtn=document.querySelector('button.chain')" in whole && named.find(whole) == null, "the check's page has no 이어 재생: " + named.find(whole)?.value)
+        assertTrue("<div class=\"secgrid linked\">" in steps && named.find(steps) == null, "on the scenario's page it is the button alone: " + named.find(steps)?.value)
     }
 
     private companion object {
