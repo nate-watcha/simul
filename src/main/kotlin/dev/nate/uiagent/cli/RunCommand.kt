@@ -87,9 +87,9 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     // A `states:` scenario is several runs — one variant per state, each with its own trace.
     val targets: List<Pair<File, Scenario>> = when {
         paths.isNotEmpty() -> paths.flatMap { p ->
-            // a path as written, or from the scenarios' tree (`screen/name.md`) — and for a trace under traces/, where the traces are
+            // a path as written, or from the scenarios' tree (`screen/name.md`) — and for a trace under a traces/, where the traces are
             val file = resolvePath(cwd, p).takeIf { it.isFile } ?: project.fileAt(p).takeIf { it.isFile }
-                ?: File(project.tracesDir, p).takeIf { it.isFile && p.endsWith(SimulProject.TRACE_SUFFIX) }
+                ?: p.takeIf { it.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::traceAt)
                 ?: return err("scenario not found: $p")
             // a committed trace names one run: its scenario in the state it was recorded in
             val ofTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
