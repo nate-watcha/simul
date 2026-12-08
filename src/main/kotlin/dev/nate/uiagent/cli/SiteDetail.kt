@@ -200,7 +200,7 @@ private fun SiteKit.renderCheck(row: Site.Row, t: ResultJson.Result, section: In
     sb.append("<div class=row><span class=right><span class=dim>${esc(".simul/scenarios/${sec.file ?: r.file}")}</span></span></div></header>")
 
     // ---- the change, then the check
-    sb.append("<div class=chain>")
+    sb.append("<div class=linked>")
     val change = row.checks.take(row.checks.indexOf(c).coerceAtLeast(0)).lastOrNull { !apart(row, it) && it.title != null }
     val changeStatus = change?.status ?: if (ran) "PASSED" else "FAILED"
     val at = change?.let { sectionAt(row, it) }?.let { "#sec-$it" } ?: ""
@@ -290,7 +290,7 @@ private fun SiteKit.timeline(sb: StringBuilder, r: ResultJson.Result, interactiv
     val blocks = buildList<List<ResultJson.Section>> {
         for (sec in r.sections) if (sec in away && lastOrNull()?.first() in away) set(lastIndex, last() + sec) else add(listOf(sec))
     }
-    if (players != null) sb.append("<div class=\"secgrid${if (away.isNotEmpty()) " chain" else ""}\">")
+    if (players != null) sb.append("<div class=\"secgrid${if (away.isNotEmpty()) " linked" else ""}\">")
     blocks.forEachIndexed { b, block ->
         val sec = block[0]
         if (away.isNotEmpty() && b > 0) {

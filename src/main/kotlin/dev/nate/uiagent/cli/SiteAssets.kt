@@ -7,7 +7,7 @@ internal object SiteAssets {
      * One player per `[data-scope]` — the page, or each section of a scenario that has them: the scope's step rows and
      * its player's bar seek its video, which plays only its own window of the mp4 (`data-from`/`data-to`, ms) and
      * shows its time from there (the metadata may be in before this runs — a local file's usually is — so the window
-     * is applied either way). Starting one pauses the others. `.chain` plays the scopes through: from the first, each
+     * is applied either way). Starting one pauses the others. `button.chain` plays the scopes through: from the first, each
      * to the end of its window and on to the next one that is open, the page scrolling to it; anything the reader
      * does to a player or a step ends that. The strip marks the section that is playing. A step that only looked
      * (`look`) does not play: its click stops the video on the frame it read — the end of the step, where its layout was
@@ -19,7 +19,7 @@ internal object SiteAssets {
         (function(){
           function byN(n){for(var i=0;i<STEPS.length;i++)if(STEPS[i].n==n)return STEPS[i];return null}
           function fmt(ms){ms=Math.max(0,ms|0);return Math.floor(ms/60000)+':'+('0'+Math.floor(ms/1000)%60).slice(-2)}
-          var videos=[],clips=[],chain=false,chainBtn=document.querySelector('.chain');
+          var videos=[],clips=[],chain=false,chainBtn=document.querySelector('button.chain');
           function chained(on){chain=on;if(chainBtn)chainBtn.textContent=on?T.pause:T.through}
           function next(c){var i=clips.indexOf(c)+1;while(i<clips.length&&clips[i].sc.open===false)i++;if(i<clips.length)clips[i].start();else chained(false)}
           function strip(sc,on){var a=sc.id?document.querySelector('.flow a[href="#'+sc.id+'"]'):null;if(a)a.classList.toggle('on',on)}
@@ -204,7 +204,7 @@ $EV_JS
         .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}.flow>i{font-style:normal;color:var(--faint)}.flow a{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--dim);text-decoration:none}.flow a b{font-weight:600}.flow a span{font-size:11.5px;opacity:.75}
         .flow a.passed{background:var(--okbg);border-color:transparent;color:var(--okfg)}.flow a.failed{background:var(--failbg);border-color:var(--fail);color:var(--failfg)}.flow a.skipped{background:transparent;border-style:dashed}.flow a.prep.passed{background:var(--chipbg);color:var(--dim)}.flow a.on{outline:2px solid var(--fg);outline-offset:1px}.flow .chain{flex:0 0 auto;margin-left:auto;padding:4px 12px;font-size:12.5px}
         .chip.chgc{color:var(--chg);background:var(--chgbg)}.flow a.chg{background:var(--chgbg);border-color:color-mix(in srgb,var(--chg) 45%,var(--line));color:var(--chg)}.flow a.chg.failed{background:var(--failbg);border-color:var(--fail);color:var(--failfg)}
-        .chain{display:flex;flex-direction:column;gap:0}.secgrid.chain{padding-left:0;gap:0}.secgrid.chain::before{display:none}.secgrid.chain .sec>summary .ord{position:static}
+        .linked{display:flex;flex-direction:column;gap:0}.secgrid.linked{padding-left:0;gap:0}.secgrid.linked::before{display:none}.secgrid.linked .sec>summary .ord{position:static}
         .conn{position:relative;min-height:34px;margin:0 0 6px 23px;border-left:2px solid var(--line2);display:flex;align-items:center}.conn::after{content:'';position:absolute;left:-6px;bottom:-1px;border:5px solid transparent;border-top:7px solid var(--line2);border-bottom:0}
         .conn span{margin-left:14px;padding:6px 0;font-size:12px;color:var(--faint)}.conn span code{font-size:11.5px}.conn.dashed{border-left-style:dashed}
         .csrc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:12px 14px;border-radius:10px;text-decoration:none;color:var(--ink2);background:var(--chgbg);border:1px solid color-mix(in srgb,var(--chg) 35%,var(--line));box-shadow:inset 3px 0 0 var(--chg)}
