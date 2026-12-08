@@ -46,6 +46,11 @@ What it cannot do (do not write these as steps):
 name appears in the report as the screen's name as it is. Name it what the team calls that screen (`Profile`, `Edit profile`). Spaces and
 non-ASCII names are fine.
 
+A screen's directory may be beside the screen's code instead: under `src/simulTest/` of the Gradle module that owns it
+(`feature/profile/src/simulTest/Profile/…`). The runner reads those and `.simul/scenarios/` as one tree, so nothing else changes: a path in
+`shows:`, `entry:`, an `@screen` mention or `simul run` is still the path from the screen's name (`Profile/Home/header`). Look where the
+project already keeps a screen before adding to it, and keep a screen whole — the same top directory in two places is refused.
+
 ```markdown
 ---
 name: Narrow by query

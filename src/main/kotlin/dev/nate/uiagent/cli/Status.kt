@@ -55,7 +55,7 @@ data class StateFile(val name: String, val sizeBytes: Long, val modifiedAt: Long
 fun collectStatus(project: SimulProject): StatusReport {
     val scenarios = project.scenarioVariants().map { (md, s) ->
         ScenarioStatus(
-            relPath = md.relativeTo(project.scenariosDir).path,
+            relPath = project.relOf(md),
             name = s.name,
             steps = s.steps.size,
             tags = s.tags,

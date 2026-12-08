@@ -162,6 +162,9 @@ screen" and it follows the guide. In short:
   and a `deeplink`, a plain `launch`, or the `entry` of a screen.
 - **Screens are directories.** A directory may hold `_entry.md` — the way into that screen — which every scenario
   beside it starts from, replayed from its own trace.
+- **A screen can live beside its code.** Put its directory under `src/simulTest/` of the Gradle module that owns the
+  screen (`feature/profile/src/simulTest/Profile/…`) instead of `.simul/scenarios/`. simul finds those by itself and
+  reads them all as one tree; the config, the account snapshots, the traces and the reports stay under `.simul/`.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.

@@ -65,7 +65,7 @@ internal fun SiteKit.renderDetail(run: Site.Run, row: Site.Row, all: List<Site.R
         for (s in siblings) sb.append("<a role=tab aria-selected=\"${s.id == r.id}\" href=\"${attr(u + pageOf(s.result))}\"><i class=\"dot ${s.kind.cls}\"></i>${esc(s.runLabel ?: s.result.state ?: "default")}</a>")
         sb.append("</span>")
     }
-    sb.append("<span class=right><span class=dim>${esc(".simul/scenarios/${r.file}")}</span></span></div></header>")
+    sb.append("<span class=right><span class=dim>${esc(r.source ?: ".simul/scenarios/${r.file}")}</span></span></div></header>")
 
     // ---- the timeline and what plays it: one player beside the steps, or — a scenario with sections — one in every
     // section's block, so each of its scenarios is read with its own video
@@ -197,7 +197,7 @@ private fun SiteKit.renderCheck(row: Site.Row, t: ResultJson.Result, section: In
     }
     sb.append("<header><div class=row><h1>${esc(what)}</h1>$verdict<span class=right>${esc(hm(t.startedAt))}${if (ran) " · ${"%.1fs".format(steps.sumOf { it.durationMs } / 1000.0)}" else ""}</span></div>")
     if (c.description.isNotEmpty()) sb.append("<p class=desc>${esc(plain(c.description))}</p>")
-    sb.append("<div class=row><span class=right><span class=dim>${esc(".simul/scenarios/${sec.file ?: r.file}")}</span></span></div></header>")
+    sb.append("<div class=row><span class=right><span class=dim>${esc(if (sec.file != null) sec.source ?: ".simul/scenarios/${sec.file}" else r.source ?: ".simul/scenarios/${r.file}")}</span></span></div></header>")
 
     // ---- the change, then the check
     sb.append("<div class=linked>")

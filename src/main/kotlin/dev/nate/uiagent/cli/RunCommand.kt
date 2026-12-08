@@ -87,8 +87,8 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     // A `states:` scenario is several runs — one variant per state, each with its own trace.
     val targets: List<Pair<File, Scenario>> = when {
         paths.isNotEmpty() -> paths.flatMap { p ->
-            // a path as written, or under scenarios/ — and for a trace under traces/, where the traces are
-            val file = resolvePath(cwd, p).takeIf { it.isFile } ?: File(project.scenariosDir, p).takeIf { it.isFile }
+            // a path as written, or from the scenarios' tree (`screen/name.md`) — and for a trace under traces/, where the traces are
+            val file = resolvePath(cwd, p).takeIf { it.isFile } ?: project.fileAt(p).takeIf { it.isFile }
                 ?: File(project.tracesDir, p).takeIf { it.isFile && p.endsWith(SimulProject.TRACE_SUFFIX) }
                 ?: return err("scenario not found: $p")
             // a committed trace names one run: its scenario in the state it was recorded in
@@ -99,7 +99,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
                 return err("${md.relativeToOrSelf(cwd)}: ${e.message}")
             }
             // a check another scenario hands over to is run inside that scenario's run: asked for, those scenarios are what runs
-            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { File(project.scenariosDir, it) }.flatMap { host ->
+            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { project.fileAt(it) }.flatMap { host ->
                 try { project.load(host).variants().map { host to it } } catch (e: IllegalArgumentException) { return err("${host.relativeToOrSelf(cwd)}: ${e.message}") }
             }
             val variants = loaded.variants()
@@ -110,7 +110,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
         all || tags.isNotEmpty() || stateFilter != null -> {
             var broken = false
             val found = project.scenarioVariants { md, why ->
-                System.err.println("error: ${md.relativeTo(project.scenariosDir)}: $why"); broken = true
+                System.err.println("error: ${project.relOf(md)}: $why"); broken = true
             }
             if (broken) return 2
             found.filter { (_, sc) ->
@@ -254,7 +254,7 @@ internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenari
     val asked = targets.map { it.first.absoluteFile }.toSet()
     val needed = targets.flatMap { (_, sc) -> listOfNotNull(sc.via) + sc.sections.mapNotNull { it.open?.screen } }.distinct()
     val added = if (mode != RunMode.LLM) emptyList() else needed.mapNotNull { screen ->
-        val md = File(project.scenariosDir, project.entryOf(screen)?.file ?: return@mapNotNull null)
+        val md = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
         md.takeIf { it.absoluteFile !in asked && TraceState.of(it, project.traceFileFor(it)) != TraceState.OK }
             ?.let { it to project.load(it) }
     }
@@ -354,12 +354,14 @@ internal fun executeScenario(
     }
 
     val full = result.copy(reportDir = reportDir, video = videoInfo)
-    val relPath = md.relativeToOrSelf(project.scenariosDir).path
+    val relPath = project.relOf(md)
     ResultJson.write(full, mode.name.lowercase(), ResultJson.Meta(
         feature = areaOf(relPath),
         name = md.nameWithoutExtension,
         state = scenario.run,
         file = relPath,
+        source = project.sourceOf(md),
+        sources = scenario.sections.mapNotNull { it.from }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
         // one of a file's runs in each mode is called as the file is: the mode is not part of what it confirms
         title = scenario.title ?: if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name,
         owner = scenario.owner,
@@ -423,7 +425,7 @@ object ReportDirs {
      * same runs dir replaces the scenario's directory, so no stale step of an earlier run survives.
      */
     fun inRuns(runsDir: File, project: SimulProject, md: File, scenario: Scenario): File {
-        val relPath = md.relativeToOrSelf(project.scenariosDir).path
+        val relPath = project.relOf(md)
         val key = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
         val dir = File(runsDir, listOf(areaOf(relPath), key).filter { it.isNotEmpty() }.joinToString("/"))
         if (dir.isDirectory) dir.deleteRecursively()

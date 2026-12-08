@@ -88,6 +88,9 @@ read and reviewed by people, the traces are rewritten by every recording, and th
 two trees, so a scenario that is renamed or moved takes its trace along only if the trace is moved too;
 `simul list` names the traces left with no scenario at their path.
 
+The traces are committed. If the repository's `.gitignore` has a bare `traces/` line for something else, it hides
+these too: check with `git check-ignore -v .simul/traces/x.trace.json`, and add `!**/.simul/traces/` under it.
+
 Until December 2026 a trace sat next to its scenario. A project laid out that way keeps working as it is: simul
 reads the traces where they are and records new ones beside them. To move, move them all in one commit, and change
 the two paths above in the workflow with it:
@@ -98,6 +101,24 @@ cd .simul && find scenarios -name '*.trace.json' | while IFS= read -r f; do d="t
 
 A branch cut before the move may bring a trace in beside its scenario afterwards. It is read there, and the next
 recording of that scenario puts it under `traces/`.
+
+## Scenarios beside the code
+
+A screen's directory may be under `src/simulTest/` of a Gradle module instead of `.simul/scenarios/`:
+
+```
+.simul/config.yaml
+.simul/scenarios/Settings/…                     a screen no module owns
+.simul/traces/Profile/Home/header.trace.json    every trace, by screen
+feature/profile/src/simulTest/Profile/_entry.md
+feature/profile/src/simulTest/Profile/Home/header.md
+```
+
+simul looks for `src/simulTest/` in the directories under the repository's root (not in hidden directories or
+`build/`, and not deeper than four levels) and reads what it finds with `.simul/scenarios/` as one tree. A scenario
+is still called by its path from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries, the
+report and under `traces/`, so moving a screen into a module changes no trace and no workflow. A screen is in one
+place with everything under it: the same top directory in two trees stops the run with both named.
 
 ## Trying out one scenario
 

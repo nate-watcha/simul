@@ -98,7 +98,7 @@ data class FailedStep(
  * for a variant of a `states:` scenario (`billing/play.md@member`). [traceRelPath] inverts it.
  */
 fun scenarioPath(project: SimulProject, md: File, scenario: Scenario): String =
-    md.relativeToOrSelf(project.scenariosDir).path + (scenario.run?.let { "@$it" } ?: "")
+    project.relOf(md) + (scenario.run?.let { "@$it" } ?: "")
 
 /** The trace file a [scenarioPath] records into, as a path under `.simul/traces/` — the scenario's own, with the run in the file's name. */
 fun traceRelPath(path: String): String {
