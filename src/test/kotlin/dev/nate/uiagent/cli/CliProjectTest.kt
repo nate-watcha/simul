@@ -124,10 +124,10 @@ class CliProjectTest {
         val variants = p.scenarioVariants().filter { it.first == md }.map { it.second }
         assertEquals(listOf("play-from-detail@member", "play-from-detail@nosub", "play-from-detail@guest"), variants.map { it.name })
         assertEquals(
-            File(p.scenariosDir, "billing/play-from-detail@member.trace.json"),
+            File(p.tracesDir, "billing/play-from-detail@member.trace.json"),
             p.traceFileFor(md, variants[0]),
         )
-        assertEquals(File(p.scenariosDir, "billing/play-from-detail.trace.json"), p.traceFileFor(md), "stateless naming is unchanged")
+        assertEquals(File(p.tracesDir, "billing/play-from-detail.trace.json"), p.traceFileFor(md), "stateless naming is unchanged")
         assertEquals("billing/play-from-detail.md@member", scenarioPath(p, md, variants[0]))
         assertEquals("billing/play-from-detail@member.trace.json", traceRelPath("billing/play-from-detail.md@member"))
         assertEquals("checkout/coupon.trace.json", traceRelPath("checkout/coupon.md"))
@@ -151,19 +151,74 @@ class CliProjectTest {
     @Test
     fun `a trace file names the one run it is the trace of`() {
         val root = statefulProject()
-        val dir = File(root, ".simul/scenarios")
+        val dir = File(root, ".simul/traces")
         listOf("billing/play-from-detail@nosub", "billing/play-from-detail", "billing/gone", "subscription/browse-greenbook")
-            .forEach { File(dir, "$it.trace.json").writeText("{}") }
+            .forEach { File(dir, "$it.trace.json").apply { parentFile.mkdirs() }.writeText("{}") }
 
+        // as git lists it from the repository's root, or as a path under traces/
         val text = captureStdout {
-            assertEquals(0, cliMain(arrayOf("run", ".simul/scenarios/billing/play-from-detail@nosub.trace.json", "subscription/browse-greenbook.trace.json", "--dry-run"), root))
+            assertEquals(0, cliMain(arrayOf("run", ".simul/traces/billing/play-from-detail@nosub.trace.json", "subscription/browse-greenbook.trace.json", "--dry-run"), root))
         }
         assertTrue("play-from-detail@nosub (billing/play-from-detail.md@nosub)" in text && "browse-greenbook (subscription/browse-greenbook.md)" in text, text)
         assertTrue("play-from-detail@member" !in text && "play-from-detail@guest" !in text, "the other states are not this trace's\n$text")
+        assertTrue("mode: replay  trace: ok" in text, "the trace under traces/ is the scenario's\n$text")
+        assertContains(text, "note: traces with no scenario at their path")
+        assertTrue("  traces/billing/gone.trace.json" in text && "  traces/billing/play-from-detail" !in text, "the one whose scenario file is not there\n$text")
 
         assertEquals(2, cliMain(arrayOf("run", "billing/play-from-detail.trace.json", "--dry-run"), root), "a stateless trace beside a `states:` scenario is nobody's")
         assertEquals(2, cliMain(arrayOf("run", "billing/gone.trace.json", "--dry-run"), root), "a trace whose scenario is gone")
         assertEquals(2, reportCommand(listOf("billing/play-from-detail@nosub.trace.json", "billing/play-from-detail.md"), root), "record or replay-only, not both in one report")
+    }
+
+    private val recorded = TraceFile("t", AGENT_VERSION, null, emptyList())
+
+    @Test
+    fun `a recording puts the trace under traces, at the scenario's path`() {
+        val root = makeProject()
+        val p = SimulProject.find(root)!!
+        val md = p.scenarios().single()
+        val kept = p.keepTrace(md, p.load(md), recorded)
+        assertEquals(File(p.tracesDir, "subscription/browse-greenbook.trace.json"), kept)
+        assertEquals(listOf("browse-greenbook.md"), md.parentFile.list()!!.toList(), "the scenario's directory holds what people wrote")
+        assertEquals(kept, p.traceFileFor(md))
+        assertEquals(md.absoluteFile to null, p.scenarioOfTrace(kept))
+        assertEquals(emptyList(), p.strayTraces())
+        assertTrue("trace=ok" in captureStdout { assertEquals(0, cliMain(arrayOf("list"), root)) })
+    }
+
+    @Test
+    fun `a project that has not moved its traces keeps them next to its scenarios`() {
+        val root = statefulProject()
+        val dir = File(root, ".simul/scenarios")
+        File(dir, "billing/play-from-detail@nosub.trace.json").writeText("{}")
+        val p = SimulProject.find(root)!!
+        val md = File(dir, "subscription/browse-greenbook.md")
+
+        // read where it is, by the path the project's pipeline has always passed
+        val text = captureStdout { assertEquals(0, cliMain(arrayOf("run", ".simul/scenarios/billing/play-from-detail@nosub.trace.json", "--dry-run"), root)) }
+        assertTrue("play-from-detail@nosub" in text && "mode: replay  trace: ok" in text, text)
+        // and a new recording goes where the others are: what the pipeline commits stays whole
+        assertEquals(File(dir, "subscription/browse-greenbook.trace.json"), p.keepTrace(md, p.load(md), recorded))
+        assertTrue(!p.tracesDir.exists(), "nothing is moved for the project")
+    }
+
+    @Test
+    fun `a trace left next to its scenario after the move is read there, and the next recording moves it`() {
+        val root = statefulProject()
+        val dir = File(root, ".simul/scenarios")
+        val p = SimulProject.find(root)!!
+        val md = File(dir, "subscription/browse-greenbook.md")
+        val play = File(dir, "billing/play-from-detail.md")
+        // the project moved its traces; a branch cut before that added a scenario with its trace beside it
+        p.keepTrace(play, p.load(play).variant("nosub"), recorded)
+        val beside = File(dir, "subscription/browse-greenbook.trace.json").apply { writeText("{}") }
+
+        assertEquals(beside, p.traceFileFor(md))
+        assertEquals(md.absoluteFile to null, p.scenarioOfTrace(beside).let { it.first.absoluteFile to it.second })
+        val kept = p.keepTrace(md, p.load(md), recorded)
+        assertEquals(File(p.tracesDir, "subscription/browse-greenbook.trace.json"), kept)
+        assertTrue(!beside.exists(), "a run has one trace")
+        assertEquals(kept, p.traceFileFor(md))
     }
 
     @Test
@@ -375,9 +430,9 @@ class CliProjectTest {
         assertEquals("프로필/취향 매칭@타인", p.entryOf("프로필/취향 매칭")?.screen, "the only mode it has")
         assertEquals("app://users/1", p.entryOf("프로필/프로필 헤더@타인")?.setup?.deeplink)
 
-        // each file has its trace beside it, and a trace names its file back
+        // each file has its trace at its own path under traces/, and a trace names its file back — as one still beside its scenario does
         val trace = p.traceFileFor(File(profile, "홈/이번 주/헤더@타인.md"))
-        assertEquals("헤더@타인.trace.json", trace.name)
+        assertEquals(File(p.tracesDir, "프로필/홈/이번 주/헤더@타인.trace.json").absoluteFile, trace.absoluteFile)
         assertEquals(File(profile, "홈/이번 주/헤더@타인.md").absoluteFile to null, p.scenarioOfTrace(trace))
         assertEquals("날짜.md" to "member", p.scenarioOfTrace(File(profile, "홈/이번 주/날짜@member.trace.json")).let { it.first.name to it.second })
 
@@ -450,7 +505,7 @@ class CliProjectTest {
 
         assertEquals(5 + 7, p.scenarioVariants().count { it.first.path.contains("프로필") }, "five ways in, and 1 + 2 + 2 + 1 + 1 runs")
         // a trace names one run; the whole project still lays out
-        p.traceFileFor(headerMd, header[1]).writeText("{}")
+        p.traceFileFor(headerMd, header[1]).apply { parentFile.mkdirs() }.writeText("{}")
         assertEquals(0, cliMain(arrayOf("run", p.traceFileFor(headerMd, header[1]).path, "--dry-run"), root))
         assertEquals(0, cliMain(arrayOf("run", "--all", "--dry-run"), root))
 

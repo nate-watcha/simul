@@ -66,7 +66,7 @@ object ResultJson {
         /** Markdown file stem — the scenario's identity across runs (`billing/coupon.md` → `coupon`). */
         val name: String,
         val state: String?,
-        /** `billing/coupon.md`, relative to `.simul/scenarios/`. */
+        /** `billing/coupon.md`: the file's path from the scenario tree it is in — `.simul/scenarios/`, or a module's `src/simulTest/`. */
         val file: String,
         val title: String,
         val owner: String?,
@@ -88,6 +88,10 @@ object ResultJson {
         val modeData: Map<String, String> = emptyMap(),
         /** This is one of the runs of a file that runs in each mode ([Scenario.perMode]): [state] is the mode. */
         val perMode: Boolean = false,
+        /** Where [file] is from the app's root (`feature/my/src/simulTest/billing/coupon.md`) — what the report shows as the place to open. */
+        val source: String? = null,
+        /** The same for the files of the checks its sections hand over to ([Scenario.Section.from]), by that path. */
+        val sources: Map<String, String> = emptyMap(),
     )
 
     /**
@@ -130,6 +134,7 @@ object ResultJson {
             put("name", meta.name)
             put("state", meta.state?.let(::JsonPrimitive) ?: JsonNull)
             put("file", meta.file)
+            meta.source?.let { put("source", it) }
             put("owner", meta.owner?.let(::JsonPrimitive) ?: JsonNull)
             put("description", meta.description)
             if (meta.mentions.isNotEmpty()) put("mentions", buildJsonArray { meta.mentions.forEach { add(JsonPrimitive(it)) } })
@@ -195,7 +200,7 @@ object ResultJson {
                         if (sec.preparation) put("preparation", true)
                         if (sec.mentions.isNotEmpty()) put("mentions", buildJsonArray { sec.mentions.forEach { add(JsonPrimitive(it)) } })
                         // what a check of another screen was handed by the section before it
-                        sec.from?.let { put("file", it) }
+                        sec.from?.let { put("file", it); meta.sources[it]?.let { at -> put("source", at) } }
                         if (sec.given.isNotEmpty()) put("given", buildJsonObject { sec.given.forEach { (k, v) -> put(k, fillValues(v, r.values)) } })
                         // the section's own `setup:` — where and as whom it started when that was not as the scenario does
                         sec.open?.deeplink?.let { put("deeplink", it) }
@@ -272,6 +277,8 @@ object ResultJson {
         val file: String,
         val owner: String?,
         val description: String,
+        /** Where [file] is from the app's root; null in a result written before a scenario could be outside `.simul/scenarios/`. */
+        val source: String? = null,
         /** The screens [description] mentions (`@화면`). */
         val mentions: List<String> = emptyList(),
         /** What the scenario's screen and the screens above it are made of (their `_screen.md`), by screen. */
@@ -339,6 +346,8 @@ object ResultJson {
         val given: Map<String, String> = emptyMap(),
         /** The file that check is written in, under the scenarios directory — the section is called by it; null for a section of the scenario's own file. */
         val file: String? = null,
+        /** Where that file is from the app's root; null in a result written before a scenario could be outside `.simul/scenarios/`. */
+        val source: String? = null,
     ) {
         /** What the section is called where it is read: a check of another screen by the path of its file, as a screen is (`프로필 › 활동 › 평가 › 새 평가`). */
         val name: String get() = if (file != null) title.replace("/", " › ") else title
@@ -417,6 +426,7 @@ object ResultJson {
             name = o.str("name") ?: o.str("scenario") ?: "",
             state = o.str("state"),
             file = o.str("file") ?: "",
+            source = o.str("source"),
             owner = o.str("owner"),
             description = o.str("description") ?: "",
             mentions = o.strList("mentions"),
@@ -484,7 +494,7 @@ object ResultJson {
                 val sec = el as? JsonObject ?: return@mapNotNull null
                 Section(sec.str("title") ?: return@mapNotNull null, sec.str("description") ?: "", sec.bool("preparation") == true,
                     sec.str("status") ?: "SKIPPED", sec.int("from") ?: 0, sec.int("to") ?: 0, sec.str("deeplink"), sec.str("entry"), sec.str("app_state"), sec.strList("mentions"),
-                    sec.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(), sec.str("file"))
+                    sec.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(), sec.str("file"), sec.str("source"))
             } ?: emptyList(),
         )
     }

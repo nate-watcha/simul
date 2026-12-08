@@ -20,11 +20,15 @@ they were recorded into. The screenshots in the main README are from this exampl
       open topic.md               a topic opens, and back returns to the list
     Settings/
       dark mode.md                the chosen dark mode preference stays chosen
+  traces/                         what the recordings wrote, at the same paths
+    Onboarding/
+      pick topics.trace.json
+    …
 ```
 
 Each directory is a screen. A scenario with no `launch` or `deeplink` of its own starts from its screen's
-`_entry.md`, which is replayed from its trace before the scenario's first step. Every `.md` has a `.trace.json`
-beside it: that is what a replay follows.
+`_entry.md`, which is replayed from its trace before the scenario's first step. Every `.md` has a `.trace.json` at
+the same path under `.simul/traces/`: that is what a replay follows.
 
 ## Run it
 

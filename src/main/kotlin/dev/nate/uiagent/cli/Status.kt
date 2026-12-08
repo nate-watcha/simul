@@ -12,6 +12,8 @@ import java.io.File
 data class StatusReport(
     val scenarios: List<ScenarioStatus>,
     val states: List<StateFile>,
+    /** Traces under `.simul/traces/` that are no scenario's ([SimulProject.strayTraces]), as paths under `.simul/`. */
+    val strayTraces: List<String> = emptyList(),
 )
 
 enum class TraceState {
@@ -52,9 +54,8 @@ data class StateFile(val name: String, val sizeBytes: Long, val modifiedAt: Long
 
 fun collectStatus(project: SimulProject): StatusReport {
     val scenarios = project.scenarioVariants().map { (md, s) ->
-        val traceFile = project.traceFileFor(md, s)
         ScenarioStatus(
-            relPath = md.relativeTo(project.scenariosDir).path,
+            relPath = project.relOf(md),
             name = s.name,
             steps = s.steps.size,
             tags = s.tags,
@@ -67,7 +68,7 @@ fun collectStatus(project: SimulProject): StatusReport {
     val states = (project.statesDir.listFiles { f -> f.isFile && f.extension == "tar" } ?: emptyArray())
         .map { StateFile(it.nameWithoutExtension, it.length(), it.lastModified()) }
         .sortedBy { it.name }
-    return StatusReport(scenarios, states)
+    return StatusReport(scenarios, states, project.strayTraces().map { it.relativeTo(project.dir).path })
 }
 
 private fun latestRun(reportsDir: File, name: String): LastRun? =
@@ -104,6 +105,11 @@ fun renderStatus(r: StatusReport, now: Long = System.currentTimeMillis(), color:
     sb.append("states: ")
     if (r.states.isEmpty()) sb.append(c(TuiText::dim, "(none — create with `simul state save <name>`)"))
     else sb.append(r.states.joinToString("  ") { "${it.name} (${it.sizeBytes / 1024}KB, ${ago(now - it.modifiedAt)})" })
+    if (r.strayTraces.isNotEmpty()) {
+        sb.appendLine().appendLine()
+        sb.append(c(TuiText::yellow, "traces with no scenario at their path") + " — move each with its scenario, or delete it:")
+        r.strayTraces.forEach { sb.appendLine().append("  $it") }
+    }
     return sb.toString()
 }
 

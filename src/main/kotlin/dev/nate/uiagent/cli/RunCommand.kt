@@ -82,11 +82,14 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val project = SimulProject.find(cwd)
         ?: return err("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
+    project.strayTracesNote()?.let { println("note: $it") }
 
     // A `states:` scenario is several runs — one variant per state, each with its own trace.
     val targets: List<Pair<File, Scenario>> = when {
         paths.isNotEmpty() -> paths.flatMap { p ->
-            val file = resolvePath(cwd, p).takeIf { it.isFile } ?: File(project.scenariosDir, p).takeIf { it.isFile }
+            // a path as written, or from the scenarios' tree (`screen/name.md`) — and for a trace under traces/, where the traces are
+            val file = resolvePath(cwd, p).takeIf { it.isFile } ?: project.fileAt(p).takeIf { it.isFile }
+                ?: File(project.tracesDir, p).takeIf { it.isFile && p.endsWith(SimulProject.TRACE_SUFFIX) }
                 ?: return err("scenario not found: $p")
             // a committed trace names one run: its scenario in the state it was recorded in
             val ofTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
@@ -96,7 +99,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
                 return err("${md.relativeToOrSelf(cwd)}: ${e.message}")
             }
             // a check another scenario hands over to is run inside that scenario's run: asked for, those scenarios are what runs
-            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { File(project.scenariosDir, it) }.flatMap { host ->
+            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { project.fileAt(it) }.flatMap { host ->
                 try { project.load(host).variants().map { host to it } } catch (e: IllegalArgumentException) { return err("${host.relativeToOrSelf(cwd)}: ${e.message}") }
             }
             val variants = loaded.variants()
@@ -107,7 +110,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
         all || tags.isNotEmpty() || stateFilter != null -> {
             var broken = false
             val found = project.scenarioVariants { md, why ->
-                System.err.println("error: ${md.relativeTo(project.scenariosDir)}: $why"); broken = true
+                System.err.println("error: ${project.relOf(md)}: $why"); broken = true
             }
             if (broken) return 2
             found.filter { (_, sc) ->
@@ -136,7 +139,6 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     val outcomes = mutableListOf<ScenarioOutcome>()
     val results = mutableListOf<ScenarioRunResult>()
     val batchStart = System.currentTimeMillis()
-    val startedAt = RunSummaryJson.stamp(batchStart)
 
     // the devices attached are the devices it runs on — a recording too: every way in is recorded before the
     // scenarios that start from one, and that order holds over the devices (runOverDevices)
@@ -205,20 +207,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             timeLine(results.sumOf { it.wallMs }, results, ::humanDuration)
     )
     if (!dryRun && (summaryPath != null || runsDir != null)) {
-        val ended = System.currentTimeMillis()
-        val summary = RunSummary(
-            label = label ?: mode.name.lowercase(),
-            mode = mode.name.lowercase(),
-            startedAt = startedAt,
-            durationMs = ended - batchStart,
-            agentVersion = AGENT_VERSION,
-            appVersionName = ops.appVersionName(project.config.app),
-            device = devices.mapNotNull { it.deviceName() }.distinct().joinToString(", ").ifEmpty { null },
-            scenarios = outcomes,
-            androidCli = ops.androidCliVersion(),
-            app = project.config.app,
-            endedAt = RunSummaryJson.stamp(ended),
-        )
+        val summary = summaryOf(project, label ?: mode.name.lowercase(), mode, batchStart, outcomes, devices)
         // steps the model could not judge from the screen fail no scenario, and are not left to be read as passed either
         val unverifiable = outcomes.sumOf { it.unverifiableSteps }
         val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
@@ -230,15 +219,44 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
             println("summary: ${shown(file)} $passedLine")
         }
         runsDir?.let { dir ->
-            RunSummaryJson.write(summary, File(dir, "run.json"))
             println("runs: ${shown(dir)} $passedLine")
-            // a recording is half of a report (`simul report` lays it under <stamp>/record/); the replay that follows builds the pages for both
-            if (mode != RunMode.LLM) runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
-                .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
-                .onFailure { println("warning: report not written: ${it.message}") }
+            writeRuns(project, dir, summary, mode, ::shown)
         }
     }
     return if (anyFailed) 1 else 0
+}
+
+/** The summary of a batch that started at [batchStart] and has just ended: its [outcomes], and what it ran on. */
+internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batchStart: Long, outcomes: List<ScenarioOutcome>, devices: List<DeviceOps>): RunSummary {
+    val ended = System.currentTimeMillis()
+    val ops = devices.first()
+    return RunSummary(
+        label = label,
+        mode = mode.name.lowercase(),
+        startedAt = RunSummaryJson.stamp(batchStart),
+        durationMs = ended - batchStart,
+        agentVersion = AGENT_VERSION,
+        appVersionName = ops.appVersionName(project.config.app),
+        device = devices.mapNotNull { it.deviceName() }.distinct().joinToString(", ").ifEmpty { null },
+        scenarios = outcomes,
+        androidCli = ops.androidCliVersion(),
+        app = project.config.app,
+        endedAt = RunSummaryJson.stamp(ended),
+    )
+}
+
+/**
+ * What a run leaves in its `--runs` directory besides each scenario's own: `run.json`, and — unless it was a
+ * recording, which is half of a report (`simul report` lays it under <stamp>/record/; the replay that follows builds
+ * the pages for both) — the HTML report. The report's `index.html`, or null when it was not written.
+ */
+internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }, out: (String) -> Unit = ::println): File? {
+    RunSummaryJson.write(summary, File(dir, "run.json"))
+    if (mode == RunMode.LLM) return null
+    return runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
+        .onSuccess { out("report: ${shown(it.index)} — ${it.counts()}") }
+        .onFailure { out("warning: report not written: ${it.message}") }
+        .getOrNull()?.index
 }
 
 /**
@@ -251,7 +269,7 @@ internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenari
     val asked = targets.map { it.first.absoluteFile }.toSet()
     val needed = targets.flatMap { (_, sc) -> listOfNotNull(sc.via) + sc.sections.mapNotNull { it.open?.screen } }.distinct()
     val added = if (mode != RunMode.LLM) emptyList() else needed.mapNotNull { screen ->
-        val md = File(project.scenariosDir, project.entryOf(screen)?.file ?: return@mapNotNull null)
+        val md = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
         md.takeIf { it.absoluteFile !in asked && TraceState.of(it, project.traceFileFor(it)) != TraceState.OK }
             ?.let { it to project.load(it) }
     }
@@ -351,12 +369,14 @@ internal fun executeScenario(
     }
 
     val full = result.copy(reportDir = reportDir, video = videoInfo)
-    val relPath = md.relativeToOrSelf(project.scenariosDir).path
+    val relPath = project.relOf(md)
     ResultJson.write(full, mode.name.lowercase(), ResultJson.Meta(
         feature = areaOf(relPath),
         name = md.nameWithoutExtension,
         state = scenario.run,
         file = relPath,
+        source = project.sourceOf(md),
+        sources = scenario.sections.mapNotNull { it.from }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
         // one of a file's runs in each mode is called as the file is: the mode is not part of what it confirms
         title = scenario.title ?: if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name,
         owner = scenario.owner,
@@ -373,13 +393,13 @@ internal fun executeScenario(
     ), reportDir)
 
     result.updatedTrace?.let { updated ->
-        TraceJson.write(updated, traceFile)
+        val kept = project.keepTrace(md, scenario, updated)
         if (mode == RunMode.REPLAY) {
             // coordinate-fallback rewrite: leave a copy beside the report too; never auto-commit
             TraceJson.write(updated, File(reportDir, "trace.updated.json"))
-            log("  trace updated (lastCoords) — review the diff of ${traceFile.path}")
+            log("  trace updated (lastCoords) — review the diff of ${kept.path}")
         } else {
-            log("  trace recorded: ${traceFile.path}")
+            log("  trace recorded: ${kept.path}")
         }
     }
     val timed = full.copy(wallMs = System.currentTimeMillis() - t0)
@@ -420,7 +440,7 @@ object ReportDirs {
      * same runs dir replaces the scenario's directory, so no stale step of an earlier run survives.
      */
     fun inRuns(runsDir: File, project: SimulProject, md: File, scenario: Scenario): File {
-        val relPath = md.relativeToOrSelf(project.scenariosDir).path
+        val relPath = project.relOf(md)
         val key = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
         val dir = File(runsDir, listOf(areaOf(relPath), key).filter { it.isNotEmpty() }.joinToString("/"))
         if (dir.isDirectory) dir.deleteRecursively()

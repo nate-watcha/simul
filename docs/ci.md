@@ -50,7 +50,7 @@ simul report $V/record.json $V/run.json --check >/dev/null
 
 `--format slack` writes Slack message blocks from the same two files.
 
-The recording rewrites `.simul/scenarios/**/*.trace.json`. Have the workflow open those as a pull request, with
+The recording rewrites the traces under `.simul/traces/`. Have the workflow open those as a pull request, with
 `report.md` as its body: a person reads the diff and merges it. A trace that changed is a scenario whose path
 through the app changed.
 
@@ -65,12 +65,13 @@ simul report auth/login.trace.json "Edit profile/save@member.trace.json"
 Nothing is recorded and no model is called (the one exception: a scenario with a `setup: ensure` block has its
 starting state looked at by the model). The traces are replayed as committed and the same report structure is
 written to `.simul/reports/<stamp>/`, without `record.json` and `record/`. The last line printed is the path of
-`index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only.
+`index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only. A trace is named as git lists
+it (`.simul/traces/auth/login.trace.json`) or by its path under `.simul/traces/`.
 
 Which traces differ from the base branch is the workflow's to decide:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origin/main...HEAD -- '.simul/scenarios/*.trace.json'
+git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origin/main...HEAD -- .simul/traces
 ```
 
 - Three dots: traces that changed on the base branch after the branch point must not be included, so check out
@@ -79,6 +80,115 @@ git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origi
   files. Read the output one path per line; do not split it on spaces.
 
 The verdict and the Slack blocks come from `simul report <stamp>/run.json --format md|slack [--check]`.
+
+## Where the traces are
+
+`.simul/scenarios/<screen>/<name>.md` has its trace at `.simul/traces/<screen>/<name>.trace.json`: the scenarios are
+read and reviewed by people, the traces are rewritten by every recording, and the two are kept apart. They are in
+two trees, so a scenario that is renamed or moved takes its trace along only if the trace is moved too;
+`simul list` names the traces left with no scenario at their path.
+
+The traces are committed. If the repository's `.gitignore` has a bare `traces/` line for something else, it hides
+these too: check with `git check-ignore -v .simul/traces/x.trace.json`, and add `!**/.simul/traces/` under it.
+
+Until December 2026 a trace sat next to its scenario. A project laid out that way keeps working as it is: simul
+reads the traces where they are and records new ones beside them. To move, move them all in one commit, and change
+the two paths above in the workflow with it:
+
+```bash
+cd .simul && find scenarios -name '*.trace.json' | while IFS= read -r f; do d="traces/${f#scenarios/}"; mkdir -p "$(dirname "$d")"; git mv "$f" "$d"; done
+```
+
+A branch cut before the move may bring a trace in beside its scenario afterwards. It is read there, and the next
+recording of that scenario puts it under `traces/`.
+
+## Scenarios beside the code
+
+A screen's directory may be under `src/simulTest/` of a Gradle module instead of `.simul/scenarios/`:
+
+```
+.simul/config.yaml
+.simul/scenarios/Settings/…                     a screen no module owns
+.simul/traces/Profile/Home/header.trace.json    every trace, by screen
+feature/profile/src/simulTest/Profile/_entry.md
+feature/profile/src/simulTest/Profile/Home/header.md
+```
+
+simul looks for `src/simulTest/` in the directories under the repository's root (not in hidden directories or
+`build/`, and not deeper than four levels) and reads what it finds with `.simul/scenarios/` as one tree. A scenario
+is still called by its path from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries, the
+report and under `traces/`, so moving a screen into a module changes no trace and no workflow. A screen is in one
+place with everything under it: the same top directory in two trees stops the run with both named.
+
+## As a JUnit engine
+
+simul is also a JUnit Platform test engine, `simul`: each scenario is a test, replayed from its committed trace as
+`simul report <trace>…` replays it — nothing is recorded — and the same report is written under
+`.simul/reports/<stamp>/`. A scenario that fails is a failed test with the step it stopped at; one with no trace, or
+whose way in failed, is skipped. It runs on the devices attached, with `adb` and `android` on the `PATH` of the
+build. Writing and recording a scenario stay the CLI's (`simul run … --mode both`): keep the two at the same version.
+
+The engine is in the same artifact as the CLI and is not on a public repository yet. Publish it to the local Maven
+repository from a checkout of simul, and let the app's build look there for it — and only for it:
+
+```bash
+./gradlew publishToMavenLocal        # ~/.m2/repository/com/song/simul/
+```
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeGroup("com.song") }
+        }
+        // google(), mavenCentral(), …
+    }
+}
+```
+
+Under the Android Gradle plugin it is the engine of a test suite whose directory is the module's `src/simulTest/`
+(needs `android.experimental.testSuiteSupport=true`; seen working with AGP 9.5.0):
+
+```kotlin
+android {
+    testOptions {
+        customSuites {
+            create("simulTest") {
+                targetVariants += listOf("debug")
+                assets {}
+                useJunitEngine {
+                    includeEngines += listOf("simul")
+                    enginesDependencies.add("com.song:simul:0.4.0")
+                    enginesDependencies.add("org.junit.platform:junit-platform-launcher:1.13.3")
+                }
+                targets { create("default") }
+            }
+        }
+    }
+}
+```
+
+`./gradlew :feature:profile:testDebugSimulTestDefaultTestSuite` then replays that module's scenarios. The app under
+test is still the `app` of `.simul/config.yaml`, installed beforehand: the suite of a library module does not build
+or install it.
+
+In any Gradle build (9.4 or newer) a `Test` task can hand it a directory of scenarios:
+
+```kotlin
+dependencies {
+    testRuntimeOnly("com.song:simul:0.4.0")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.3")
+}
+tasks.test {
+    useJUnitPlatform { includeEngines("simul") }
+    testDefinitionDirs.from(rootDir.resolve(".simul/scenarios"))   // or a module's src/simulTest, or one screen's directory
+}
+```
+
+A launcher that selects neither a directory nor a file points it with the configuration parameter `simul.scenarios`.
+Pointed at nothing, the engine has no tests.
 
 ## Trying out one scenario
 

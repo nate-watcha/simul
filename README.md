@@ -20,7 +20,7 @@ each scenario.
   such as Qwen 3.8 or Gemma 4. Your app's screens never leave your machine and a test run costs nothing per token.
   Any OpenAI-compatible endpoint works too, when you would rather use a hosted one.
 - **Record once, replay forever.** The model is only used to *record* a scenario. What it did — which element it
-  tapped, what appeared afterwards — is written to a `.trace.json` beside the scenario and committed. Replays follow
+  tapped, what appeared afterwards — is written to a `.trace.json` and committed with the scenario. Replays follow
   that trace without a model: fast, repeatable, and free to run on every build.
 - **A report people read.** Each run writes a self-contained HTML report: a checklist of every screen, the step a
   failed scenario stopped on with the screen at that moment, and a step-by-step timeline beside the video.
@@ -135,7 +135,8 @@ simul run "Onboarding/pick topics.md" --mode both
 `--mode both` records the scenario with the model and, if that passed, immediately replays the recording without
 it. This is the loop to stay in while writing: a scenario is done when its replay passes.
 
-Commit the scenario and the `pick topics.trace.json` that now sits beside it.
+Commit the scenario and its trace, `.simul/traces/Onboarding/pick topics.trace.json`. `scenarios/` holds what people
+write and read; `traces/` holds what the recordings wrote, at the same paths.
 
 ### 7. Get the report
 
@@ -161,6 +162,9 @@ screen" and it follows the guide. In short:
   and a `deeplink`, a plain `launch`, or the `entry` of a screen.
 - **Screens are directories.** A directory may hold `_entry.md` — the way into that screen — which every scenario
   beside it starts from, replayed from its own trace.
+- **A screen can live beside its code.** Put its directory under `src/simulTest/` of the Gradle module that owns the
+  screen (`feature/profile/src/simulTest/Profile/…`) instead of `.simul/scenarios/`. simul finds those by itself and
+  reads them all as one tree; the config, the account snapshots, the traces and the reports stay under `.simul/`.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
@@ -215,6 +219,9 @@ simul report <stamp>/record.json <stamp>/run.json --check          # exit 1 on a
 - **On a feature branch:** `simul report <changed>.trace.json …` replays only the traces the branch changed, with no
   recording and no model.
 - **Several emulators:** scenarios are spread over every attached emulator that has the app installed.
+- **As a Gradle test suite:** simul is a JUnit engine too. Declared as the engine of an Android test suite, a
+  module's `src/simulTest/` is replayed by `./gradlew :module:testDebugSimulTestDefaultTestSuite`
+  ([how](docs/ci.md#as-a-junit-engine); experimental, like the test suites it stands on).
 
 The exit code is `0` when everything passed and `1` otherwise. How to assemble the workflow, what the runner needs,
 and how the report is laid out: **[docs/ci.md](docs/ci.md)**.
