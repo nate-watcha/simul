@@ -80,7 +80,7 @@ fun renderStatus(r: StatusReport, now: Long = System.currentTimeMillis(), color:
     fun c(style: (String) -> String, s: String) = if (color) style(s) else s
     val sb = StringBuilder()
     if (r.scenarios.isEmpty()) {
-        sb.appendLine("no scenarios — write one under .simul/scenarios/ (see .claude/skills/simul-scenarios/SKILL.md)")
+        sb.appendLine("no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)")
     } else {
         val pathW = maxOf(8, r.scenarios.maxOf { TuiText.width(it.relPath) })
         val preW = maxOf(5, r.scenarios.maxOf { TuiText.width(it.precondition ?: "-") })

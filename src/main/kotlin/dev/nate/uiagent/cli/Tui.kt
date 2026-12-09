@@ -150,7 +150,7 @@ class Tui(private val project: SimulProject) {
         listRow0 = 4
         listH = f.remaining(after = below)
         if (items.isEmpty()) {
-            f.line(dim("  no scenarios — write one under .simul/scenarios/ (see .claude/skills/simul-scenarios/SKILL.md)"))
+            f.line(dim("  no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)"))
             repeat(listH - 1) { f.line() }
         } else {
             // follow the selection: clamp scrollTop (over rows) so the selected row is visible

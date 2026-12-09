@@ -119,7 +119,7 @@ private fun listCommand(cwd: File): Int {
     project.versionWarning()?.let { println(it) }
     val files = project.scenarios()
     if (files.isEmpty()) {
-        println("no scenarios under ${project.scenariosDir.path}")
+        println("no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)")
         return 0
     }
     for ((md, s) in project.scenarioVariants { f, why -> println("${project.relOf(f)}  ERROR: $why") }) {
