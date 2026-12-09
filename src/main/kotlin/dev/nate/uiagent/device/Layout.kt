@@ -67,7 +67,7 @@ fun computeDiff(
             if (volatile) volatileSuppressed += appeared
             else added += newElems.take(appeared)
         }
-        val stateChanged = oldElems.isNotEmpty() && statesOf(oldElems) != statesOf(newElems)
+        val stateChanged = oldElems.isNotEmpty() && !sameStatesApartFromArrivalsAndDepartures(oldElems, newElems)
         if (stateChanged) {
             if (volatile) volatileSuppressed++
             else changed += newElems.first()
@@ -83,8 +83,13 @@ fun computeDiff(
     return LayoutDiff(added, removed, changed, volatileSuppressed)
 }
 
-private fun statesOf(sameKey: List<LogicalElement>): List<List<String>> =
-    sameKey.map { it.state.sorted() }.sortedBy { it.joinToString() }
+private fun sameStatesApartFromArrivalsAndDepartures(old: List<LogicalElement>, new: List<LogicalElement>): Boolean {
+    val (fewer, more) = if (old.size <= new.size) old to new else new to old
+    val unmatched = statesOf(more).toMutableList()
+    return statesOf(fewer).all(unmatched::remove)
+}
+
+private fun statesOf(sameKey: List<LogicalElement>): List<List<String>> = sameKey.map { it.state.sorted() }
 
 private const val MAX_DIFF_ENTRIES_PER_KIND = 25
 
