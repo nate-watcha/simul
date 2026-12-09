@@ -3,6 +3,9 @@ package dev.nate.uiagent.agent
 import ai.koog.prompt.executor.clients.openai.OpenAIChatParams
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
+import ai.koog.prompt.executor.clients.retry.RetryConfig
+import ai.koog.prompt.executor.clients.retry.RetryablePattern
+import ai.koog.prompt.executor.clients.retry.RetryingLLMClient
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.llm.LLMCapability
@@ -11,6 +14,7 @@ import ai.koog.prompt.llm.LLModel
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlin.time.Duration.Companion.seconds
 
 object SimulLlm {
     init {
@@ -38,13 +42,20 @@ object SimulLlm {
         ),
     )
 
-    fun executor(baseUrl: String, apiKey: String? = null): PromptExecutor {
+    fun executor(baseUrl: String, apiKey: String? = null, onThrottled: () -> Unit = {}): PromptExecutor {
         val client = OpenAILLMClient(
             apiKey = apiKey ?: "",
             settings = OpenAIClientSettings(
                 baseUrl = baseUrl.trimEnd('/'),
             )
         )
-        return MultiLLMPromptExecutor(client)
+        return MultiLLMPromptExecutor(RetryingLLMClient(client, askAgainOnlyAfter429(onThrottled)))
+    }
+
+    private val STATUS_429 = Regex("Status code: 429\\b")
+
+    private fun askAgainOnlyAfter429(onThrottled: () -> Unit): RetryConfig {
+        val throttled = RetryablePattern.Custom { error -> STATUS_429.containsMatchIn(error).also { if (it) onThrottled() } }
+        return RetryConfig(maxAttempts = 6, initialDelay = 1.seconds, maxDelay = 8.seconds, retryablePatterns = listOf(throttled), retryAfterExtractor = null)
     }
 }

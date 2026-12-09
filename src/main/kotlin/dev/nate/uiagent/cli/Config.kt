@@ -23,9 +23,9 @@ data class LlmConfig(
         "llm.apiKey references \$$it but it is not set in the environment"
     }
 
-    fun client(): PromptExecutor {
+    fun client(onThrottled: () -> Unit = {}): PromptExecutor {
         keyProblem()?.let { throw IllegalStateException(it) }
-        return SimulLlm.executor(url, apiKey)
+        return SimulLlm.executor(url, apiKey, onThrottled)
     }
 
     fun llmModel(): LLModel = SimulLlm.model(model)
