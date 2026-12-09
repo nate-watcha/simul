@@ -697,4 +697,18 @@ class DeviceControllerTest {
 
         assertEquals(2 + 1 + 2, c.meter.cost.dumps)
     }
+
+    @Test
+    fun `a frame read while the list still moves after a scroll does not send another scroll past the target`() {
+        val list = el("목록", resourceId = "recycler_view", interactions = listOf("focusable", "scrollable"), center = Point(360, 639), bounds = Bounds(0, 160, 720, 1118))
+        fun showing(label: String) = layout(list, el(label, interactions = listOf("clickable"), center = Point(360, 639), bounds = Bounds(0, 599, 720, 679), parentId = 0))
+        val stillMoving = showing("항목A 지나는 중")
+        val dev = FakeDevice(showing("항목A"), showing("항목A"), stillMoving, showing("그린북"), showing("그린북"))
+        val c = observing(dev)
+
+        val result = c.scrollToFind("목록", "그린북", "down")
+
+        assertContains(result, "FOUND after 1 scroll(s)")
+        assertEquals(1, dev.gestures.count { it.startsWith("swipe") })
+    }
 }
