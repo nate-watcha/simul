@@ -244,6 +244,21 @@ private fun SiteKit.entryRows(sb: StringBuilder, screen: Site.Screen, row: Site.
         sb.append("<div class=\"in skipped\"$dm><i class=\"ic none\">–</i><span class=ip>${mc}${tx.deeplink}</span><span class=it>${tx.none}</span></div>")
         sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}${tx.entry}</span><span class=it>${tx.openThen(addr, moves.joinToString(" / ") { stepText(it.text) })}$note$more$why</span></div>")
     }
+    r.restore?.let { restoreRow(sb, it, dm, mc, " <a class=more href=\"${attr(u + restorePageOf(r))}\">${tx.stepsVideo}</a>") }
+}
+
+/**
+ * Under a way in: whether the screen it ends on came back after the app was killed in the background and reopened
+ * ([ResultJson.Restore]). One line that reads as the screen's spec; failed, what never showed again; not tried, why —
+ * the device's doing, drawn as a line that did not run.
+ */
+private fun SiteKit.restoreRow(sb: StringBuilder, rs: ResultJson.Restore, dm: String, mc: String, more: String) {
+    val line = tx.comesBack.replaceFirstChar { it.uppercase() }
+    when (rs.status) {
+        "PASSED" -> sb.append("<div class=\"in passed\"$dm>${icon("PASSED")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line$more</span></div>")
+        "FAILED" -> sb.append("<div class=\"in failed\"$dm>${icon("FAILED")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line$more<br><span class=reason>${esc(tx.didNotComeBack(rs.missing))}</span></span></div>")
+        else -> sb.append("<div class=\"in skipped\"$dm>${icon("NONE")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line <span class=st2>${tx.restoreNotTried}${rs.reason?.let { " — ${esc(it)}" } ?: ""}</span></span></div>")
+    }
 }
 
 private fun SiteKit.entryLine(e: Site.Entry) = "<span class=entry><code class=e>${addr(e.entry)}</code>" +
@@ -298,7 +313,8 @@ private fun SiteKit.nameOn(on: Site.Screen?, feature: String) = pathName(on?.pag
 private fun SiteKit.tally(screens: List<Site.Screen>): String {
     val rows = Site.specs(Site.rowsOf(screens))
     val (p, n) = passedOn(screens)
-    val failed = rows.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } }
+    val failed = rows.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } } +
+        Site.rowsOf(screens).count { it.restoreCheck?.status == "FAILED" }
     return "${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.checks} $n · ${if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else if (p == n) tx.allPassed else "${tx.passed} $p"}"
 }
 

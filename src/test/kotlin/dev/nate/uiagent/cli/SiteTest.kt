@@ -10,6 +10,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -490,6 +491,95 @@ class SiteTest {
         assertTrue(!File(ReportDirs.inRuns(File(root, "runs/x"), p, md, sc), "stale.txt").exists())
         val rootMd = File(p.scenariosDir, "smoke.md").apply { writeText("---\nname: smoke\n---\n1. a\n") }
         assertEquals(File(root, "runs/x/smoke"), ReportDirs.inRuns(File(root, "runs/x"), p, rootMd, ScenarioMd.parse(rootMd)))
+    }
+
+    @Test
+    fun `whether a screen came back after a kill in the background is a line under its way in, and one that did not is on the first page`() {
+        val day = File(runs, "2026-12-09")
+        fun write(feature: String, restore: RestoreReport?, recorded: Boolean = false) {
+            val dir = File(day, "$feature/_entry").apply { mkdirs() }
+            val steps = listOf(StepReport(1, "작품 제목이 보이는지 확인한다", StepStatus.PASSED, "replay", emptyList(), listOf("content_title"), null, 500, emptyList(), startedMs = 1000))
+            val video = if (recorded) VideoInfo(File(dir, "replay.mp4").apply { writeText("mp4") }, 1_796_000_000_500L, 8000) else null
+            ResultJson.write(ScenarioRunResult("_entry", StepStatus.PASSED, steps, null, 9000, startedAtMs = 1_796_000_000_000L, reportDir = dir, restore = restore, video = video), "replay",
+                ResultJson.Meta(feature, "_entry", null, "$feature/_entry.md", "_entry", null, "", "2026-12-09", ResultJson.Env("6.4.0", "sdk", "1.1"), setup = ResultJson.Setup("app://$feature", false, "member")), dir)
+        }
+        write("작품상세", RestoreReport(StepStatus.PASSED, null, 2000, 6500, listOf("content_title")), recorded = true)
+        write("인물상세", RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name"), screen = listOf("홈", "검색")))
+        write("검색", RestoreReport(StepStatus.UNVERIFIABLE, "its process was still running after `am kill` in the background (pid 4448)", 2000, 6000, listOf("search_field")))
+        write("캘린더", null)
+
+        val back = ResultJson.read(File(day, "인물상세/_entry/result.json"))!!.restore!!
+        assertEquals("FAILED" to listOf("person_name"), back.status to back.missing)
+        assertEquals(listOf("홈", "검색"), back.screen)
+        assertEquals("NOT_TRIED", ResultJson.read(File(day, "검색/_entry/result.json"))!!.restore!!.status)
+        assertNull(ResultJson.read(File(day, "캘린더/_entry/result.json"))!!.restore, "a result from before the check, or a recording")
+
+        SitePages.build(day, day, KO)
+        fun waysIn(screen: String) = File(day, "$screen/_screen.html").readText().substringAfter("<h3>들어오는 길").substringBefore("</section>")
+        // a line under the way in, passed or failed, with a link to the check's own page
+        assertTrue("<div class=\"in passed\"><i class=\"ic passed\">✓</i><span class=ip>종료 뒤 복구</span><span class=it>백그라운드에서 종료된 뒤 다시 열어도 이 화면으로 돌아온다 <a class=more href=\"../작품상세/_entry.restore.html\">스텝·영상 ›</a></span></div>" in waysIn("작품상세"), waysIn("작품상세"))
+        waysIn("인물상세").let { failed ->
+            assertTrue("<div class=\"in failed\">" in failed && "이 화면으로 돌아오지 않았다 — 화면에 없는 것: person_name" in failed && "_entry.restore.html" in failed, failed)
+            assertTrue("<span class=ip>딥링크</span>" in failed && "<div class=\"in passed\">" in failed, "the way in itself passed: $failed")
+        }
+        waysIn("검색").let { notTried ->
+            assertTrue("<div class=\"in skipped\">" in notTried && "해 보지 못함 — its process was still running" in notTried, notTried)
+        }
+        assertTrue("종료 뒤 복구" !in waysIn("캘린더"))
+
+        // it is a check of its screen: counted with the screen's own, and a screen that did not come back is a failed screen
+        fun tally(screen: String) = File(day, "$screen/_screen.html").readText().substringAfter("<h1>").substringAfter("<span class=dim>").substringBefore("</span>")
+        assertTrue(tally("작품상세").startsWith("시나리오 0 · 확인 2 · 전부 통과"), tally("작품상세"))
+        assertTrue(tally("인물상세").startsWith("시나리오 0 · 확인 2 · <b class=bad>실패 1</b>"), tally("인물상세"))
+        assertTrue(tally("검색").startsWith("시나리오 0 · 확인 2 · 통과 1"), "not tried is a check that did not run: ${tally("검색")}")
+        assertTrue(tally("캘린더").startsWith("시나리오 0 · 확인 1 · 전부 통과"), tally("캘린더"))
+        val rows = Site.classify(Site.load(day), ReportText.Ko.entry)
+        val screens = Site.screens(rows)
+        assertEquals(Site.Kind.FAILED, screens.single { it.name == "인물상세" }.kind)
+        assertEquals(Site.Kind.PASSED, screens.single { it.name == "검색" }.kind)
+        assertEquals(Site.Kind.PASSED, rows.single { it.result.feature == "인물상세" }.kind, "the way in itself passed, and the scenarios that start from it are not held back")
+
+        val home = File(day, "index.html").readText()
+        assertTrue("<h1>복구 실패 1</h1>" in home, "every scenario passed and a screen did not come back: that is the run's verdict")
+        assertTrue("확인 7개 중 5개 통과" in home, home.substringAfter("class=gsum>").take(120))
+        val todo = home.substringAfter("봐야 할 것").substringBefore("</section>")
+        assertTrue("복구 실패</span><a href=\"인물상세/_screen.html" in todo && "화면에 없는 것: person_name" in todo && "인물상세/_entry.restore.html" in todo, todo)
+        assertTrue("작품상세" !in todo && "검색" !in todo, "a screen that came back, and one where it was not tried, are not there to look at")
+
+        // the check's own page: the way in it follows, the kill, then whether the screen is back — in that order, with
+        // an arrow between them; the way in's page keeps to the way in and links here
+        val entryPage = File(day, "작품상세/_entry.html").readText()
+        assertTrue("복구</span>" !in entryPage && "<a class=\"ckw passed\" href=\"../작품상세/_entry.restore.html\">" in entryPage, "the way in's page is the way in's")
+        assertTrue("_entry.restore.html" !in File(day, "캘린더/_entry.html").readText() && !File(day, "캘린더/_entry.restore.html").exists())
+        val page = File(day, "작품상세/_entry.restore.html").readText()
+        assertTrue("<h1>종료 뒤 복구</h1><span class=\"chip passed\">PASSED</span>" in page, "named for what it is, not for the way in: ${page.substringAfter("<header>").take(200)}")
+        assertTrue("<a href=\"../작품상세/_screen.html#_entry\">작품상세</a><span>/</span><b>종료 뒤 복구</b>" in page)
+        val blocks = listOf("<a class=\"csrc plain\" href=\"../작품상세/_entry.html\"><span class=cgt>진입</span>", "<span class=cgt>프로세스 종료</span>", "<code>adb shell am kill</code>", "<div class=\"conn\" aria-hidden=false><span>최근 앱에서 다시 연다</span></div>", "<h2>복구</h2>", "<span class=kind>복구</span><div class=text><div class=mono>백그라운드에서 종료된 뒤 다시 열어도 이 화면으로 돌아온다</div><div class=meta>+ content_title · 6.5s")
+        assertEquals(blocks.map { page.indexOf(it) }.sorted(), blocks.map { page.indexOf(it) }, "in order")
+        assertTrue(blocks.all { it in page }, blocks.filterNot { it in page }.toString())
+        assertTrue("\"n\":2,\"no\":1,\"total\":1" in page.substringAfter("const STEPS="), "the player counts it by itself")
+        // the recording is played whole — the way in from its first step, then the kill and the return: the bar has the
+        // way in's step ahead of the check's, nothing is cut out, and the check's row seeks to where it began
+        page.substringAfter("<div class=player").substringBefore("</aside>").let { player ->
+            assertTrue(player.startsWith("><div class=frame><video src="), "not a part of it: ${player.take(80)}")
+            assertTrue(player.indexOf("data-step=1 ") in 0 until player.indexOf("data-step=2 "), player.substringAfter("<span class=segments>").take(300))
+        }
+        assertTrue("data-step=2 data-video-ms=1500>" in page, "the check's row goes to its own moment of the recording")
+        // and it is where a scenario's recording is: the right column of the page, beside all three blocks
+        assertTrue(page.indexOf("<div class=cols data-scope><section class=\"steps linked\"><a class=\"csrc plain\"") in 0 until page.indexOf("<aside class=replay>"), "the columns open above the way in's block")
+        assertTrue(page.indexOf("<h2>복구</h2>") < page.indexOf("</section><aside class=replay>"), "the check is in the left column, under the kill")
+        // without a recording there is one frame to show: the one the app came back on
+        assertTrue("data-step=1 " !in File(day, "인물상세/_entry.restore.html").readText().substringAfter("<div class=player").substringBefore("</aside>"))
+        File(day, "인물상세/_entry.restore.html").readText().let { failed ->
+            assertTrue("<span class=\"chip failed\">복구 실패</span>" in failed)
+            assertTrue("FAILED · 이 화면으로 돌아오지 않았다 — 화면에 없는 것: person_name" in failed)
+            assertTrue("+ person_name" in failed && "· 홈" in failed, "expected, and what the app showed instead")
+        }
+        File(day, "검색/_entry.restore.html").readText().let { notTried ->
+            assertTrue("<span class=\"chip setup\">해 보지 못함</span>" in notTried)
+            assertTrue("<span class=reason>해 보지 못함 — its process was still running" in notTried, "why, at the kill")
+            assertTrue("<aside class=replay>" !in notTried, "nothing to play")
+        }
     }
 
     @Test

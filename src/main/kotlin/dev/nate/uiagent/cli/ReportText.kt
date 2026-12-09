@@ -91,6 +91,21 @@ sealed class ReportText(
     abstract fun couldNotRun(n: Int): String
     abstract val deeplink: String
     abstract val opensDirectly: String
+    /** The line of a screen's way in that says whether the screen came back after the app was killed in the background. */
+    abstract val restore: String
+    abstract val comesBack: String
+    abstract fun didNotComeBack(missing: List<String>): String
+    abstract val restoreNotTried: String
+    abstract val restoreFailed: String
+    /** The restore check as a row of the way in's page: what the row is, and what the runner did in it. */
+    abstract val kindRestore: String
+    abstract val restoreDid: String
+    /** The restore check's own page: the block of the kill between the way in and the check, and the arrows' words. */
+    abstract val processKill: String
+    abstract val processKillLine: String
+    abstract val processKillNote: String
+    abstract val reopenFromRecents: String
+    abstract val entrySteps: String
     abstract fun openThen(address: String, moves: String): String
     abstract val changes: String
     abstract val changeScenario: String
@@ -257,6 +272,18 @@ sealed class ReportText(
         override fun couldNotRun(n: Int) = " — ${n(n, "scenario")} could not run"
         override val deeplink = "deeplink"
         override val opensDirectly = "this address opens it directly"
+        override val restore = "after a kill"
+        override val comesBack = "killed in the background and reopened, the app is back on this screen"
+        override fun didNotComeBack(missing: List<String>) = "It did not come back to this screen" + if (missing.isEmpty()) "." else " — not on screen: ${missing.joinToString(", ")}"
+        override val restoreNotTried = "not tried"
+        override val restoreFailed = "not restored"
+        override val kindRestore = "restore"
+        override val restoreDid = "home → killed in the background → back from the recent apps"
+        override val processKill = "process kill"
+        override val processKillLine = "The app is sent home and its process is killed in the background"
+        override val processKillNote = "as the system does when it wants the memory — the task and what the app saved of its state are all that is left"
+        override val reopenFromRecents = "reopened from the recent apps"
+        override val entrySteps = "the way in"
         override fun openThen(address: String, moves: String) = "open $address, then $moves"
         override val changes = "Change checks"
         override val changeScenario = "The scenario that makes this change"
@@ -414,6 +441,18 @@ sealed class ReportText(
         override fun couldNotRun(n: Int) = " — 시나리오 ${n}개를 돌리지 못했다"
         override val deeplink = "딥링크"
         override val opensDirectly = "이 주소가 바로 연다"
+        override val restore = "종료 뒤 복구"
+        override val comesBack = "백그라운드에서 종료된 뒤 다시 열어도 이 화면으로 돌아온다"
+        override fun didNotComeBack(missing: List<String>) = "이 화면으로 돌아오지 않았다" + if (missing.isEmpty()) "." else " — 화면에 없는 것: ${missing.joinToString(", ")}"
+        override val restoreNotTried = "해 보지 못함"
+        override val restoreFailed = "복구 실패"
+        override val kindRestore = "복구"
+        override val restoreDid = "홈으로 → 백그라운드에서 종료 → 최근 앱에서 다시 열기"
+        override val processKill = "프로세스 종료"
+        override val processKillLine = "앱을 홈으로 내보내고 백그라운드에서 프로세스를 종료한다"
+        override val processKillNote = "시스템이 메모리가 모자라 앱을 종료할 때와 같다 — 태스크와 앱이 저장해 둔 상태만 남는다"
+        override val reopenFromRecents = "최근 앱에서 다시 연다"
+        override val entrySteps = "진입 스텝·영상"
         override fun openThen(address: String, moves: String) = "$address 를 열고 $moves"
         override val changes = "변경 확인"
         override val changeScenario = "이 변경을 하는 시나리오"

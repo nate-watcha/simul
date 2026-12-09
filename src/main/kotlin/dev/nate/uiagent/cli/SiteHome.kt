@@ -16,6 +16,8 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     val failed = rows.filter { it.kind == Site.Kind.FAILED }
     val setup = rows.filter { it.kind == Site.Kind.SETUP }
     val passed = rows.filter { it.kind == Site.Kind.PASSED }
+    // the ways in whose screen did not come back after the app was killed in the background: the way in passed, the screen has this to look at
+    val unrestored = rows.filter { it.result.restore?.failed == true }
     val all = this.screens
     // a row of the table is a page: a root screen with its parts and tabs, or a screen opened from another
     val screens = Site.pages(all)
@@ -28,6 +30,8 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     // ---- the verdict
     val (tone, verdict) = when {
         failed.isNotEmpty() -> "failed" to cap("${tx.failed} ${failed.size}")
+        // every scenario passed and a screen did not come back after a kill: that is the verdict
+        unrestored.isNotEmpty() -> "failed" to cap("${tx.restoreFailed} ${unrestored.size}")
         setup.isNotEmpty() -> "setup" to cap("${tx.notRun} ${setup.size}")
         else -> "passed" to cap(tx.allPassed)
     }
@@ -37,6 +41,7 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     sb.append("<span class=\"chip big passed\">${tx.passed} ${passed.size}</span>")
     val recFailed = rows.count { it.recordFailed }
     if (recFailed > 0) sb.append("<span class=\"chip big failed\">${tx.recordFailed} $recFailed</span>")
+    if (unrestored.isNotEmpty() && failed.isNotEmpty()) sb.append("<span class=\"chip big failed\">${tx.restoreFailed} ${unrestored.size}</span>")
     // steps that ask what the screen does not say: they fail no scenario, and are not left to be counted as passed
     val unsure = rows.mapNotNull { row -> row.result.steps.filter { it.status == "UNVERIFIABLE" }.takeIf { it.isNotEmpty() }?.let { row to it } }
     if (unsure.isNotEmpty()) sb.append("<span class=\"chip big unsure\">${tx.unverifiable} ${unsure.sumOf { it.second.size }}</span>")
@@ -52,11 +57,12 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     // ---- what has to be looked at
     // a scenario that was not run because its screen's way in failed is told by that failure, not as a line of its own
     val todo = failed + setup.filterNot { it.waitsForEntry }
-    sb.append("<section><div class=sh><h2>${tx.needsAttention}</h2><span class=dim>${tx.nItems(todo.size)}${if (failed.isNotEmpty()) " · ${tx.stoppedStepAndWhy}" else ""}</span></div>")
-    if (todo.isEmpty()) sb.append("<p class=dim>${tx.allPassedLine(passed.size, run.record != null)}</p>")
+    sb.append("<section><div class=sh><h2>${tx.needsAttention}</h2><span class=dim>${tx.nItems(todo.size + unrestored.size)}${if (failed.isNotEmpty()) " · ${tx.stoppedStepAndWhy}" else ""}</span></div>")
+    if (todo.isEmpty() && unrestored.isEmpty()) sb.append("<p class=dim>${tx.allPassedLine(passed.size, run.record != null)}</p>")
     else {
         sb.append("<div class=todo>")
         for (row in failed) failureRow(sb, row, frames[row.id] ?: RecordFrames.NONE, if (row.isEntry) rows.count { Site.waitsFor(it, row.result.feature) } else 0)
+        for (row in unrestored) unrestoredRow(sb, row)
         for (row in setup.filterNot { it.waitsForEntry }) setupRow(sb, row)
         sb.append("</div>")
     }
@@ -153,6 +159,22 @@ private fun SiteKit.failureRow(sb: StringBuilder, row: Site.Row, frames: RecordF
     sb.append("</div><div class=side>${r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""}<span>${esc(listOf(stateOf(r), when_).filter { it.isNotEmpty() }.joinToString(" · "))}</span>${avatar(r.owner)}<a class=more href=\"${attr(pageOf(r))}\">${tx.stepsVideo}</a></div></article>")
 }
 
+/**
+ * A screen that did not come back after the app was killed in the background and reopened ([ResultJson.Restore]):
+ * the screen, what never showed again, and the frame of what the app showed instead. Its way in passed — this is
+ * the screen's failure, not the way in's, and the scenarios that start from it ran.
+ */
+private fun SiteKit.unrestoredRow(sb: StringBuilder, row: Site.Row) {
+    val r = row.result
+    val rs = r.restore ?: return
+    sb.append("<article class=frow>")
+    SiteFiles.restoreFrame(r)?.let { sb.append("<a class=shot href=\"${attr(restorePageOf(r))}\"><img src=\"${attr(it)}\" alt=\"${tx.failureShot}\" loading=lazy></a>") }
+        ?: sb.append("<div class=\"shot empty\"></div>")
+    sb.append("<div class=body><div class=path>${chip(Site.Kind.FAILED, tx.restoreFailed)}<a href=\"${attr(scenarioHref(r))}\">${esc(pathName(r.feature))}</a>${row.mode?.let { "<span>›</span><span>${esc(it)}</span>" } ?: ""}</div>")
+    sb.append("<div class=mono>${cap(tx.comesBack)}</div><div class=reason>${esc(tx.didNotComeBack(rs.missing))}</div>")
+    sb.append("</div><div class=side>${r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""}<span>${esc(hm(r.startedAt))}</span><a class=more href=\"${attr(restorePageOf(r))}\">${tx.stepsVideo}</a></div></article>")
+}
+
 /** A scenario that never ran (its setup failed, or it has no trace): not a verdict on the app. */
 private fun SiteKit.setupRow(sb: StringBuilder, row: Site.Row) {
     val r = row.result
@@ -204,7 +226,7 @@ private fun SiteKit.strip(steps: List<ResultJson.Step>) =
 
 /** One cell per check read on [screens], a scenario's together — the shape of a screen (or of the run) at a glance. */
 private fun SiteKit.cells(screens: List<Site.Screen>) = "<span class=cells>" + Site.rowsOf(screens).joinToString("") { row ->
-    "<span title=\"${attr(row.result.title)}\">" + row.own.joinToString("") { "<i class=\"${cls(it.status)}\"></i>" } + "</span>"
+    "<span title=\"${attr(row.result.title)}\">" + (row.own + listOfNotNull(row.restoreCheck)).joinToString("") { "<i class=\"${cls(it.status)}\"></i>" } + "</span>"
 } + screens.flatMap { it.seen }.joinToString("") { "<span title=\"${attr(fromPath(it))}\"><i class=\"${cls(it.status)}\"></i></span>" } + "</span>"
 
 /**

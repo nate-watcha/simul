@@ -26,7 +26,9 @@ internal fun SiteKit.stepRows(sb: StringBuilder, r: ResultJson.Result, steps: Li
 private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, interactive: Boolean = true, film: List<Frame> = emptyList(), prep: Boolean = false, under: List<ResultJson.Step> = emptyList()) {
     // what the row is, as the run has it: something was done (행동), or the screen was only read (확인) — a step
     // that failed or was skipped without doing anything says neither
+    val restore = s.mode == ResultJson.Restore.STEP_MODE
     val kind = when {
+        restore -> tx.kindRestore
         prep && s.status != "SKIPPED" -> tx.kindPrep
         s.actions.isNotEmpty() -> tx.kindAction
         s.status == "PASSED" -> tx.kindCheck
@@ -34,9 +36,10 @@ private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJs
         s.status == "FAILED" -> "✕"
         else -> "–"
     }
-    val target = s.actions.lastOrNull()?.let { it.target ?: it.tool }?.let { "→ ${esc(it)} · " } ?: ""
+    val target = if (restore) "" else s.actions.lastOrNull()?.let { it.target ?: it.tool }?.let { "→ ${esc(it)} · " } ?: ""
     val attrs = if (interactive) " data-step=${s.n}${s.videoMs?.let { " data-video-ms=$it" } ?: ""}" else ""
-    sb.append("<div class=\"step ${cls(s.status)}${if (interactive) "" else " static"}\"$attrs><div class=line><span class=kind>$kind</span><div class=text><div class=mono><span class=n>${noOf(r, s)}.</span> ${stepText(s.text)}")
+    // the restore check is the runner's, not a step of the scenario: no number, and a place a link can go to
+    sb.append("<div class=\"step ${cls(s.status)}${if (interactive) "" else " static"}\"$attrs><div class=line><span class=kind>$kind</span><div class=text><div class=mono>${if (restore) "" else "<span class=n>${noOf(r, s)}.</span> "}${stepText(s.text)}")
     s.criterion?.let { sb.append("<br><span class=criterion>:: ${esc(it)}</span>") }
     sb.append("</div><div class=meta>")
     sb.append(when {
@@ -50,7 +53,7 @@ private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJs
         "FAILED" -> target + "FAILED · ${esc(s.reason ?: "")}"
         // neither: the screen does not say what the step asks — the reason is what it lacks
         "UNVERIFIABLE" -> target + "${esc(tx.unverifiable)} · ${esc(whyUnsure(r, s))}"
-        else -> "SKIPPED"
+        else -> if (restore) "${tx.restoreNotTried}${s.reason?.let { " — ${esc(it)}" } ?: ""}" else "SKIPPED"
         }
     })
     sb.append("</div></div></div>")
@@ -68,7 +71,8 @@ private fun SiteKit.stepRow(sb: StringBuilder, r: ResultJson.Result, s: ResultJs
         sb.append("</div></div></div>")
         }
         // a recording: the gestures the agent tried on this step, in order, and what each left on screen
-        if (s.actions.isNotEmpty() || film.isNotEmpty()) {
+        // (the restore check's one "action" is the runner's and is already on its line)
+        if (!restore && (s.actions.isNotEmpty() || film.isNotEmpty())) {
             sb.append("<div><h4>${tx.agentDid}</h4>")
             if (s.actions.isNotEmpty()) sb.append("<div class=mono>${s.actions.joinToString(" → ") { esc(it.target?.let { t -> "${it.tool} ${t}" } ?: it.tool) }}</div>")
             if (film.isNotEmpty()) sb.append("<div class=film>${film.joinToString("") { "<figure><img src=\"${attr(it.src)}\" alt=\"${attr(it.caption)}\" loading=lazy><figcaption>${esc(it.caption)}</figcaption></figure>" }}</div>")

@@ -762,6 +762,98 @@ class RunnerTest {
         assertNull(result.updatedTrace, "clean replay must not rewrite the trace")
     }
 
+    // ------------------------------------------------------------------ restore after a kill in the background
+
+    /** A device whose app is killed in the background and reopened by [FakeOps.evictAndReturn]: it then shows [after]. */
+    private class Killable(private val dev: StaticDevice, private val after: dev.nate.uiagent.LogicalLayout?, private val notTried: String? = null, private val fake: FakeOps = FakeOps()) : DeviceOps by fake {
+        val killed = mutableListOf<String>()
+        override fun evictAndReturn(app: String): String? {
+            killed += app
+            after?.let { dev.layout = it }
+            return notTried
+        }
+    }
+
+    private fun wayIn(ops: DeviceOps, dev: StaticDevice, log: MutableList<String> = mutableListOf(), wayIn: Boolean = true): ScenarioRunner {
+        val listener = SwitchableListener()
+        val controller = DeviceController(object : dev.nate.uiagent.device.Device by dev {
+            override fun tap(x: Int, y: Int) { dev.layout = screenB }
+        }, settleIntervalMs = 0, listener = listener)
+        return ScenarioRunner(controller, listener, ops, neverCalledExecutor, tempDir(), "com.example", log = log::add, wayIn = wayIn)
+    }
+
+    @Test
+    fun `a way in's replay ends by killing the app in the background - the screen has come back when the last step's evidence is there again`() {
+        val dev = StaticDevice(screenA)
+        // the new process restored the tab and drew its content again
+        val ops = Killable(dev, after = screenB)
+        val log = mutableListOf<String>()
+
+        val result = wayIn(ops, dev, log).run(scenario, goodTrace, RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, result.status)
+        assertEquals(listOf("com.example"), ops.killed)
+        assertEquals(StepStatus.PASSED, result.restore?.status, result.restore?.reason)
+        assertEquals(listOf("웹툰 홈"), result.restore?.expected, "what the way in's last step was held by")
+        assertNull(result.updatedTrace, "nothing of it goes to the trace")
+        assertEquals(2, result.steps.size, "nor among the steps")
+        assertTrue(log.any { it.trim().startsWith("restore: PASSED") }, log.joinToString("\n"))
+    }
+
+    @Test
+    fun `a screen that is not there after the kill has not come back - the way in still passed, and the result says what was missing and what was there`() {
+        val dev = StaticDevice(screenA)
+        // the new process started over on the app's first screen
+        val ops = Killable(dev, after = screenA)
+
+        val result = wayIn(ops, dev).run(scenario, goodTrace, RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, result.status, "the way in works: the scenarios that start from it run")
+        val restore = assertNotNull(result.restore)
+        assertEquals(StepStatus.FAILED, restore.status)
+        assertEquals(listOf("웹툰 홈"), restore.missing)
+        assertTrue("웹툰 홈" in restore.reason!!, restore.reason)
+        assertTrue(restore.screen.any { "웹툰" in it }, "what the app showed instead: ${restore.screen}")
+    }
+
+    @Test
+    fun `a kill that did not happen is not the app's failure - the check was not tried, with why`() {
+        val dev = StaticDevice(screenA)
+        val ops = Killable(dev, after = null, notTried = "its process was still running after `am kill` in the background (pid 4448)")
+
+        val restore = assertNotNull(wayIn(ops, dev).run(scenario, goodTrace, RunMode.REPLAY).restore)
+
+        assertEquals(StepStatus.UNVERIFIABLE, restore.status)
+        assertTrue("still running" in restore.reason!!)
+    }
+
+    @Test
+    fun `the app is killed only at the end of a way in that replayed and passed`() {
+        // a scenario that is not a way in
+        StaticDevice(screenA).let { dev ->
+            val ops = Killable(dev, after = screenB)
+            assertNull(wayIn(ops, dev, wayIn = false).run(scenario, goodTrace, RunMode.REPLAY).restore)
+            assertTrue(ops.killed.isEmpty())
+        }
+        // a way in that broke: there is no screen to come back to
+        StaticDevice(screenA).let { dev ->
+            val ops = Killable(dev, after = screenB)
+            val broken = goodTrace.copy(steps = listOf(goodTrace.steps[0].copy(evidence = listOf("없는 화면")), goodTrace.steps[1]))
+            val result = wayIn(ops, dev).run(scenario, broken, RunMode.REPLAY)
+            assertEquals(StepStatus.FAILED, result.status)
+            assertNull(result.restore)
+            assertTrue(ops.killed.isEmpty())
+        }
+        // a last step held by nothing: nothing to know the screen by, so the app is left alone
+        StaticDevice(screenA).let { dev ->
+            val ops = Killable(dev, after = screenB)
+            val bare = goodTrace.copy(steps = listOf(goodTrace.steps[0], goodTrace.steps[1].copy(evidence = emptyList())))
+            val restore = assertNotNull(wayIn(ops, dev).run(scenario, bare, RunMode.REPLAY).restore)
+            assertEquals(StepStatus.UNVERIFIABLE, restore.status)
+            assertTrue(ops.killed.isEmpty())
+        }
+    }
+
     @Test
     fun `broken replay step FAILS without any LLM fallback`() {
         val brokenTrace = goodTrace.copy(

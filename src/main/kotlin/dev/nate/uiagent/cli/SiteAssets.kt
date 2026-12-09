@@ -13,7 +13,8 @@ internal object SiteAssets {
      * (`look`) does not play: its click stops the video on the frame it read — the end of the step, where its layout was
      * taken — with its evidence boxed where it is on that screen and the rest of the screen dimmed ([boxesOf]; the boxes are in the device's pixels, which
      * are the recording's), until something plays again. While it plays, the row that is marked is the one whose
-     * stretch it is in; the lines under a row have none.
+     * stretch it is in; the lines under a row have none. A part of the bar may be of a step that has no row on the
+     * page: the bar and the caption follow it all the same.
      */
     val PLAYER_JS = """
         (function(){
@@ -27,7 +28,10 @@ internal object SiteAssets {
             var pl=sc.querySelector('.player');if(!pl)return;
             var v=pl.querySelector('video'),frame=pl.querySelector('.frame'),cap=pl.querySelector('.caption'),heldCap=pl.querySelector('.caption.held'),still=pl.querySelector('img.still'),time=pl.querySelector('.time'),play=pl.querySelector('.play');
             var rows=[].slice.call(sc.querySelectorAll('.step[data-step],.sub[data-step]')),cards=[].slice.call(sc.querySelectorAll('.step')),segs=[].slice.call(pl.querySelectorAll('.segments i[data-step]'));
-            var mine=rows.map(function(r){return byN(+r.dataset.step)}).filter(Boolean);
+            // what it follows while it plays: the steps of its rows, and of the parts of its bar that have no row here
+            // (the way in's steps on the page of its restore check, whose recording is played from the way in on)
+            var has={};rows.concat(segs).forEach(function(r){has[+r.dataset.step]=1});
+            var mine=STEPS.filter(function(s){return has[s.n]});
             var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null,held=null,pick=null;
             function end(){return to!=null?to:((v&&v.duration*1000)||0)}
             function mark(n){var s=byN(n),el=null;rows.forEach(function(r){if(r.dataset.step==n)el=r});var card=el&&(el.classList.contains('step')?el:el.closest('.step'));
@@ -210,6 +214,7 @@ $EV_JS
         .csrc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:12px 14px;border-radius:10px;text-decoration:none;color:var(--ink2);background:var(--chgbg);border:1px solid color-mix(in srgb,var(--chg) 35%,var(--line));box-shadow:inset 3px 0 0 var(--chg)}
         .csrc:hover{border-color:var(--chg)}.csrc .cgt{align-self:start;margin-top:1px}.csm{display:flex;flex-direction:column;gap:3px;min-width:0}.csp{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px}.csp b{color:var(--fg);font-weight:600}
         .csp .ic.passed{background:none;color:var(--ok)}.css{font-size:13px;color:var(--dim)}.csrc.failed{background:var(--failbg);border-color:var(--fail);box-shadow:inset 3px 0 0 var(--fail)}.csrc.failed .csp,.csrc.failed .csp b{color:var(--failfg)}
+        .steps.linked{gap:0}.steps.linked>h2{margin-bottom:10px}.csrc.plain{background:var(--card);border-color:var(--line);box-shadow:none}a.csrc.plain:hover{border-color:var(--line2)}.csrc.plain .cgt{background:var(--chipbg);color:var(--ink2)}.csrc.plain code{font-size:12px}
         .cgo{font-size:12px;color:var(--faint);white-space:nowrap}.csrc:hover .cgo,.ckw:hover .cgo{color:var(--fg)}.csrc:focus-visible,.ckw:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
         .ckb{gap:6px;scroll-margin-top:12px}.ckb>h3{display:flex;align-items:center;flex-wrap:wrap;gap:4px 0}.ckh{margin-left:12px;font-weight:400;letter-spacing:0;color:var(--faint)}.ckr{overflow:hidden}
         .ckw{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 12px;text-decoration:none;color:var(--ink2)}.ckw+.ckw{border-top:1px solid color-mix(in srgb,var(--chg) 22%,var(--line))}.ckw:hover{background:color-mix(in srgb,var(--chg) 9%,transparent)}

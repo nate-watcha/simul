@@ -42,6 +42,15 @@ class SimulConfigTest {
     }
 
     @Test
+    fun `the check that a screen comes back after a kill is on unless processDeath says false`() {
+        assertEquals(true, load("app: com.example.app\n").processDeath)
+        assertEquals(true, load("app: com.example.app\nprocessDeath: true\n").processDeath)
+        assertEquals(false, load("app: com.example.app\nprocessDeath: false\n").processDeath)
+        val refused = kotlin.runCatching { load("processDeath: no\n") }.exceptionOrNull()
+        assertEquals(true, refused?.message?.contains("processDeath 'no'"), refused?.message)
+    }
+
+    @Test
     fun `absent keys leave the prompt bare`() {
         val c = load("app: com.example.app\n")
         assertNull(c.context)
