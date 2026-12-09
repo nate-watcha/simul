@@ -164,7 +164,7 @@ screen" and it follows the guide. In short:
   beside it starts from, replayed from its own trace.
 - **Every screen with a way in is checked to survive the app being killed.** When `_entry.md` is replayed, simul then
   sends the app to the background, kills its process as the system does for memory (`am kill`), brings it back from
-  the recent apps, and looks for what the way in's last step was held by. The report says, per screen, whether it
+  the recent apps (by its task, where a launcher's recent apps do not), and looks for what the way in's last step was held by. The report says, per screen, whether it
   came back. Nothing to write; a screen that does not come back does not fail its way in or the scenarios after it.
   `processDeath: false` in the config turns the check off.
 - **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
