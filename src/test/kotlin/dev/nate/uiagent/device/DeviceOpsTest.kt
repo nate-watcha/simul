@@ -13,10 +13,9 @@ class DeviceOpsTest {
         val api35 = "    topResumedActivity=ActivityRecord{e087fb8 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t461}\n" +
             "  ResumedActivity: ActivityRecord{e087fb8 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t461}\n"
         assertEquals("com.frograms.watcha.dev", AdbOps.resumedPackage(api35))
-        // after Home: the launcher is in front, the app's own line is further down and is not the answer
-        val home = "    topResumedActivity=ActivityRecord{36ae083 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t459}\n" +
+        val launcherInFrontAfterHome = "    topResumedActivity=ActivityRecord{36ae083 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t459}\n" +
             "  ResumedActivity: ActivityRecord{36ae083 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t459}\n"
-        assertEquals("com.google.android.apps.nexuslauncher", AdbOps.resumedPackage(home))
+        assertEquals("com.google.android.apps.nexuslauncher", AdbOps.resumedPackage(launcherInFrontAfterHome))
         assertEquals("com.x", AdbOps.resumedPackage("  mResumedActivity: ActivityRecord{1a2b3c u0 com.x/.Main t12}\n"), "an older OS")
         assertNull(AdbOps.resumedPackage(""), "nothing resumed (the grep found no line)")
     }
@@ -25,9 +24,8 @@ class DeviceOpsTest {
     fun `the task to ask for by id is the one the app is in front in`() {
         val pixel = "    topResumedActivity=ActivityRecord{e087fb8 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t461}\n"
         assertEquals(461, AdbOps.resumedTask(pixel, "com.frograms.watcha.dev"))
-        // One UI prints the record's hash in decimal
-        val galaxy = "    topResumedActivity=ActivityRecord{35124856 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t29359}\n"
-        assertEquals(29359, AdbOps.resumedTask(galaxy, "com.frograms.watcha.dev"))
+        val oneUiWithDecimalRecordHash = "    topResumedActivity=ActivityRecord{35124856 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t29359}\n"
+        assertEquals(29359, AdbOps.resumedTask(oneUiWithDecimalRecordHash, "com.frograms.watcha.dev"))
         assertEquals(12, AdbOps.resumedTask("  mResumedActivity: ActivityRecord{1a2b3c u0 com.x/.Main t12}\n", "com.x"), "an older OS")
         assertNull(AdbOps.resumedTask(pixel, "com.frograms.watcha"), "another app's task is not this app's — a package that only starts the same included")
         assertNull(AdbOps.resumedTask("", "com.x"))
@@ -51,7 +49,6 @@ class DeviceOpsTest {
 
     @Test
     fun `a second launch in one scenario waits for its own fully drawn report, not the first one's`() {
-        // the log is cleared once per scenario: a section's re-entry still sees the report of the scenario's first launch
         val first = "I/ActivityTaskManager(  672): Fully drawn com.x/.Main: +1s203ms\n"
         val second = "I/ActivityTaskManager(  672): Fully drawn com.x/.Main: +987ms\n"
         val before = AdbOps.fullyDrawnAll(first, "com.x")
@@ -63,7 +60,6 @@ class DeviceOpsTest {
 
     @Test
     fun `a launch killed with the previous scenario's task is told apart from the force-stop before it`() {
-        // stone owner-profile-stats 2026-11-05: the share sheet kept the old task alive past force-stop
         val stop = "I/ActivityManager(  831): Killing 30328:com.x.dev/u0a237 (adj 101): stop com.x.dev due to from pid 30898\n"
         val start = "I/ActivityTaskManager(  831): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.x.dev/.InitActivity} with LAUNCH_MULTIPLE from uid 2000\n" +
             "I/ActivityManager(  831): Start proc 30956:com.x.dev/u0a237 for next-top-activity {com.x.dev/.InitActivity}\n"
