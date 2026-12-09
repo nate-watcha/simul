@@ -18,7 +18,7 @@ class InitCommandTest {
         val config = File(dir, ".simul/config.yaml").readText()
         assertTrue("app: com.example.app" in config, config)
         assertTrue("sizeClass: small" in config)
-        assertTrue(!File(dir, "app/src/simulTest").exists(), "scenarios are not kept under .simul/")
+        assertTrue(!File(dir, ".simul/scenarios").exists(), "scenarios are not kept under .simul/")
 
         val setup = File(dir, ".claude/skills/simul-scenarios/references/setup.md").readText()
         assertTrue("appState" in setup && "deeplink" in setup, "preconditions/entry reference must ship")
