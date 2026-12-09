@@ -36,7 +36,7 @@ private const val GRAPH_NODES_AROUND_THE_TURNS = 5
 class ScenarioSession(
     executor: PromptExecutor,
     private val controller: DeviceController,
-    private val maxTurnsPerStep: Int = Defaults.MAX_TURNS,
+    private val maxTurnsPerStep: Int = Defaults.MAX_TURNS_PER_STEP,
     log: (String) -> Unit = {},
     model: LLModel = SimulLlm.model(),
     history: ChatHistoryProvider = InMemoryChatHistoryProvider(),

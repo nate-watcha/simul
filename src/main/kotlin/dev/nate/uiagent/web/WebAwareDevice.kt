@@ -18,7 +18,7 @@ class WebAwareDevice(
     override fun observe(): LogicalLayout = merge(delegate.observe())
 
     // Not redundant: `by delegate` would send the interface default straight to the delegate, unmerged.
-    override fun observeFast(): LogicalLayout = merge(delegate.observeFast())
+    override fun observeWithoutIdleWait(): LogicalLayout = merge(delegate.observeWithoutIdleWait())
 
     private fun merge(native: LogicalLayout): LogicalLayout {
         val discovery = cdp.discover(appId)

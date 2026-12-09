@@ -100,7 +100,7 @@ fun outcomeOf(project: SimulProject, md: File, scenario: Scenario, r: ScenarioRu
         path = scenarioPath(project, md, scenario),
         tags = scenario.tags,
         status = r.status.name,
-        mode = r.steps.firstNotNullOfOrNull { it.mode },
+        mode = r.steps.firstNotNullOfOrNull { it.ranBy },
         durationMs = r.durationMs,
         reportDir = reportDir,
         traceUpdated = r.updatedTrace != null,
@@ -114,13 +114,13 @@ fun outcomeOf(project: SimulProject, md: File, scenario: Scenario, r: ScenarioRu
                 text = step.text,
                 reason = step.reason,
                 screenshot = step.screenshots.lastOrNull()?.let { shot -> reportDir?.let { "$it/$shot" } ?: shot },
-                screen = step.screen,
+                screen = step.screenWhenFailed,
             )
         },
         reason = null,
         llm = r.llm,
         video = r.video?.file?.relativeToOrSelf(project.appRoot)?.path,
-        description = ModeData.plain(fillValues(scenario.description, r.values), scenario.data.keys),
+        description = ModeData.plain(fillValues(scenario.description, r.values), scenario.modeValues.keys),
     )
 }
 

@@ -11,7 +11,7 @@ import dev.nate.uiagent.device.DeviceMeter
 class DeviceStack(
     app: String?,
     trace: Trace = Trace.DISABLED,
-    scrollLimit: Int = Defaults.SCROLL_LIMIT,
+    scrollLimit: Int = Defaults.MAX_SCROLL_ROUNDS,
     listener: ActionListener? = null,
     device: Device? = null,
     serial: String? = null,

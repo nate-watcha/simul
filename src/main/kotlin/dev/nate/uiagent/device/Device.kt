@@ -8,7 +8,7 @@ import dev.nate.uiagent.runProcess
 interface Device {
     fun observe(): LogicalLayout
 
-    fun observeFast(): LogicalLayout = observe()
+    fun observeWithoutIdleWait(): LogicalLayout = observe()
 
     fun tap(x: Int, y: Int)
     fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int)
@@ -37,7 +37,7 @@ class AdbDevice(
 
     override fun observe(): LogicalLayout = observe(skipIdleWait = idleWaitRefusedSinceLastGesture)
 
-    override fun observeFast(): LogicalLayout = observe(skipIdleWait = true)
+    override fun observeWithoutIdleWait(): LogicalLayout = observe(skipIdleWait = true)
 
     private fun observe(skipIdleWait: Boolean): LogicalLayout {
         val argv = androidCommand("layout") + (if (skipIdleWait) listOf(NO_IDLE_FLAG) else emptyList())

@@ -235,11 +235,11 @@ class SimulProject(val appRoot: File) {
                 ?: throw IllegalArgumentException("$name: it names $written, so it runs once in each mode — its screen has no way in ($ENTRY_STEM@$mode.md) to start the mode '$mode' from")
             val started = startedFrom(scenario, entryKeyInMode)
             val sections = scenario.sections.map { section ->
-                section.open?.screen?.let { section.copy(open = section.open.copy(screen = entryKeyIn(mode, it))) } ?: section
+                section.open?.entry?.let { section.copy(open = section.open.copy(entry = entryKeyIn(mode, it))) } ?: section
             }
-            Scenario.InMode(mode, values.filterKeys { it in used }, started.via, started.setup, sections)
+            Scenario.InMode(mode, values.filterKeys { it in used }, started.entryKey, started.setup, sections)
         }
-        return startedFrom(scenario, entryKey).copy(inModes = inModes)
+        return startedFrom(scenario, entryKey).copy(runsPerMode = inModes)
     }
 
     private fun refuseLayoutNamingNoDirectory(md: File) {
@@ -321,7 +321,7 @@ class SimulProject(val appRoot: File) {
         val titleInHost = keyOf(file).removeSuffix(".md")
         val section = Scenario.Section(
             titleInHost, fill(check.description), 0, check.stepDefs.size, open = open,
-            mentions = (listOf(screenOf(file)) + check.mentions).distinct(), from = relOf(file), given = values,
+            mentions = (listOf(screenOf(file)) + check.mentions).distinct(), checkFile = relOf(file), given = values,
         )
         return HandedCheck(section, check.stepDefs.map { it.mapText(::fill) })
     }
@@ -347,7 +347,7 @@ class SimulProject(val appRoot: File) {
         if (setup?.deeplink != null) return Scenario.Open(deeplink = setup.deeplink, appState = setup.appState)
         val entryKey = setup?.entry ?: entryFileOf(file)?.let(::entryKeyOf)
             ?: throw IllegalArgumentException("$where — the place of $its has no way in ($ENTRY_FILE at or above it) to open it at")
-        return Scenario.Open(screen = entryKey, appState = setup?.appState)
+        return Scenario.Open(entry = entryKey, appState = setup?.appState)
     }
 
     private fun scenarioFile(ref: String): File? {
@@ -365,7 +365,7 @@ class SimulProject(val appRoot: File) {
         val entry = entryOf(entryKey) ?: throw IllegalArgumentException("scenario '${scenario.name}': setup.entry '$entryKey' — that screen has no $ENTRY_FILE, nor has a screen above it")
         val hasOwnAccount = own?.appState != null || own?.clearData == true || scenario.states.isNotEmpty()
         return scenario.copy(
-            via = entry.screen,
+            entryKey = entry.key,
             setup = Scenario.Setup(
                 deeplink = entry.setup.deeplink, launch = entry.setup.launch,
                 clearData = if (hasOwnAccount) own?.clearData == true else entry.setup.clearData,
@@ -435,7 +435,7 @@ class SimulProject(val appRoot: File) {
         val trace = traceFileFor(md, scenario)
         val own = TraceState.of(md, trace)
         if (own != TraceState.OK) return own
-        val handedChecksModified = scenario.sections.mapNotNull { it.from }.maxOfOrNull { fileAt(it).lastModified() } ?: return own
+        val handedChecksModified = scenario.sections.mapNotNull { it.checkFile }.maxOfOrNull { fileAt(it).lastModified() } ?: return own
         return if (trace.lastModified() < handedChecksModified) TraceState.STALE else own
     }
 
@@ -566,7 +566,7 @@ internal object Handed {
 fun resolvePath(base: File, path: String): File = File(path).takeIf { it.isAbsolute } ?: File(base, path)
 
 class ScreenEntry(
-    val screen: String,
+    val key: String,
     val setup: Scenario.Setup,
     val steps: List<String>,
     val precondition: String?,

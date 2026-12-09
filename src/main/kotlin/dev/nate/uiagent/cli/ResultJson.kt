@@ -153,7 +153,7 @@ object ResultJson {
         put("evidence_expected", jsonStrings(restore.expected))
         if (restore.missing.isNotEmpty()) put("evidence_missing", jsonStrings(restore.missing))
         restore.screenshot?.let { put("screenshot", it) }
-        if (restore.screen.isNotEmpty()) put("screen", jsonStrings(restore.screen))
+        if (restore.screenInstead.isNotEmpty()) put("screen", jsonStrings(restore.screenInstead))
     }
 
     private fun eventsJson(events: List<AnalyticsEvents.Logged>, clock: RunClock): JsonArray = JsonArray(events.map { e ->
@@ -171,13 +171,13 @@ object ResultJson {
         put("description", ModeData.plain(fillValues(section.description, pickedValues), meta.modeData.keys))
         if (section.preparation) put("preparation", true)
         if (section.mentions.isNotEmpty()) put("mentions", jsonStrings(section.mentions))
-        section.from?.let { checkFile ->
+        section.checkFile?.let { checkFile ->
             put("file", checkFile)
             meta.sources[checkFile]?.let { put("source", it) }
         }
         if (section.given.isNotEmpty()) put("given", jsonStringMap(section.given.mapValues { fillValues(it.value, pickedValues) }))
         section.open?.deeplink?.let { put("deeplink", it) }
-        section.open?.screen?.let { put("entry", it) }
+        section.open?.entry?.let { put("entry", it) }
         section.open?.appState?.let { put("app_state", it) }
         put("status", section.status.name)
         put("from", section.steps.first)
@@ -190,10 +190,10 @@ object ResultJson {
         put("text", spec.command)
         put("criterion", spec.criterion)
         put("status", step.status.name)
-        put("mode", step.mode)
+        put("mode", step.ranBy)
         put("reason", step.reason)
-        step.pointLines?.let { put("point_lines", JsonArray(it.map(::JsonPrimitive))) }
-        if (step.points.isNotEmpty()) put("points", JsonArray(step.points.map(::pointJson)))
+        step.pointedLines?.let { put("point_lines", JsonArray(it.map(::JsonPrimitive))) }
+        if (step.pointedAt.isNotEmpty()) put("points", JsonArray(step.pointedAt.map(::pointJson)))
         put("started_ms", step.startedMs)
         put("duration_ms", step.durationMs)
         if (step.status != StepStatus.SKIPPED) put("video_ms", clock.videoMs(clock.epochOf(step.startedMs)))
@@ -201,14 +201,14 @@ object ResultJson {
         put("evidence_found", jsonStrings(step.evidence + step.stateEvidence.map { it.toString() }))
         put("screenshot", step.screenshots.lastOrNull())
         put("layout", step.layout)
-        put("actions", JsonArray(step.marks.map { actionJson(it, clock) }))
+        put("actions", JsonArray(step.actionMarks.map { actionJson(it, clock) }))
         events?.let { put("events", eventsJson(it, clock)) }
         step.llm?.let { put("llm", llmJson(it)) }
         if (step.screenshots.size > 1) put("screenshots", jsonStrings(step.screenshots))
-        if (step.screen.isNotEmpty()) put("screen", jsonStrings(step.screen))
+        if (step.screenWhenFailed.isNotEmpty()) put("screen", jsonStrings(step.screenWhenFailed))
     }
 
-    private fun pointJson(point: Because): JsonObject = buildJsonObject {
+    private fun pointJson(point: PointedElement): JsonObject = buildJsonObject {
         put("handle", point.ref)
         point.state?.let { put("state", it) }
         put("inside", point.inside)

@@ -21,7 +21,7 @@ class RunSummaryTest {
     private fun scenarioFile(p: SimulProject, rel: String, text: String): File = File(p.scenariosDir, rel).apply { writeText(text) }
 
     private fun step(i: Int, status: StepStatus, mode: String?, reason: String? = null, shots: List<String> = emptyList(), screen: List<String> = emptyList()) =
-        StepReport(i, "step $i \"x\"", status, mode, emptyList(), emptyList(), reason, 1000, shots, screen = screen)
+        StepReport(i, "step $i \"x\"", status, mode, emptyList(), emptyList(), reason, 1000, shots, screenWhenFailed = screen)
 
     @Test
     fun `outcome maps a failed run to its first failed step and screenshot under the report dir`() {

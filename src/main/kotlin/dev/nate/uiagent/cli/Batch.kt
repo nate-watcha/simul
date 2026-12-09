@@ -50,7 +50,7 @@ class BatchSession(
         val wanted = project.config.display ?: return
         val current = ops.displayProfile()
         when {
-            !ops.dedicated() -> log("warning: display profile $wanted ignored — ${DeviceSettings.NOT_DEDICATED}")
+            !ops.isDedicatedToSimul() -> log("warning: display profile $wanted ignored — ${DeviceSettings.NOT_DEDICATED}")
             current == wanted.toString() -> {}
             else -> {
                 ops.setDisplay(wanted)
@@ -74,7 +74,7 @@ class BatchSession(
         val effectiveMode = if (mode == RunMode.AUTO) RunMode.REPLAY else mode
 
         deviceDown?.let { return notRunOnGoneDevice(md, scenario, it) }
-        scenario.via?.let { screen ->
+        scenario.entryKey?.let { screen ->
             failedWaysIn[screen]?.let { why -> return skippedBehindFailedWayIn(md, scenario, screen, why) }
         }
         if (needsNetwork(scenario, project.config)) networkProblem()?.let { why ->

@@ -100,8 +100,8 @@ data class SimulConfig(
                 agentVersion = MiniYaml.string(y, "agentVersion"),
                 app = MiniYaml.string(y, "app"),
                 llm = LlmConfig.fromYaml(y),
-                maxTurns = MiniYaml.string(y, "defaults", "maxTurns")?.toIntOrNull() ?: Defaults.MAX_TURNS,
-                scrollLimit = MiniYaml.string(y, "defaults", "scrollLimit")?.toIntOrNull() ?: Defaults.SCROLL_LIMIT,
+                maxTurns = MiniYaml.string(y, "defaults", "maxTurns")?.toIntOrNull() ?: Defaults.MAX_TURNS_PER_STEP,
+                scrollLimit = MiniYaml.string(y, "defaults", "scrollLimit")?.toIntOrNull() ?: Defaults.MAX_SCROLL_ROUNDS,
                 display = DisplayProfile.fromConfig(
                     MiniYaml.string(y, "display", "sizeClass"),
                     MiniYaml.string(y, "display", "size"),

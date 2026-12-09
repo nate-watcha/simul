@@ -30,7 +30,7 @@ private class AdhocOptions(llm: LlmConfig, projectApp: String?) {
     var url = llm.url
     var model = llm.model
     var apiKey: String? = null
-    var maxIterations = Defaults.MAX_TURNS
+    var maxIterations = Defaults.MAX_TURNS_PER_STEP
     var layoutFile: String? = null
     var appId: String? = projectApp
     var traceDir: String? = "traces"

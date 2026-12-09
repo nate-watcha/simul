@@ -71,7 +71,7 @@ class WebControllerBehaviorTest {
         val c = controllerThatHasObserved(device)
         assertTrue(c.tap("타짜").startsWith("Tapped"), "text inside a clickable card lands on the card")
         assertTrue(c.tap("나의 왓챠").startsWith("ERROR"), "a top-level title is not a control")
-        c.fastObserve = true
+        c.replaying = true
         assertTrue(c.tap("나의 왓챠").startsWith("Tapped"), "replay reproduces the recorded tap")
     }
 

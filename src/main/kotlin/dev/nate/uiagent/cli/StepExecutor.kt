@@ -22,7 +22,7 @@ class SessionStepExecutor(
     private val controller: DeviceController,
     private val executor: () -> PromptExecutor,
     private val model: LLModel = SimulLlm.model(),
-    private val maxIterations: Int = Defaults.MAX_TURNS,
+    private val maxIterations: Int = Defaults.MAX_TURNS_PER_STEP,
     private val log: (String) -> Unit = {},
     private val appContext: String? = null,
     private val accountState: String? = null,

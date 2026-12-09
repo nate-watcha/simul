@@ -27,7 +27,7 @@ class FastReplayTest {
     private val tapALabelThatIsGone = tapStep("사라진 라벨", Point(100, 100))
 
     private fun replayFast(dev: FakeDevice, step: TraceStep): Replayer.StepReplay {
-        val controller = DeviceController(dev, settleIntervalMs = 0).also { it.fastObserve = true }
+        val controller = DeviceController(dev, settleIntervalMs = 0).also { it.replaying = true }
         controller.fullLayout()
         return Replayer(controller).replayStep(step)
     }

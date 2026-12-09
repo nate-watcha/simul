@@ -25,12 +25,12 @@ internal fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
 internal fun JsonObject.strList(key: String): List<String> = arr(key)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
 
 object Defaults {
-    const val MAX_TURNS = 12
-    const val SCROLL_LIMIT = 3
+    const val MAX_TURNS_PER_STEP = 12
+    const val MAX_SCROLL_ROUNDS = 3
 }
 
 data class Point(val x: Int, val y: Int) {
-    fun dist2(o: Point): Int {
+    fun squaredDistanceTo(o: Point): Int {
         val dx = x - o.x
         val dy = y - o.y
         return dx * dx + dy * dy

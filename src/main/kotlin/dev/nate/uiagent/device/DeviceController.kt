@@ -14,7 +14,7 @@ class DeviceController(
     private val trace: Trace = Trace.DISABLED,
     private val settleIntervalMs: Long = 400,
     private val maxSettlePolls: Int = 7,
-    private val maxScrollRounds: Int = Defaults.SCROLL_LIMIT,
+    private val maxScrollRounds: Int = Defaults.MAX_SCROLL_ROUNDS,
     private val listener: ActionListener? = null,
     private val app: String? = null,
     val meter: DeviceMeter = DeviceMeter(),
@@ -24,7 +24,7 @@ class DeviceController(
     private var groundedByThisTool: Grounded? = null
     private var unverifiableSentBack = false
 
-    var fastObserve: Boolean = false
+    var replaying: Boolean = false
 
     val volatileKeys: Set<String> get() = churnCounts.filterValues { it >= CHURNS_UNTIL_VOLATILE }.keys
 
@@ -86,7 +86,7 @@ class DeviceController(
             is Resolution.NotFound -> notFoundMsg(target)
             is Resolution.Ambiguous -> ambiguousMsg(target, r.candidates)
             is Resolution.Match -> {
-                if (!fastObserve && isPlainText(r.element)) {
+                if (!replaying && isPlainText(r.element)) {
                     return@traced "ERROR: '${handleOf(r.element)}' is plain text (no interactions); tapping it does nothing."
                 }
                 rememberGrounded(r.element)
@@ -190,7 +190,7 @@ class DeviceController(
         while (polls < maxSettlePolls && !met) {
             pause(settleIntervalMs)
             polls++
-            val now = dump(skipIdleWait = fastObserve)
+            val now = dump(skipIdleWait = replaying)
             grounding = now
             met = condition(now.elements)
         }
@@ -217,7 +217,7 @@ class DeviceController(
     }
 
     private fun dump(skipIdleWait: Boolean = false): LogicalLayout =
-        meter.timed(meter::dump) { if (skipIdleWait) device.observeFast() else device.observe() }
+        meter.timed(meter::dump) { if (skipIdleWait) device.observeWithoutIdleWait() else device.observe() }
 
     private fun pause(ms: Long) = meter.timed(meter::waited) { device.sleep(ms) }
 
@@ -227,7 +227,7 @@ class DeviceController(
         gesture { device.swipe(stroke.x1, stroke.y1, stroke.x2, stroke.y2, durationMs) }
 
     private fun observeSettled(): LogicalLayout {
-        val layout = if (fastObserve) dump(skipIdleWait = true) else dumpUntilTwoAlike()
+        val layout = if (replaying) dump(skipIdleWait = true) else dumpUntilTwoAlike()
         grounding = layout
         return layout
     }
@@ -286,8 +286,8 @@ class DeviceController(
 
     private fun elementAtOrNear(point: Point, elements: List<LogicalElement>): LogicalElement? =
         elements.firstOrNull { it.center == point }
-            ?: elements.minByOrNull { it.center.dist2(point) }
-                ?.takeIf { it.center.dist2(point) <= STALE_HANDLE_RADIUS_PX * STALE_HANDLE_RADIUS_PX }
+            ?: elements.minByOrNull { it.center.squaredDistanceTo(point) }
+                ?.takeIf { it.center.squaredDistanceTo(point) <= STALE_HANDLE_RADIUS_PX * STALE_HANDLE_RADIUS_PX }
 
     private fun resolveScrollable(scrollable: String): Resolution {
         val point = parseSyntheticHandle(scrollable.trim()) ?: return resolve(scrollable)
@@ -295,7 +295,7 @@ class DeviceController(
         val exactlyAtPoint = elements.filter { it.center == point }
         val meant = exactlyAtPoint.firstOrNull { it.scrolls }
             ?: exactlyAtPoint.firstOrNull()
-            ?: elements.filter { it.scrolls }.minByOrNull { it.center.dist2(point) }
+            ?: elements.filter { it.scrolls }.minByOrNull { it.center.squaredDistanceTo(point) }
         return meant?.let { Resolution.Match(it) } ?: Resolution.NotFound
     }
 

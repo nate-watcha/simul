@@ -343,7 +343,7 @@ class ScenarioMdTest {
         """.trimIndent())
 
         assertEquals(
-            listOf(null, Scenario.Open(screen = "나의왓챠-활동"), Scenario.Open(deeplink = "app://users/1/comments", appState = "member-empty"), Scenario.Open(appState = "guest"), null),
+            listOf(null, Scenario.Open(entry = "나의왓챠-활동"), Scenario.Open(deeplink = "app://users/1/comments", appState = "member-empty"), Scenario.Open(appState = "guest"), null),
             s.sections.map { it.open },
         )
         assertEquals("@나의왓챠-활동 코멘트 영역 맨 앞에 나온다.", s.sections[1].description, "the setup block is no part of its sentence")

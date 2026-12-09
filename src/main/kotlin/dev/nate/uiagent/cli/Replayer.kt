@@ -42,7 +42,7 @@ class Replayer(
 
     private fun missingEvidence(step: TraceStep): List<String> {
         val screen = controller.currentElements
-        val namesPointedAtWhole = step.because.filter { it.state == null }.map { it.ref }.toSet()
+        val namesPointedAtWhole = step.pointedAt.filter { it.state == null }.map { it.ref }.toSet()
         fun onScreen(name: String) =
             if (name in namesPointedAtWhole) screen.any { it.matchesExact(name) } else labelPresent(screen, name)
         return step.evidence.filterNot(::onScreen) +
@@ -133,8 +133,8 @@ class Replayer(
     }
 
     private fun nearestWithinTolerance(candidates: List<LogicalElement>, recordedAt: Point): LogicalElement? =
-        candidates.minByOrNull { it.center.dist2(recordedAt) }
-            ?.takeIf { it.center.dist2(recordedAt) <= MAX_DISTANCE_FROM_RECORDED_PX * MAX_DISTANCE_FROM_RECORDED_PX }
+        candidates.minByOrNull { it.center.squaredDistanceTo(recordedAt) }
+            ?.takeIf { it.center.squaredDistanceTo(recordedAt) <= MAX_DISTANCE_FROM_RECORDED_PX * MAX_DISTANCE_FROM_RECORDED_PX }
 
     private fun groundNearestTo(recordedAt: Point): Grounded? =
         (controller.resolve(syntheticHandle(recordedAt)) as? Resolution.Match)

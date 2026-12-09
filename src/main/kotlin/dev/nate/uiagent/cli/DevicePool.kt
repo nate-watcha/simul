@@ -23,7 +23,7 @@ internal object Devices {
         app: String?,
         env: (String) -> String? = System::getenv,
         online: () -> List<String> = { parseOnline(runProcess(listOf("adb", "devices"))) },
-        dedicated: (String) -> Boolean = { AdbOps(serial = it).dedicated() },
+        dedicated: (String) -> Boolean = { AdbOps(serial = it).isDedicatedToSimul() },
         installed: (String, String) -> Boolean = { serial, pkg -> AdbOps(serial = serial).installed(pkg) },
         note: (String) -> Unit = ::println,
     ): List<String?> {

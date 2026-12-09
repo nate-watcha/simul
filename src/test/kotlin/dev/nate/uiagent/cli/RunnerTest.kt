@@ -51,7 +51,7 @@ private fun replayRunner(
 ): ScenarioRunner {
     val listener = SwitchableListener()
     val controller = DeviceController(device, settleIntervalMs = 0, listener = listener)
-    return ScenarioRunner(controller, listener, ops, neverCalledExecutor, reportDir, APP, log = log, entries = entries, wayIn = wayIn)
+    return ScenarioRunner(controller, listener, ops, neverCalledExecutor, reportDir, APP, log = log, entries = entries, checksRestoreAfterKill = wayIn)
 }
 
 private val ScenarioRunResult.failure: String? get() = steps.firstOrNull { it.status == StepStatus.FAILED }?.reason
@@ -207,7 +207,7 @@ class RunnerTest {
         val replayed = h.runner.run(followOnceFollowing, trace = trace, mode = RunMode.REPLAY)
 
         assertEquals(StepStatus.PASSED, replayed.status, replayed.failure)
-        assertEquals(listOf("llm", "replay", "replay", "replay", "replay"), replayed.steps.map { it.mode })
+        assertEquals(listOf("llm", "replay", "replay", "replay", "replay"), replayed.steps.map { it.ranBy })
         assertEquals(10, h.executor.calls, "7 of the recording (asked, `by`, asked, 4 steps), 3 for the replay's state")
         assertEquals("following — after `by` ×1", replayed.steps[0].reason, "the report says what the model found, and that the app was changed")
         assertEquals(listOf("tap"), replayed.steps[0].actions.map { it.tool })
@@ -356,7 +356,7 @@ class RunnerTest {
         assertEquals(listOf("step", "step", "why", "why"), order)
         assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
         val trace = assertNotNull(recorded.updatedTrace)
-        assertEquals(listOf(Because("웹툰", tab.bounds, 0, "selected"), Because("feed_list", feedListBounds, 1)), trace.steps[0].because)
+        assertEquals(listOf(PointedElement("웹툰", tab.bounds, 0, "selected"), PointedElement("feed_list", feedListBounds, 1)), trace.steps[0].pointedAt)
         assertEquals(listOf("feed_list"), trace.steps[0].evidence)
         assertEquals(listOf(StateEvidence("웹툰", "selected")), trace.steps[0].stateEvidence)
         assertEquals(listOf("feed_list"), trace.steps[1].evidence, "a step that only looked is held by what it was shown by")
@@ -368,8 +368,8 @@ class RunnerTest {
         replay.executor.pointer = { _, _ -> error("a replay asks no model") }
         val replayed = replay.runner.run(feedScenario, trace = reread, mode = RunMode.REPLAY)
         assertEquals(StepStatus.PASSED, replayed.status)
-        assertEquals(trace.steps.map { it.because }, replayed.steps.map { it.points })
-        assertEquals(listOf<List<Int>?>(null, null), replayed.steps.map { it.pointLines })
+        assertEquals(trace.steps.map { it.pointedAt }, replayed.steps.map { it.pointedAt })
+        assertEquals(listOf<List<Int>?>(null, null), replayed.steps.map { it.pointedLines })
 
         val tabSelectedAndBannerUpButNoFeed = layout(tab.copy(state = listOf("selected")), el("이벤트", resourceId = "promo_banner", id = 1, center = Point(360, 200)))
         val withoutFeed = replayRunner(FakeDevice(tabScreen, tabScreen, tabSelectedAndBannerUpButNoFeed, tabSelectedAndBannerUpButNoFeed))
@@ -386,10 +386,10 @@ class RunnerTest {
         val unanswered = record(null)
         assertEquals(listOf("feed_list", "promo_banner"), unanswered.steps[0].evidence)
         assertEquals(listOf(StateEvidence("웹툰", "selected")), unanswered.steps[0].stateEvidence)
-        assertTrue(unanswered.steps.all { it.because.isEmpty() })
+        assertTrue(unanswered.steps.all { it.pointedAt.isEmpty() })
 
         val answeredWithNothing = record(emptyList())
-        assertTrue(answeredWithNothing.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.because.isEmpty() }, "nothing on screen shows it, and the sentences quote nothing")
+        assertTrue(answeredWithNothing.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.pointedAt.isEmpty() }, "nothing on screen shows it, and the sentences quote nothing")
     }
 
     @Test
@@ -426,13 +426,13 @@ class RunnerTest {
     @Test
     fun `a trace from when a step had one pointed element is read, and one with none replays the same`() {
         val withOnePointedElement = """{"scenario":"t","recordedWith":{"agentVersion":"0"},"steps":[{"text":"Tap the tab","because":{"ref":"웹툰 홈","bounds":[0,250,720,350],"inside":2},"actions":[],"evidence":{"appeared":["웹툰 홈"]}}]}"""
-        assertEquals(listOf(Because("웹툰 홈", Bounds(0, 250, 720, 350), 2)), TraceJson.parse(withOnePointedElement).steps[0].because)
+        assertEquals(listOf(PointedElement("웹툰 홈", Bounds(0, 250, 720, 350), 2)), TraceJson.parse(withOnePointedElement).steps[0].pointedAt)
         val withNone = TraceFile("t", AGENT_VERSION, null, listOf(TraceStep("Verify \"웹툰\" is shown", emptyList(), listOf("웹툰"))))
         assertTrue("because" !in TraceJson.render(withNone))
         val replayed = replayRunner(FakeDevice(tabScreen))
             .run(Scenario("t", emptyList(), null, listOf("Verify \"웹툰\" is shown")), trace = withNone, mode = RunMode.REPLAY)
         assertEquals(StepStatus.PASSED, replayed.status)
-        assertTrue(replayed.steps.all { it.points.isEmpty() })
+        assertTrue(replayed.steps.all { it.pointedAt.isEmpty() })
     }
 
     @Test
@@ -553,8 +553,8 @@ class RunnerTest {
 
         val result = h.runner.run(scenario, trace = null, mode = RunMode.LLM)
 
-        assertEquals(4, result.device.dumps, "first observation (2) + the tap's settle (2)")
-        assertEquals(1, result.device.gestures)
+        assertEquals(4, result.deviceCost.dumps, "first observation (2) + the tap's settle (2)")
+        assertEquals(1, result.deviceCost.gestures)
         assertTrue(log.any { it.trim().startsWith("first observation") && "2 dumps" in it }, log.joinToString("\n"))
         assertTrue(log.any { "step 1: PASSED" in it && "observe" in it && "4 dumps" in it }, log.joinToString("\n"))
         val line = timeLine(10_000, listOf(result.copy(setupMs = 2_000, wallMs = 9_000, durationMs = 8_000)))
@@ -575,7 +575,7 @@ class RunnerTest {
         val result = h.runner.run(scenario, trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.PASSED, result.status)
-        assertEquals(listOf("llm", "llm"), result.steps.map { it.mode })
+        assertEquals(listOf("llm", "llm"), result.steps.map { it.ranBy })
         assertEquals(2, h.executor.calls, "every step is the model's, the Verify step included")
         assertEquals(1, h.ops.setups.size, "setup must run once, by the runner not the model")
 
@@ -601,7 +601,7 @@ class RunnerTest {
 
         assertEquals(StepStatus.FAILED, result.status)
         assertEquals(listOf(StepStatus.FAILED, StepStatus.SKIPPED), result.steps.map { it.status })
-        assertNull(result.steps[1].mode)
+        assertNull(result.steps[1].ranBy)
         assertNull(result.updatedTrace)
         assertEquals(1, h.executor.calls, "skipped steps must not reach the LLM")
     }
@@ -614,7 +614,7 @@ class RunnerTest {
             trace = null, mode = RunMode.LLM,
         )
         assertEquals(StepStatus.PASSED, result.status)
-        assertEquals("llm", result.steps[0].mode)
+        assertEquals("llm", result.steps[0].ranBy)
         assertEquals(1, h.executor.calls)
     }
 
@@ -744,7 +744,7 @@ class RunnerTest {
         val result = replayRunner(tabThenHome()).run(scenario, goodTrace, RunMode.REPLAY)
 
         assertEquals(StepStatus.PASSED, result.status)
-        assertEquals(listOf("replay", "replay"), result.steps.map { it.mode })
+        assertEquals(listOf("replay", "replay"), result.steps.map { it.ranBy })
         assertNull(result.updatedTrace, "clean replay must not rewrite the trace")
     }
 
@@ -798,7 +798,7 @@ class RunnerTest {
         assertEquals(StepStatus.FAILED, restore.status)
         assertEquals(listOf("웹툰 홈"), restore.missing)
         assertTrue("웹툰 홈" in assertNotNull(restore.reason), restore.reason)
-        assertTrue(restore.screen.any { "웹툰" in it }, "what the app showed instead: ${restore.screen}")
+        assertTrue(restore.screenInstead.any { "웹툰" in it }, "what the app showed instead: ${restore.screenInstead}")
     }
 
     @Test
@@ -894,7 +894,7 @@ class RunnerTest {
     fun `a device command that fails ends the step as FAILED and the scenario still has a result`() {
         val observationTimesOut = object : Device by FakeDevice(tabScreen) {
             override fun observe(): LogicalLayout = throw ProcessTimeout(listOf("android", "layout"), 20_000)
-            override fun observeFast(): LogicalLayout = observe()
+            override fun observeWithoutIdleWait(): LogicalLayout = observe()
         }
 
         val result = replayRunner(observationTimesOut).run(scenario, goodTrace, RunMode.REPLAY)
@@ -906,7 +906,7 @@ class RunnerTest {
     private fun webtoonEntry(trace: TraceFile?, account: String? = null) =
         ScreenEntry("웹툰", Scenario.Setup(deeplink = "app://home", launch = false), listOf("Tap the \"웹툰\" tab"), account, trace, "웹툰/_entry.md")
 
-    private val checkInsideWebtoon = scenario.copy(steps = listOf("Verify \"웹툰 홈\" is shown"), via = "웹툰")
+    private val checkInsideWebtoon = scenario.copy(steps = listOf("Verify \"웹툰 홈\" is shown"), entryKey = "웹툰")
     private val checkInsideWebtoonTrace = goodTrace.copy(steps = goodTrace.steps.drop(1))
 
     private fun replayInsideWebtoon(entry: ScreenEntry, dev: FakeDevice = tabThenHome()): Pair<ScenarioRunResult, FakeDevice> {
@@ -1013,7 +1013,7 @@ class FailedStepScreenTest {
 
         val step = result.steps.single()
         assertEquals(StepStatus.FAILED, step.status)
-        assertEquals(listOf("로그인", "close"), step.screen, "labels then resourceIds of what was actually on screen")
+        assertEquals(listOf("로그인", "close"), step.screenWhenFailed, "labels then resourceIds of what was actually on screen")
         assertEquals(listOf("steps/01.png"), step.screenshots, "replay keeps one frame per step: the screen when it ended")
         assertTrue("\"screen\"" in writeResult(result, "replay", ops, reportDir).readText())
     }

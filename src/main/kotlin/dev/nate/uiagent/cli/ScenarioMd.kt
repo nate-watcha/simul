@@ -21,27 +21,27 @@ data class Scenario(
     val values: Map<String, List<String>> = emptyMap(),
     val sections: List<Section> = emptyList(),
     val ensure: Ensure? = null,
-    val via: String? = null,
+    val entryKey: String? = null,
     val mentions: List<String> = emptyList(),
     val mode: String? = null,
-    val data: Map<String, String> = emptyMap(),
-    val inModes: List<InMode> = emptyList(),
+    val modeValues: Map<String, String> = emptyMap(),
+    val runsPerMode: List<InMode> = emptyList(),
     val perMode: Boolean = false,
     val handedBy: List<String> = emptyList(),
 ) {
     val precondition: String? get() = setup?.appState ?: if (setup?.clearData == true) GUEST_STATE else null
 
     fun variants(): List<Scenario> = when {
-        inModes.isNotEmpty() -> inModes.map(::forMode)
+        runsPerMode.isNotEmpty() -> runsPerMode.map(::forMode)
         states.isEmpty() -> listOf(this)
         else -> states.map(::forState)
     }
 
     fun variant(run: String?): Scenario = when {
         run == null -> this
-        inModes.isNotEmpty() -> forMode(
-            inModes.firstOrNull { it.mode == run }
-                ?: throw IllegalArgumentException("scenario '$name' runs in no mode '$run' (modes: ${inModes.map { it.mode }})")
+        runsPerMode.isNotEmpty() -> forMode(
+            runsPerMode.firstOrNull { it.mode == run }
+                ?: throw IllegalArgumentException("scenario '$name' runs in no mode '$run' (modes: ${runsPerMode.map { it.mode }})")
         )
         states.isEmpty() -> this
         else -> forState(run)
@@ -52,11 +52,11 @@ data class Scenario(
     data class InMode(val mode: String, val data: Map<String, String>, val via: String?, val setup: Setup?, val sections: List<Section>)
 
     private fun forMode(m: InMode): Scenario = filled(m.data).copy(
-        name = "$name@${m.mode}", mode = m.mode, perMode = true, via = m.via, setup = m.setup, sections = m.sections, inModes = emptyList(),
+        name = "$name@${m.mode}", mode = m.mode, perMode = true, entryKey = m.via, setup = m.setup, sections = m.sections, runsPerMode = emptyList(),
     )
 
     fun filled(data: Map<String, String>): Scenario = if (data.isEmpty()) this else copy(
-        data = data,
+        modeValues = data,
         steps = steps.map { ModeData.fill(it, data) },
         stepDefs = stepDefs.map { it.mapText { text -> ModeData.fill(text, data) } },
     )
@@ -154,7 +154,7 @@ data class Scenario(
         val open: Open? = null,
         val mentions: List<String> = emptyList(),
         val hands: List<Hand> = emptyList(),
-        val from: String? = null,
+        val checkFile: String? = null,
         val given: Map<String, String> = emptyMap(),
     ) {
         val steps: IntRange get() = first until first + size
@@ -162,8 +162,8 @@ data class Scenario(
         val looksElsewhere: Boolean get() = open != null || Mentions.has(description)
     }
 
-    data class Open(val deeplink: String? = null, val screen: String? = null, val appState: String? = null) {
-        val elsewhere: Boolean get() = deeplink != null || screen != null
+    data class Open(val deeplink: String? = null, val entry: String? = null, val appState: String? = null) {
+        val elsewhere: Boolean get() = deeplink != null || entry != null
     }
 
     companion object {
@@ -193,9 +193,9 @@ object ScenarioMd {
     private val REFUSED_SECTION_SETUP_OUTSIDE_BLOCK = Regex("""^(deeplink|entry|appState):\s*\S.*$""")
     private val REFUSED_BRACKETED_MENTION = Regex("""\[\[([^\[\]]+)]]""")
 
-    fun parse(file: File, known: Collection<String> = emptyList()): Scenario = parse(file.readText(), file, known)
+    fun parse(file: File, screenValueNames: Collection<String> = emptyList()): Scenario = parse(file.readText(), file, screenValueNames)
 
-    fun parse(text: String, file: File? = null, known: Collection<String> = emptyList()): Scenario {
+    fun parse(text: String, file: File? = null, screenValueNames: Collection<String> = emptyList()): Scenario {
         val (front, bodyText) = splitFrontmatter(text)
         val yaml = if (front != null) MiniYaml.parse(front) else emptyMap()
         val name = MiniYaml.string(yaml, "name") ?: file?.nameWithoutExtension?.let(Modes::base) ?: "scenario"
@@ -216,7 +216,7 @@ object ScenarioMd {
         val values = parseValues(yaml["values"], name)
         if (values.isNotEmpty()) {
             val written = body.steps.flatMap { it.texts } + body.description + body.sections.map { it.description }
-            val undeclared = written.flatMap(::valueRefs).distinct() - values.keys - known.toSet()
+            val undeclared = written.flatMap(::valueRefs).distinct() - values.keys - screenValueNames.toSet()
             require(undeclared.isEmpty()) {
                 "scenario '$name': ${undeclared.joinToString(", ") { "\$$it" }} is not in `values:` (declared: ${values.keys.joinToString(", ")})"
             }
@@ -451,7 +451,7 @@ object ScenarioMd {
             require(setup.isNotEmpty()) { "scenario '$name': section '$section' setup is empty — ${SECTION_SETUP_KEYS.joinToString(", ")} go indented under it" }
             require(setup["entry"] == null || setup["deeplink"] == null) { "scenario '$name': section '$section' setup takes `entry` or `deeplink`, not both" }
             setup["appState"]?.let { require(Scenario.isValidStateName(it)) { "scenario '$name': section '$section' setup: appState '$it' must be [A-Za-z0-9._-]+" } }
-            return Scenario.Open(deeplink = setup["deeplink"], screen = setup["entry"]?.let(Mentions::norm), appState = setup["appState"])
+            return Scenario.Open(deeplink = setup["deeplink"], entry = setup["entry"]?.let(Mentions::norm), appState = setup["appState"])
         }
 
         private fun ensureOf(block: EnsureBlock, sections: List<Scenario.Section>): Scenario.Ensure {

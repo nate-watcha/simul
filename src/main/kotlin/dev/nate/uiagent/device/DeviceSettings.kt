@@ -80,7 +80,7 @@ object DeviceSettings {
         sink: MutableList<SettingChange>,
     ) {
         if (wanted.isEmpty()) return
-        if (!ops.dedicated()) {
+        if (!ops.isDedicatedToSimul()) {
             log("warning: ${wanted.size} device setting(s) ignored — $NOT_DEDICATED")
             return
         }

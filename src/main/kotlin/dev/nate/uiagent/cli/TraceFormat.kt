@@ -37,10 +37,10 @@ data class TraceStep(
     val stateEvidence: List<StateEvidence> = emptyList(),
     val section: String? = null,
     val unverifiable: Boolean = false,
-    val because: List<Because> = emptyList(),
+    val pointedAt: List<PointedElement> = emptyList(),
 )
 
-data class Because(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null)
+data class PointedElement(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null)
 
 data class StateEvidence(val ref: String, val state: String, val on: Boolean = true) {
     override fun toString() = if (on) "$ref=$state" else "$ref≠$state"
@@ -91,7 +91,7 @@ object TraceJson {
         s.section?.let { put("section", it) }
         if (s.unverifiable) put("unverifiable", true)
         put("text", s.text)
-        if (s.because.isNotEmpty()) put("because", buildJsonArray { s.because.forEach { add(becauseJson(it)) } })
+        if (s.pointedAt.isNotEmpty()) put("because", buildJsonArray { s.pointedAt.forEach { add(becauseJson(it)) } })
         put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
         put("evidence", buildJsonObject {
             put("appeared", jsonStrings(s.evidence))
@@ -102,7 +102,7 @@ object TraceJson {
         })
     }
 
-    private fun becauseJson(b: Because): JsonObject = buildJsonObject {
+    private fun becauseJson(b: PointedElement): JsonObject = buildJsonObject {
         put("ref", b.ref)
         b.state?.let { put("state", it) }
         b.bounds?.let { put("bounds", it.cornersJson()) }
@@ -158,7 +158,7 @@ object TraceJson {
             },
             section = o.str("section"),
             unverifiable = o.str("unverifiable") == "true",
-            because = o.objectsOrSingleObject("because").mapNotNull(::parseBecause),
+            pointedAt = o.objectsOrSingleObject("because").mapNotNull(::parseBecause),
         )
     }
 
@@ -168,9 +168,9 @@ object TraceJson {
         return StateEvidence(ref, state, on)
     }
 
-    private fun parseBecause(o: JsonObject): Because? {
+    private fun parseBecause(o: JsonObject): PointedElement? {
         val ref = o.str("ref") ?: return null
-        return Because(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"))
+        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"))
     }
 
     private fun parseAction(o: JsonObject): TraceAction = TraceAction(

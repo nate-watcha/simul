@@ -36,7 +36,7 @@ data class StepReport(
     val index: Int,
     val text: String,
     val status: StepStatus,
-    val mode: String?,
+    val ranBy: String?,
     val actions: List<TraceAction>,
     val evidence: List<String>,
     val reason: String?,
@@ -44,13 +44,13 @@ data class StepReport(
     val screenshots: List<String>,
     val stateEvidence: List<StateEvidence> = emptyList(),
     val llm: LlmStats? = null,
-    val screen: List<String> = emptyList(),
+    val screenWhenFailed: List<String> = emptyList(),
     val startedMs: Long = 0,
-    val marks: List<ActionMark> = emptyList(),
+    val actionMarks: List<ActionMark> = emptyList(),
     val expectedEvidence: List<String> = emptyList(),
     val layout: String? = null,
-    val pointLines: List<Int>? = null,
-    val points: List<Because> = emptyList(),
+    val pointedLines: List<Int>? = null,
+    val pointedAt: List<PointedElement> = emptyList(),
 )
 
 data class SectionReport(
@@ -62,7 +62,7 @@ data class SectionReport(
     val open: Scenario.Open? = null,
     val mentions: List<String> = emptyList(),
     val given: Map<String, String> = emptyMap(),
-    val from: String? = null,
+    val checkFile: String? = null,
 )
 
 data class RestoreReport(
@@ -73,7 +73,7 @@ data class RestoreReport(
     val expected: List<String> = emptyList(),
     val missing: List<String> = emptyList(),
     val screenshot: String? = null,
-    val screen: List<String> = emptyList(),
+    val screenInstead: List<String> = emptyList(),
 )
 
 data class VideoInfo(val file: File, val startedAtMs: Long, val durationMs: Long?)
@@ -89,7 +89,7 @@ data class ScenarioRunResult(
     val reportDir: File? = null,
     val video: VideoInfo? = null,
     val setupMs: Long = 0,
-    val device: DeviceCost = DeviceCost(),
+    val deviceCost: DeviceCost = DeviceCost(),
     val values: Map<String, String> = emptyMap(),
     val wallMs: Long = 0,
     val sections: List<SectionReport> = emptyList(),
@@ -113,7 +113,7 @@ class ScenarioRunner(
     private val log: (String) -> Unit = {},
     private val onSetupDone: () -> Unit = {},
     private val entries: (String) -> ScreenEntry? = { null },
-    private val wayIn: Boolean = false,
+    private val checksRestoreAfterKill: Boolean = false,
 ) {
     private val replayer = Replayer(controller, log = log)
 
@@ -227,7 +227,7 @@ class ScenarioRunner(
                 appLocale = deviceChanges.applyBeforeLaunch(it.device)
                 enter(it, appLocale, alreadyInAccount = false)
             }
-            scenario.via?.let { walkIn(it, scenario.precondition) }
+            scenario.entryKey?.let { walkIn(it, scenario.precondition) }
             setupMs = System.currentTimeMillis() - startedAtMs
             controller.forget()
             onSetupDone()
@@ -349,7 +349,7 @@ class ScenarioRunner(
                 startedMs = startedAt - startedAtMs,
                 screenshots = outcome.report.screenshots + listOfNotNull(frameWhenEnded),
                 layout = layoutWhenEnded,
-                screen = if (failed) screenLabels(controller.currentElements) else outcome.report.screen,
+                screenWhenFailed = if (failed) screenLabels(controller.currentElements) else outcome.report.screenWhenFailed,
             )
             reports += report
             log("  step $n: ${renderResult(report, controller.meter.cost - deviceCostBefore)}")
@@ -363,7 +363,7 @@ class ScenarioRunner(
                 written, report.actions, report.evidence, report.stateEvidence,
                 section = section.title.takeIf { sectioned },
                 unverifiable = report.status == StepStatus.UNVERIFIABLE,
-                because = report.points,
+                pointedAt = report.pointedAt,
             ))
             outcome.why?.let { whyQuestions += AskedAfterLastStep(it, reports.lastIndex, traceSteps.lastIndex) }
         }
@@ -382,7 +382,7 @@ class ScenarioRunner(
             val stepNumbers = section.first + 1..section.first + section.size
             return SectionReport(
                 section.title, picks.fill(section.description), status, stepNumbers,
-                section.preparation, section.open, section.mentions, section.given.mapValues { picks.fill(it.value) }, section.from,
+                section.preparation, section.open, section.mentions, section.given.mapValues { picks.fill(it.value) }, section.checkFile,
             )
         }
 
@@ -431,7 +431,7 @@ class ScenarioRunner(
                 if (sawNothingAReplayCouldHoldItBy) emptyList() else evidence.appeared,
                 reason, STAMPED_WHEN_THE_STEP_ENDS, recorder.screenshots.toList(),
                 stateEvidence = if (sawNothingAReplayCouldHoldItBy) emptyList() else evidence.states,
-                llm = verdict.llm, marks = recorder.marks.toList(), expectedEvidence = criterionAnchors,
+                llm = verdict.llm, actionMarks = recorder.marks.toList(), expectedEvidence = criterionAnchors,
             )
             return StepOutcome(report, why)
         }
@@ -444,7 +444,7 @@ class ScenarioRunner(
             var state = ensure.state
             fun report(status: StepStatus, reason: String) = StepReport(
                 n, state, status, BY_MODEL, recorder.actions.toList(), emptyList(),
-                reason, STAMPED_WHEN_THE_STEP_ENDS, recorder.screenshots.toList(), llm = LlmStats.sum(modelUse), marks = recorder.marks.toList(),
+                reason, STAMPED_WHEN_THE_STEP_ENDS, recorder.screenshots.toList(), llm = LlmStats.sum(modelUse), actionMarks = recorder.marks.toList(),
             )
 
             fun doByThenStartOver(): String? {
@@ -505,15 +505,15 @@ class ScenarioRunner(
                 return StepOutcome(StepReport(
                     n, text, StepStatus.FAILED, BY_REPLAY, emptyList(), expected - replay.missing.toSet(),
                     "replay broken: ${replay.broken.why}", STAMPED_WHEN_THE_STEP_ENDS, emptyList(),
-                    marks = marker.marks.toList(), expectedEvidence = expected,
+                    actionMarks = marker.marks.toList(), expectedEvidence = expected,
                 ))
             }
             val report = StepReport(
                 n, text, if (step.unverifiable) StepStatus.UNVERIFIABLE else StepStatus.PASSED, BY_REPLAY,
                 withRefreshedCoords(step.actions, replay.coordUpdates), step.evidence,
                 if (step.unverifiable) UNVERIFIABLE_IN_RECORDING else null, STAMPED_WHEN_THE_STEP_ENDS, emptyList(),
-                stateEvidence = step.stateEvidence, marks = marker.marks.toList(), expectedEvidence = expected,
-                points = step.because,
+                stateEvidence = step.stateEvidence, actionMarks = marker.marks.toList(), expectedEvidence = expected,
+                pointedAt = step.pointedAt,
             )
             return StepOutcome(report, coordsRefreshed = replay.coordUpdates.isNotEmpty())
         }
@@ -525,15 +525,15 @@ class ScenarioRunner(
             for (asked in whyQuestions) {
                 val answered = answered(reports[asked.reportIndex], asked.question)
                 reports[asked.reportIndex] = answered
-                if (answered.pointLines == null) continue
+                if (answered.pointedLines == null) continue
                 traceSteps[asked.traceStepIndex] = traceSteps[asked.traceStepIndex].copy(
                     evidence = answered.evidence.map(picks::template),
                     stateEvidence = answered.stateEvidence.map { it.copy(ref = picks.template(it.ref)) },
-                    because = answered.points.map { it.copy(ref = picks.template(it.ref)) },
+                    pointedAt = answered.pointedAt.map { it.copy(ref = picks.template(it.ref)) },
                 )
             }
             val askedCount = whyQuestions.size
-            val pointedCount = reports.count { it.points.isNotEmpty() }
+            val pointedCount = reports.count { it.pointedAt.isNotEmpty() }
             log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen (${secs(System.currentTimeMillis() - startedAt)})")
             for (asked in whyQuestions) {
                 val report = reports[asked.reportIndex]
@@ -546,7 +546,7 @@ class ScenarioRunner(
             val status = if (anyStepFailed) StepStatus.FAILED else StepStatus.PASSED
             val passed = status == StepStatus.PASSED
             val restore =
-                if (wayIn && mode == RunMode.REPLAY && passed)
+                if (checksRestoreAfterKill && mode == RunMode.REPLAY && passed)
                     trace?.steps?.lastOrNull()?.let { restoreAfterProcessDeath(picks.fill(it), startedAtMs) }
                 else null
             val evidenceRerecorded = mode == RunMode.LLM
@@ -561,7 +561,7 @@ class ScenarioRunner(
             return ScenarioRunResult(
                 scenario.name, status, reports, updatedTrace,
                 System.currentTimeMillis() - startedAtMs, startedAtMs = startedAtMs,
-                setupMs = setupMs, device = controller.meter.cost - deviceCostAtStart, values = picks.picked.toMap(),
+                setupMs = setupMs, deviceCost = controller.meter.cost - deviceCostAtStart, values = picks.picked.toMap(),
                 sections = sectionReports, restore = restore,
             )
         }
@@ -621,11 +621,11 @@ class ScenarioRunner(
     ).joinToString(" + ").ifEmpty { "none" }
 
     private fun startOf(scenario: Scenario, section: Scenario.Section): SectionStart {
-        val own = section.open ?: return SectionStart(scenario.setup, scenario.via)
+        val own = section.open ?: return SectionStart(scenario.setup, scenario.entryKey)
         val scenarioSetup = scenario.setup ?: Scenario.Setup(deeplink = null, launch = false)
         val setup = own.appState?.let { scenarioSetup.copy(appState = it) } ?: scenarioSetup
         own.deeplink?.let { return SectionStart(setup.copy(deeplink = it, launch = false), wayInOfScreen = null) }
-        val screen = own.screen ?: return SectionStart(setup, scenario.via)
+        val screen = own.entry ?: return SectionStart(setup, scenario.entryKey)
         val entry = entries(screen)
             ?: error("section '${section.title}' starts at screen '$screen', which has no ${SimulProject.ENTRY_FILE}")
         return SectionStart(setup.copy(deeplink = entry.setup.deeplink, launch = entry.setup.launch), wayInOfScreen = screen)
@@ -695,8 +695,8 @@ class ScenarioRunner(
                 .filterNot { it.ref in controller.volatileKeys }
                 .distinctBy { it.ref to it.state }
         return report.copy(
-            pointLines = lines,
-            points = points,
+            pointedLines = lines,
+            pointedAt = points,
             evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
             stateEvidence = (question.diffEvidence.quotedStates + points.mapNotNull { it.asStateEvidence() }).distinct(),
         )
@@ -719,7 +719,7 @@ class ScenarioRunner(
 
     private fun renderResult(step: StepReport, cost: DeviceCost): String {
         val device = cost.brief().joinToString("") { ", $it" }
-        val how = step.mode?.let { " ($it, ${secs(step.durationMs)}${llmShare(step)}$device)" } ?: ""
+        val how = step.ranBy?.let { " ($it, ${secs(step.durationMs)}${llmShare(step)}$device)" } ?: ""
         val why = step.reason?.let { " — $it" } ?: ""
         return "${step.status}$how$why"
     }
@@ -737,11 +737,11 @@ class ScenarioRunner(
     }
 
     private inline fun <T> observingFast(observe: () -> T): T {
-        controller.fastObserve = true
+        controller.replaying = true
         try {
             return observe()
         } finally {
-            controller.fastObserve = false
+            controller.replaying = false
         }
     }
 

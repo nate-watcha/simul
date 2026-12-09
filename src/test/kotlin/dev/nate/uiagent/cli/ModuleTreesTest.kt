@@ -87,7 +87,7 @@ class ModuleTreesTest {
 
         val header = header(root)
         assertEquals("프로필/활동/평가", p.screenOf(header))
-        assertEquals("프로필/활동", p.load(header).via, "a part starts from the way in above it, in its own tree")
+        assertEquals("프로필/활동", p.load(header).entryKey, "a part starts from the way in above it, in its own tree")
         assertEquals(header.absoluteFile, p.fileAt(headerPath).absoluteFile)
         assertEquals("$myTree/$headerPath", p.sourceOf(header), "where to open it")
         assertEquals(headerPath, scenarioPath(p, header, p.load(header)), "what a summary and a result call it")
@@ -100,7 +100,7 @@ class ModuleTreesTest {
 
         val rating = p.load(File(root, "$appTree/작품상세/rating.md"))
         assertEquals(listOf("평가", "프로필/활동/평가/새 평가", "삭제"), rating.sections.map { it.title })
-        assertEquals("프로필/활동/평가/새 평가.md" to Scenario.Open(screen = "프로필/활동"), rating.sections[1].let { it.from to it.open })
+        assertEquals("프로필/활동/평가/새 평가.md" to Scenario.Open(entry = "프로필/활동"), rating.sections[1].let { it.checkFile to it.open })
         assertEquals(listOf("작품상세/rating.md"), p.load(File(root, "$myTree/프로필/활동/평가/새 평가.md")).handedBy)
         assertEquals(
             listOf("프로필/활동/_entry.md", "작품상세/rating.md", headerPath),
@@ -221,7 +221,7 @@ class ModuleTreesTest {
         val p = project(root)
 
         assertEquals(4, p.scenarios().size)
-        assertEquals("프로필/활동", p.load(header(root)).via, "the screen is found where its scenarios are")
+        assertEquals("프로필/활동", p.load(header(root)).entryKey, "the screen is found where its scenarios are")
         assertEquals("프로필/활동/_entry.md", p.entryOf("프로필/활동/평가")?.file)
     }
 

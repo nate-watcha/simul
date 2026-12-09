@@ -199,8 +199,8 @@ private fun printPlan(project: SimulProject, md: File, scenario: Scenario, mode:
     println("${scenario.name} (${scenarioPath(project, md, scenario)})")
     println("  mode: $planned  trace: ${project.traceState(md, scenario).name.lowercase()}  tags: ${scenario.tags}" +
         (scenario.state?.let { "  state: $it" } ?: "") +
-        (if (scenario.data.isEmpty()) "" else "  with: " + scenario.data.entries.joinToString(", ") { (name, value) -> "$name=$value" }))
-    scenario.via?.let { println("  starts from the way in to '$it' (${project.entryOf(it)?.file ?: SimulProject.ENTRY_FILE})") }
+        (if (scenario.modeValues.isEmpty()) "" else "  with: " + scenario.modeValues.entries.joinToString(", ") { (name, value) -> "$name=$value" }))
+    scenario.entryKey?.let { println("  starts from the way in to '$it' (${project.entryOf(it)?.file ?: SimulProject.ENTRY_FILE})") }
     scenario.steps.forEachIndexed { index, step ->
         scenario.sections.firstOrNull { it.first == index }?.let { println(sectionHeading(it) + sectionStart(it.open)) }
         if (scenario.ensure != null && index == 0) {
@@ -214,7 +214,7 @@ private fun printPlan(project: SimulProject, md: File, scenario: Scenario, mode:
 
 private fun sectionHeading(section: Scenario.Section): String = when {
     section.preparation -> "  setup — asked of the model in every mode; `by` is done only when the state does not hold"
-    section.from != null -> "  then the check ${section.from.removeSuffix(".md")}" +
+    section.checkFile != null -> "  then the check ${section.checkFile.removeSuffix(".md")}" +
         if (section.given.isEmpty()) "" else section.given.entries.joinToString(", ", " (", ")") { (name, value) -> "$name: $value" }
     else -> "  ## ${section.title}"
 }
@@ -222,7 +222,7 @@ private fun sectionHeading(section: Scenario.Section): String = when {
 private fun sectionStart(open: Scenario.Open?): String {
     if (open == null) return ""
     val account = open.appState?.let { " as '$it'" } ?: ""
-    val place = if (open.elsewhere) " at ${open.deeplink ?: "the way in to '${open.screen}'"}" else ""
+    val place = if (open.elsewhere) " at ${open.deeplink ?: "the way in to '${open.entry}'"}" else ""
     return " — starts$account$place"
 }
 
@@ -279,7 +279,7 @@ internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mo
 
 internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenario>>, mode: RunMode): List<Pair<File, Scenario>> {
     val asked = targets.map { it.first.absoluteFile }.toSet()
-    val screensEntered = targets.flatMap { (_, scenario) -> listOfNotNull(scenario.via) + scenario.sections.mapNotNull { it.open?.screen } }.distinct()
+    val screensEntered = targets.flatMap { (_, scenario) -> listOfNotNull(scenario.entryKey) + scenario.sections.mapNotNull { it.open?.entry } }.distinct()
     val entriesToRecordFirst = if (mode != RunMode.LLM) emptyList() else screensEntered.mapNotNull { screen ->
         val entry = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
         val needsRecording = entry.absoluteFile !in asked && TraceState.of(entry, project.traceFileFor(entry)) != TraceState.OK
@@ -304,7 +304,7 @@ internal fun timeLine(wallMs: Long, runs: List<ScenarioRunResult>, time: (Long) 
     fun part(name: String, ms: Long) = if (ms > 0) "$name ${share(ms)}${time(ms)}" else null
     val setup = runs.sumOf { it.setupMs }
     val llm = runs.sumOf { it.llm?.durationMs ?: 0 }
-    val device = runs.fold(DeviceCost()) { sum, run -> sum + run.device }
+    val device = runs.fold(DeviceCost()) { sum, run -> sum + run.deviceCost }
     val wrapUp = runs.sumOf { (it.wallMs - it.durationMs).coerceAtLeast(0) }
     val unaccounted = wallMs - setup - llm - device.totalMs - wrapUp
     val parts = listOfNotNull(part("setup", setup), part("llm", llm)) + device.parts(time, share) +
@@ -342,7 +342,7 @@ internal fun executeScenario(
         val checksRestoreAfterProcessDeath = SimulProject.isEntry(md) && config.processDeath
         val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, config.app,
             locale = config.device.locale, network = config.device.network, stepFrames = !videoStandsInForStepFrames, log = log, onSetupDone = { recorder?.start() },
-            entries = project::entryOf, wayIn = checksRestoreAfterProcessDeath)
+            entries = project::entryOf, checksRestoreAfterKill = checksRestoreAfterProcessDeath)
 
         log("── ${scenario.name} [${mode.name.lowercase()}]${ops.serial?.let { " on $it" } ?: ""} ${"─".repeat(30)}")
         try {
@@ -391,18 +391,18 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
         state = scenario.run,
         file = relPath,
         source = project.sourceOf(md),
-        sources = scenario.sections.mapNotNull { it.from }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
+        sources = scenario.sections.mapNotNull { it.checkFile }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
         title = scenario.title ?: nameWithoutItsMode,
         owner = scenario.owner,
-        description = ModeData.plain(fillValues(scenario.description, result.values), scenario.data.keys),
+        description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
         mentions = scenario.mentions,
         screens = project.layoutsFor(project.screenOf(md)),
         traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
         env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
         traceOs = traceOs(traceFile),
-        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.via?.let(Modes::screenOf), scenario.via?.let(Modes::modeOf)) },
+        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
         screenMode = scenario.mode,
-        modeData = scenario.data,
+        modeData = scenario.modeValues,
         perMode = scenario.perMode,
     )
 }

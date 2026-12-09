@@ -56,7 +56,7 @@ class SiteTest {
     private fun buttonStep(n: Int, status: StepStatus, reason: String? = null, startedMs: Long = (n - 1) * 1000L, marks: List<ActionMark> = emptyList()) =
         StepReport(n, "Tap the \"btn$n\" button" + if (n == 2) " :: the \"list\" item should be shown" else "", status, if (status == StepStatus.SKIPPED) null else "replay",
             emptyList(), if (status == StepStatus.PASSED) listOf("list") else emptyList(), reason, 800, listOf("steps/0$n.png"),
-            startedMs = startedMs, marks = marks, expectedEvidence = listOf("list", "toast"), layout = "layout/0$n.json")
+            startedMs = startedMs, actionMarks = marks, expectedEvidence = listOf("list", "toast"), layout = "layout/0$n.json")
 
     private fun scenario(date: String, feature: String, name: String, state: String?, status: StepStatus, layouts: List<List<LogicalElement>>, video: Boolean = false, traceAt: String? = "2026-10-14", setupFailed: Boolean = false, os: String? = null, traceOs: String? = null, each: (StepReport) -> StepReport = { it }) {
         val dir = File(runs, "$date/$feature/$name${state?.let { ".$it" } ?: ""}").apply { mkdirs() }
@@ -142,7 +142,7 @@ class SiteTest {
     @Test
     fun `what the recording's model pointed at as why a step passed is a chip on the replayed step, and a box the player can draw`() {
         scenario("2026-12-09", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB), video = true) {
-            if (it.index == 2) it.copy(points = listOf(Because("coupon_list_item", Bounds(0, 0, 100, 50), 3))) else it
+            if (it.index == 2) it.copy(pointedAt = listOf(PointedElement("coupon_list_item", Bounds(0, 0, 100, 50), 3))) else it
         }
         val day = File(runs, "2026-12-09")
         val read = readResult(File(day, "coupon/list"))
@@ -297,7 +297,7 @@ class SiteTest {
             val r = ScenarioRunResult(name, StepStatus.PASSED, steps, null, 7000, startedAtMs = t0, reportDir = dir, video = fakeVideo(dir, t0, 7000))
             ResultJson.write(r, "replay", ResultJson.Meta("list", name, null, "list/$name.md", name, null, "누르면 리스트로 보인다.", "2026-12-01", ResultJson.Env("5.14.1", "sdk_gphone64", "1.1.0", null), setup = ResultJson.Setup("app://list", false, null)), dir)
         }
-        fun tap(n: Int, label: String, at: Long) = StepReport(n, "\"$label\"를 누른다", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 3000, emptyList(), startedMs = at, marks = listOf(ActionMark("tap", label, t0 + at + 1800)), layout = "layout/0$n.json")
+        fun tap(n: Int, label: String, at: Long) = StepReport(n, "\"$label\"를 누른다", StepStatus.PASSED, "replay", emptyList(), emptyList(), null, 3000, emptyList(), startedMs = at, actionMarks = listOf(ActionMark("tap", label, t0 + at + 1800)), layout = "layout/0$n.json")
         fun look(n: Int, label: String, at: Long, found: List<String> = listOf(label)) = StepReport(n, "\"$label\"가 보이는지 확인한다", StepStatus.PASSED, "replay", emptyList(), found, null, 1, emptyList(), startedMs = at, layout = "layout/0$n.json")
         val toList = el("리스트로 보기", bounds = Bounds(600, 300, 700, 400), center = Point(650, 350))
         val toGrid = el("그리드로 보기", bounds = Bounds(600, 300, 700, 400), center = Point(650, 350))
@@ -333,13 +333,13 @@ class SiteTest {
         fun png(rel: String) = blankPng(File(dir, rel))
         val steps = (1..total).map { n ->
             when {
-                n < failedAt -> { png("steps/0$n.png"); StepReport(n, "Tap the \"btn$n\" button", StepStatus.PASSED, "llm", emptyList(), listOf("screen$n"), null, 3000, listOf("steps/0$n.png"), startedMs = (n - 1) * 3000L, marks = listOf(ActionMark("tap", "btn$n", t0 + (n - 1) * 3000L + 500))) }
+                n < failedAt -> { png("steps/0$n.png"); StepReport(n, "Tap the \"btn$n\" button", StepStatus.PASSED, "llm", emptyList(), listOf("screen$n"), null, 3000, listOf("steps/0$n.png"), startedMs = (n - 1) * 3000L, actionMarks = listOf(ActionMark("tap", "btn$n", t0 + (n - 1) * 3000L + 500))) }
                 n == failedAt -> {
                     png("screenshots/step$n-1-tap-before.png"); png("screenshots/step$n-1-tap-after.png"); png("screenshots/step$n-2-scroll-after.png"); png("steps/0$n.png")
                     StepReport(n, "Tap the \"보고싶어요\" button :: \"다른 방법으로 계속하기\" is shown", StepStatus.FAILED, "llm", emptyList(), emptyList(), reason, 9000,
                         listOf("screenshots/step$n-1-tap-before.png", "screenshots/step$n-1-tap-after.png", "screenshots/step$n-2-scroll-after.png", "steps/0$n.png"),
-                        screen = listOf("호프", "보고싶어요"), startedMs = (n - 1) * 3000L, expectedEvidence = listOf("다른 방법으로 계속하기"),
-                        marks = listOf(ActionMark("tap", "보고싶어요", t0 + (n - 1) * 3000L + 700), ActionMark("scroll", "scroll@0", t0 + (n - 1) * 3000L + 4000)))
+                        screenWhenFailed = listOf("호프", "보고싶어요"), startedMs = (n - 1) * 3000L, expectedEvidence = listOf("다른 방법으로 계속하기"),
+                        actionMarks = listOf(ActionMark("tap", "보고싶어요", t0 + (n - 1) * 3000L + 700), ActionMark("scroll", "scroll@0", t0 + (n - 1) * 3000L + 4000)))
                 }
                 else -> StepReport(n, "Tap the \"btn$n\" button", StepStatus.SKIPPED, null, emptyList(), emptyList(), null, 0, emptyList())
             }
@@ -490,7 +490,7 @@ class SiteTest {
                 durationMs = 9000, restore = restore, video = { if (recorded) fakeVideo(it, 1_796_000_000_500L, 8000) else null })
         }
         write("작품상세", RestoreReport(StepStatus.PASSED, null, 2000, 6500, listOf("content_title")), recorded = true)
-        write("인물상세", RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name"), screen = listOf("홈", "검색")))
+        write("인물상세", RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name"), screenInstead = listOf("홈", "검색")))
         write("검색", RestoreReport(StepStatus.UNVERIFIABLE, "its process was still running after `am kill` in the background (pid 4448)", 2000, 6000, listOf("search_field")))
         write("캘린더", null)
 
@@ -574,7 +574,7 @@ class SiteTest {
                 step(3, "\"삭제\"를 누른다", StepStatus.PASSED)),
             listOf(SectionReport("추가", "코멘트를 써서 등록하면 보인다.", StepStatus.PASSED, 1..1),
                 SectionReport("추가 뒤 활동 탭", "@나의왓챠-활동 코멘트 영역 맨 앞에 나온다.", StepStatus.FAILED, 2..2,
-                    open = Scenario.Open(screen = "나의왓챠-활동", appState = "member-empty"), mentions = listOf("나의왓챠-활동")),
+                    open = Scenario.Open(entry = "나의왓챠-활동", appState = "member-empty"), mentions = listOf("나의왓챠-활동")),
                 SectionReport("삭제", "코멘트를 지우면 사라진다.", StepStatus.PASSED, 3..3)))
         night.write("검색", "_entry", "_entry", "", ResultJson.Setup("app://search", false, "member"), listOf(step(1, "\"검색\" 탭을 누른다", StepStatus.FAILED, "replay broken: evidence not on screen: 최근 검색어")))
         File(day, "run.json").writeText(RunSummaryJson.toJson(RunSummary("verify", "replay", "2026-11-12T02:10:00+09:00", 60_000L, "0.2.0", "6.4.0", "sdk", listOf(
@@ -654,7 +654,7 @@ class SiteTest {
             listOf(step(1, "\"완료\"를 누른다"), step(2, "링크가 보이는지 확인한다")),
             listOf(SectionReport("저장", "완료하면 저장된다.", StepStatus.PASSED, 1..1),
                 SectionReport("다시 들어와도 유지", "@나의 왓챠/프로필 헤더의 링크가 바뀌어 있다.", StepStatus.PASSED, 2..2,
-                    open = Scenario.Open(screen = "나의 왓챠/프로필 헤더"), mentions = listOf("나의 왓챠/프로필 헤더"))))
+                    open = Scenario.Open(entry = "나의 왓챠/프로필 헤더"), mentions = listOf("나의 왓챠/프로필 헤더"))))
         write("나의 왓챠/하단 바", "nav", "하단 내비", "다른 탭으로 간다.", "나의 왓챠", listOf(step(1, "\"홈\"을 누른다")))
         write("나의 왓챠/설정", "open", "설정", "설정이 열린다.", "나의 왓챠", listOf(step(1, "\"설정\"을 누른다")))
         write("작품상세", "rating", "평가", "별을 누르면 저장된다.", null, listOf(step(1, "\"4점\"을 누른다")))
@@ -731,7 +731,7 @@ class SiteTest {
         write("활동", "back", "돌아오면 탭 유지", "뒤로 오면 이 탭이 그대로 열려 있다.", listOf(step(1, "뒤로 간다")))
         write("작품상세", "rating", "평가하고 지우기", "상단의 별점 바.", listOf(step(1, "\"4점\"을 누른다"), step(2, "\"치이카와\"가 보이는지 확인한다")),
             listOf(SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
-                SectionReport("평가 뒤 활동 탭", "@활동/평가 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "활동"), mentions = listOf("활동/평가"))))
+                SectionReport("평가 뒤 활동 탭", "@활동/평가 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(entry = "활동"), mentions = listOf("활동/평가"))))
 
         val screen = Site.screens(Site.classify(Site.load(day), ReportText.Ko.entry)).single { it.feature == "활동" }
         assertEquals(listOf("평가", "재감상"), screen.slots.map { it.part?.label }, "as the line says, and only what ran")
@@ -850,9 +850,9 @@ class SiteTest {
 
         night.write("작품상세", "rating", "평가", "작품의 별점.", ResultJson.Setup("app://contents/1", false, "member"), (1..5).map { n -> step(n, "스텝 $n") }, listOf(
             SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
-            SectionReport("평가 뒤 홈", "@프로필/홈 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "프로필/홈"), mentions = listOf("프로필/홈")),
-            SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(screen = "프로필/홈@타인"), mentions = listOf("프로필/홈")),
-            SectionReport("평가 뒤 알림", "@프로필/상단 바 알림에 점이 붙는다.", StepStatus.PASSED, 4..4, open = Scenario.Open(screen = "프로필"), mentions = listOf("프로필/상단 바")),
+            SectionReport("평가 뒤 홈", "@프로필/홈 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(entry = "프로필/홈"), mentions = listOf("프로필/홈")),
+            SectionReport("남이 보면", "@프로필/홈 에도 나온다.", StepStatus.PASSED, 3..3, open = Scenario.Open(entry = "프로필/홈@타인"), mentions = listOf("프로필/홈")),
+            SectionReport("평가 뒤 알림", "@프로필/상단 바 알림에 점이 붙는다.", StepStatus.PASSED, 4..4, open = Scenario.Open(entry = "프로필"), mentions = listOf("프로필/상단 바")),
             SectionReport("평가 뒤 숫자", "@프로필/프로필 헤더 숫자가 는다.", StepStatus.PASSED, 5..5, open = Scenario.Open(deeplink = "app://users/1"), mentions = listOf("프로필/프로필 헤더"))))
 
         val read = readResult(File(day, "프로필/홈/헤더@타인"))

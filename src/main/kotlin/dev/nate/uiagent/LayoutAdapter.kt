@@ -151,7 +151,7 @@ object LayoutAdapter {
     private fun nearestWithinLabelWindow(text: Node, labelOwners: List<Node>): Node? =
         labelOwners
             .filter { withinLabelWindow(it.raw.center, text.raw.center) }
-            .minByOrNull { it.raw.center.dist2(text.raw.center) }
+            .minByOrNull { it.raw.center.squaredDistanceTo(text.raw.center) }
 
     private fun shadowsOfClickables(interactives: List<Node>): Set<Node> {
         val shadows = Collections.newSetFromMap(IdentityHashMap<Node, Boolean>())

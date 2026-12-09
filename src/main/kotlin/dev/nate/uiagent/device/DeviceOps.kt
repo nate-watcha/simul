@@ -35,7 +35,7 @@ interface DeviceOps {
 
     fun displayProfile(): String?
     fun isEmulator(): Boolean
-    fun dedicated(): Boolean = isEmulator()
+    fun isDedicatedToSimul(): Boolean = isEmulator()
     fun wake() {}
     fun setDisplay(profile: DisplayProfile)
     fun resetDisplay()
@@ -317,7 +317,7 @@ class AdbOps(
     private fun pmKnows(app: String): Boolean =
         runProcess(adb("shell", "pm", "path", app)).lineSequence().any { it.startsWith("package:") }
 
-    override fun dedicated(): Boolean =
+    override fun isDedicatedToSimul(): Boolean =
         isEmulator() || runCatching { settingGet("global", DEDICATED_KEY) == "1" }.getOrDefault(false)
 
     override fun wake() {

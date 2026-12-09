@@ -104,9 +104,9 @@ internal fun replayEvidenceOf(
     screen: List<LogicalElement>,
     screenBefore: List<LogicalElement>,
     turnedOff: List<StateEvidence>,
-): List<Because> {
+): List<PointedElement> {
     fun because(ref: String, element: LogicalElement, state: String? = null) =
-        Because(ref, element.bounds, descendantCount(element, screen), state)
+        PointedElement(ref, element.bounds, descendantCount(element, screen), state)
 
     val ref = pointed.resourceId ?: pointed.label
     val states = stableStatesOf(pointed).map { it.state } + turnedOff.filter { it.ref == ref }.map { TURNED_OFF_PREFIX + it.state }
@@ -123,7 +123,7 @@ internal fun replayEvidenceOf(
     return listOfNotNull(outermost?.let { (name, element) -> because(name, element) })
 }
 
-internal fun Because.asStateEvidence(): StateEvidence? =
+internal fun PointedElement.asStateEvidence(): StateEvidence? =
     state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX)) }
 
 private fun selfAndAncestors(element: LogicalElement, screen: List<LogicalElement>): List<LogicalElement> =

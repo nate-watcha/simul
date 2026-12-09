@@ -63,13 +63,13 @@ class HandOverTest {
         val (handingOver, check, afterCheck) = rating.sections
         assertEquals("영역 맨 앞에 나온다.", check.description)
         assertEquals(1..2, check.steps)
-        assertEquals(Scenario.Open(screen = "프로필/활동"), check.open, "the way in of the check's own place")
+        assertEquals(Scenario.Open(entry = "프로필/활동"), check.open, "the way in of the check's own place")
         assertEquals(listOf("프로필/활동/평가"), check.mentions, "it is that place's check")
         assertEquals(mapOf("작품" to "치이카와"), check.given)
-        assertEquals(CHECK_PATH, check.from)
+        assertEquals(CHECK_PATH, check.checkFile)
         assertTrue(check.looksElsewhere, "a look at another screen: when it fails the sections after it still run")
         assertEquals(3..3, afterCheck.steps, "the section after it follows the check's steps")
-        assertTrue(handingOver.given.isEmpty() && handingOver.from == null)
+        assertTrue(handingOver.given.isEmpty() && handingOver.checkFile == null)
     }
 
     @Test
@@ -185,10 +185,10 @@ class HandOverTest {
 
         val poster = p.load(p.md("프로필/활동/평가/포스터.md"))
 
-        assertEquals("프로필/활동", poster.via)
+        assertEquals("프로필/활동", poster.entryKey)
         assertTrue(poster.handedBy.isEmpty())
         assertEquals(listOf("첫 번째 작품을 누른다", "작품 상세에 \"재감상 기록하기\"가 보이는지 확인한다"), poster.steps)
-        assertEquals("프로필/활동", p.load(p.md("프로필/활동/평가/헤더.md")).via)
+        assertEquals("프로필/활동", p.load(p.md("프로필/활동/평가/헤더.md")).entryKey)
     }
 
     @Test
@@ -303,7 +303,7 @@ class HandOverTest {
         assertEquals(listOf("평가", "프로필/활동/평가/새 평가", "삭제"), trace.steps.map { it.section })
         assertEquals("\"치이카와\"가 보이는지 확인한다", trace.steps[1].text)
         assertEquals(mapOf("작품" to "치이카와"), recorded.sections[1].given)
-        assertEquals(CHECK_PATH, recorded.sections[1].from)
+        assertEquals(CHECK_PATH, recorded.sections[1].checkFile)
         assertEquals(listOf(emptyMap(), emptyMap()), listOf(recorded.sections[0].given, recorded.sections[2].given))
 
         val replay = Run(app)
@@ -335,7 +335,7 @@ class HandOverTest {
         }
         write("작품상세", "rating", "평가하고 지우기", "상단의 별점 바.", listOf(passedStep(1, "\"4점\"을 누른다"), passedStep(2, "\"치이카와\"를 찾는다"), passedStep(3, "\"4점\"을 누른다")), listOf(
             SectionReport("평가", "별을 누르면 저장된다.", StepStatus.PASSED, 1..1),
-            SectionReport("활동/평가/새 평가", "영역 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(screen = "활동"), mentions = listOf("활동/평가"), given = mapOf("작품" to "치이카와"), from = "활동/평가/새 평가.md"),
+            SectionReport("활동/평가/새 평가", "영역 맨 앞에 나온다.", StepStatus.PASSED, 2..2, open = Scenario.Open(entry = "활동"), mentions = listOf("활동/평가"), given = mapOf("작품" to "치이카와"), checkFile = "활동/평가/새 평가.md"),
             SectionReport("삭제", "다시 누르면 지워진다.", StepStatus.PASSED, 3..3)))
         write("활동/평가", "포스터", "포스터", "누르면 그 작품의 상세로 간다.", listOf(passedStep(1, "첫 번째 작품을 누른다")))
 

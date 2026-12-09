@@ -39,7 +39,7 @@ internal class FakeOps(private val versionName: String? = "5.4.0") : DeviceOps {
     var emulator = true
     override fun isEmulator(): Boolean = emulator
     var marked = false
-    override fun dedicated(): Boolean = emulator || marked
+    override fun isDedicatedToSimul(): Boolean = emulator || marked
     var woken = 0
     override fun wake() { woken++ }
     var named: String? = null

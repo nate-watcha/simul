@@ -8,12 +8,12 @@ object DeviceNetwork {
     fun ensureOn(ops: DeviceOps, log: (String) -> Unit, pause: (Long) -> Unit = Thread::sleep): String? {
         val airplaneModeWasOn = ops.airplaneMode() == true
         if (airplaneModeWasOn) {
-            if (!ops.dedicated()) return "no network: airplane mode is on"
+            if (!ops.isDedicatedToSimul()) return "no network: airplane mode is on"
             ops.setAirplaneMode(false)
             log("network: airplane mode was on — turned off")
         }
         if (reachesInternet(ops, tries = if (airplaneModeWasOn) RECONNECT_TRIES else 1, pause)) return null
-        if (!ops.dedicated()) return "no network: the device does not reach the internet"
+        if (!ops.isDedicatedToSimul()) return "no network: the device does not reach the internet"
         log("network: the device does not reach the internet — airplane mode on and off")
         ops.setAirplaneMode(true)
         pause(POLL_MS)
@@ -26,7 +26,7 @@ object DeviceNetwork {
     }
 
     fun turnOff(ops: DeviceOps, log: (String) -> Unit, pause: (Long) -> Unit = Thread::sleep) {
-        check(ops.dedicated()) { "network: off needs a device the runner may set up — ${DeviceSettings.NOT_DEDICATED}" }
+        check(ops.isDedicatedToSimul()) { "network: off needs a device the runner may set up — ${DeviceSettings.NOT_DEDICATED}" }
         check(!ops.reachedOverNetwork()) { "network: off on a device adb reaches over the network would lose the device — connect it by USB" }
         if (ops.airplaneMode() != true) ops.setAirplaneMode(true)
         val offlineOrCannotTell = withinTries(DISCONNECT_TRIES, pause) { ops.online() != true }

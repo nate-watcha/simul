@@ -64,7 +64,7 @@ class AdbDeviceTest {
     @Test
     fun `a named device gets every command - adb -s and android --device`() {
         val device = adbDevice(serial = "emulator-5556") { argv -> if (argv[0] == "android" && argv[1] == "layout") dump else "" }
-        device.observeFast()
+        device.observeWithoutIdleWait()
         device.tap(5, 5)
         device.inputText("a", null)
         assertEquals(
@@ -94,7 +94,7 @@ class AdbDeviceTest {
     @Test
     fun `observeFast asks for --no-idle up front and does not re-request on NO_IDLE`() {
         val device = adbDevice { dump }
-        assertEquals("확인", device.observeFast().elements.single().label)
+        assertEquals("확인", device.observeWithoutIdleWait().elements.single().label)
         assertEquals(listOf(listOf("android", "layout", "--no-idle")), calls)
     }
 
