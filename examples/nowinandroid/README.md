@@ -27,7 +27,8 @@ app/src/simulTest/
 ```
 
 Each directory is a screen. A scenario with no `launch` or `deeplink` of its own starts from its screen's
-`_entry.md`, which is replayed from its trace before the scenario's first step. Every `.md` has a `.trace.json` at
+`_entry.md`, which is replayed from its trace before the scenario's first step. When a way in is replayed by itself,
+simul also kills the app in the background and reopens it, and the report says whether the screen came back. Every `.md` has a `.trace.json` at
 the same path under `traces/`: that is what a replay follows.
 
 Scenarios are kept beside the code, under a module's `src/simulTest/`. This example holds no code, so everything is

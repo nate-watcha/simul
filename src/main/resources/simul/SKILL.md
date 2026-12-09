@@ -550,6 +550,8 @@ to fix, and when it breaks there is one failure. That screen's scenarios do not 
 - For a scenario in another directory (a bundle for an issue, say) to start this way, write `entry: screen` in `setup`.
 - `_entry.md` has steps only. No sections, `values` or `states`. It has to be recorded first, and a recording (`--mode llm`) runs this file
   first when needed.
+- The last step of `_entry.md` is also what says "this screen is back": after replaying a way in the runner kills the app in the
+  background, reopens it, and looks for what that step was held by. End the way in on a check of something only this screen has.
 
 **`@screen`: this check is about that screen too.** In the description or a section description, write another screen's name (its directory
 name) after `@`. The name may contain spaces and text may follow it directly (`@Edit profile's link`). A screen that does not exist is reported

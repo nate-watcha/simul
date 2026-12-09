@@ -254,6 +254,9 @@ them yourself. The screenshots on this page are from that report.
   typed, but IME composition and autocomplete are not exercised.
 - WebView content needs a debuggable build (`setWebContentsDebuggingEnabled`); cross-origin iframes are not seen.
 - No screenshot comparison and no visual judgement.
+- The check that a screen comes back after a kill looks for what its way in's last step was held by, and nothing
+  else: what is done after arriving (typed text, a scroll further down) is not checked, and a screen that comes
+  back showing another item passes when that step would. It does not change the exit code.
 - A replay cannot confirm that something is *absent*, and cannot follow content that changes on every run. The
   authoring guide says how to write around both.
 
