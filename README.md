@@ -176,7 +176,10 @@ screen" and it follows the guide. In short:
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
 
-The references next to the guide cover [preconditions and entry](src/main/resources/simul/setup.md) and
+`SKILL.md` is the frame — what simul is for, what is written and what is not, how recording and replay work, the order
+of work. The rules are in the references beside it: [writing a scenario](src/main/resources/simul/writing.md),
+[placing it in a screen](src/main/resources/simul/screens.md), [running and reading](src/main/resources/simul/replay.md),
+[preconditions and entry](src/main/resources/simul/setup.md) and
 [device and account settings](src/main/resources/simul/config.md).
 
 ## Configuration

@@ -4,9 +4,11 @@ import java.io.File
 
 /**
  * `simul init [--app <package>]` — scaffold the `.simul/` convention in a target app repo: the
- * config template and the Claude Code skill (SKILL.md — the scenario-authoring
- * guide — plus `references/setup.md` (preconditions and entry) and `references/config.md` (what
- * config.yaml holds for every scenario)) so agent sessions in that repo write scenarios by the book.
+ * config template and the Claude Code skill — SKILL.md, the frame of the scenario-authoring guide (what simul
+ * is for, what is written, how it runs, the order of work), and the rules it points at under `references/`:
+ * `writing.md` (a scenario file), `screens.md` (sections, parts, modes, between screens), `replay.md` (the trace,
+ * running, reading a result), `setup.md` (preconditions and entry) and `config.md` (what config.yaml holds for
+ * every scenario) — so agent sessions in that repo write scenarios by the book.
  * Never overwrites existing files — rerunning after a simul upgrade refreshes only what is
  * missing (delete a doc to refresh it).
  */
@@ -32,6 +34,9 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
     val files = listOf(
         File(cwd, ".simul/config.yaml") to config,
         File(cwd, ".claude/skills/simul-scenarios/SKILL.md") to resource("SKILL.md"),
+        File(cwd, ".claude/skills/simul-scenarios/references/writing.md") to resource("writing.md"),
+        File(cwd, ".claude/skills/simul-scenarios/references/screens.md") to resource("screens.md"),
+        File(cwd, ".claude/skills/simul-scenarios/references/replay.md") to resource("replay.md"),
         File(cwd, ".claude/skills/simul-scenarios/references/setup.md") to resource("setup.md"),
         File(cwd, ".claude/skills/simul-scenarios/references/config.md") to resource("config.md"),
     )
