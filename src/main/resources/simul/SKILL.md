@@ -42,14 +42,17 @@ What it cannot do (do not write these as steps):
 
 ## File format
 
-`.simul/scenarios/<group>/<name>.md`. One file = one state + one flow. The group directory is one screen (or a bundle for an issue), and its
+`<module>/src/simulTest/<group>/<name>.md`. One file = one state + one flow. The group directory is one screen, and its
 name appears in the report as the screen's name as it is. Name it what the team calls that screen (`Profile`, `Edit profile`). Spaces and
 non-ASCII names are fine.
 
-A screen's directory may be beside the screen's code instead: under `src/simulTest/` of the Gradle module that owns it
-(`feature/profile/src/simulTest/Profile/…`). The runner reads those and `.simul/scenarios/` as one tree, so nothing else changes: a path in
-`shows:`, `entry:`, an `@screen` mention or `simul run` is still the path from the screen's name (`Profile/Home/header`). Look where the
-project already keeps a screen before adding to it, and keep a screen whole — the same top directory in two places is refused.
+A screen's directory is beside the screen's code: under `src/simulTest/` of the Gradle module that has it
+(`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across screens, a bundle for an issue — goes in the app
+module (`app/src/simulTest/…`). Nothing is written under `.simul/`: that holds the config and the account states. The runner reads every
+module's `src/simulTest/` as one tree, so a path in `shows:`, `entry:`, an `@screen` mention or `simul run` is the path from the screen's
+name (`Profile/Home/header`), whichever module it is in. Look where the project already keeps a screen before adding to it, and keep a
+screen whole — the same top directory in two modules is refused. `traces/` at the top of a `src/simulTest/` is where the runner keeps
+that module's traces, never a screen: when a screen is moved or renamed, the directory of the same path under `traces/` moves with it.
 
 ```markdown
 ---
@@ -362,7 +365,7 @@ A screen is a directory, and directories are nested the way the screen is made. 
 a top bar and a header and tabs below them, the report goes down in that order and tabs come out as tabs.
 
 ```
-.simul/scenarios/Profile/
+feature/profile/src/simulTest/Profile/
   _screen.md         parts: [Top bar, Profile header, [Home, Activity, Likes, Calendar]]
   _entry.md          the way in
   tabs.md            tab switching
@@ -406,7 +409,7 @@ The three ways of grouping each do a different job.
   independent.
 
 ```
-.simul/scenarios/Profile/Activity/
+feature/profile/src/simulTest/Profile/Activity/
   _screen.md        parts: [Ratings, Rewatches, Watchlist, Watching, Comments]
   Ratings/          poster.md   header.md
   Rewatches/        poster.md   header.md
@@ -471,7 +474,7 @@ use it for behaviour that has nothing to do with the profile's owner (expanding 
 once.
 
 ```
-.simul/scenarios/Profile/
+feature/profile/src/simulTest/Profile/
   _screen.md              modes: owner (owner: Robin), visitor (owner: Cinephile)   parts: [Top bar, Profile header, [Taste match, Home, Likes]]
   _entry@owner.md         the way in as the owner
   _entry@visitor.md       the way in as a visitor
@@ -587,7 +590,7 @@ The title just rated comes first in the area.
 2. Verify "$title" is visible
 ```
 
-- Under `shows:`, each indented line is one check: that file's path (under `.simul/scenarios/`, without `.md`), then `: ` and what it is to
+- Under `shows:`, each indented line is one check: that file's path (from the screen's name, without `.md`), then `: ` and what it is to
   look for, written without quotes. A check with nothing to be handed is the path alone. One block may name several places.
 - The receiving file writes what it is handed as `$name`, in quotes where it is text on screen (`"$title"`). It names one thing, and the
   name is its own to choose: the block does not repeat it. Korean particles written after `$name` are fitted to the value automatically. It
@@ -613,8 +616,8 @@ other than where the scenario starts. `appState: account` sees it as that accoun
 ## trace: what a replay looks at
 
 When the model takes a scenario through to the end, that run is kept as `<name>.trace.json` at the md's path under the `traces/` of its
-tree (`.simul/scenarios/search/search-query.md` → `.simul/traces/search/search-query.trace.json`; in a module,
-`src/simulTest/search/search-query.md` → `src/simulTest/traces/search/search-query.trace.json`). For every step it holds the
+module (`feature/search/src/simulTest/search/search-query.md` →
+`feature/search/src/simulTest/traces/search/search-query.trace.json`). For every step it holds the
 actions the model made (what it tapped and typed) and **the evidence of the step**: what the model, asked after the step passed, pointed
 at on the screen as showing it. A replay makes the same actions again without the model and looks only at whether the evidence is on the
 screen when the step ends. If any one is missing, that step is FAILED. The report shows the same thing under each step, and a click on it
@@ -666,7 +669,7 @@ When writing, it follows that:
 ## Running it
 
 ```bash
-simul run search/search-query.md --mode both   # the model records, and if it passes that trace is replayed at once without the model. Paths are relative to .simul/scenarios/
+simul run search/search-query.md --mode both   # the model records, and if it passes that trace is replayed at once without the model. Paths start at the screen's name
 ```
 
 It is done only when the recording and the replay are **both PASSED**. What runs every day is the replay, and the model getting through and

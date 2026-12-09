@@ -50,8 +50,7 @@ simul report $V/record.json $V/run.json --check >/dev/null
 
 `--format slack` writes Slack message blocks from the same two files.
 
-The recording rewrites the traces (under `.simul/traces/`, and under `src/simulTest/traces/` of a module that has
-its own scenarios). Have the workflow open those as a pull request, with
+The recording rewrites the traces (under `src/simulTest/traces/` of every module that has scenarios). Have the workflow open those as a pull request, with
 `report.md` as its body: a person reads the diff and merges it. A trace that changed is a scenario whose path
 through the app changed.
 
@@ -67,7 +66,8 @@ Nothing is recorded and no model is called (the one exception: a scenario with a
 starting state looked at by the model). The traces are replayed as committed and the same report structure is
 written to `.simul/reports/<stamp>/`, without `record.json` and `record/`. The last line printed is the path of
 `index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only. A trace is named as git lists
-it (`.simul/traces/auth/login.trace.json`) or by its path under its `traces/` (`auth/login.trace.json`).
+it (`feature/auth/src/simulTest/traces/auth/login.trace.json`) or by its path under its `traces/`
+(`auth/login.trace.json`).
 
 Which traces differ from the base branch is the workflow's to decide:
 
@@ -82,53 +82,51 @@ git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origi
 
 The verdict and the Slack blocks come from `simul report <stamp>/run.json --format md|slack [--check]`.
 
-## Where the traces are
+## Where the scenarios and the traces are
 
-`.simul/scenarios/<screen>/<name>.md` has its trace at `.simul/traces/<screen>/<name>.trace.json`: the scenarios are
-read and reviewed by people, the traces are rewritten by every recording, and the two are kept apart. They are in
-two trees, so a scenario that is renamed or moved takes its trace along only if the trace is moved too;
-`simul list` names the traces left with no scenario at their path.
-
-The traces are committed. If the repository's `.gitignore` has a bare `traces/` line for something else, it hides
-these too: check with `git check-ignore -v .simul/traces/x.trace.json`, and add `!**/.simul/traces/` (and
-`!**/src/simulTest/traces/`, for the modules') under it.
-
-Until December 2026 a trace sat next to its scenario. A project laid out that way keeps working as it is: simul
-reads the traces where they are and records new ones beside them. To move, move them all in one commit, and change
-the two paths above in the workflow with it:
-
-```bash
-cd .simul && find scenarios -name '*.trace.json' | while IFS= read -r f; do d="traces/${f#scenarios/}"; mkdir -p "$(dirname "$d")"; git mv "$f" "$d"; done
-```
-
-A branch cut before the move may bring a trace in beside its scenario afterwards. It is read there, and the next
-recording of that scenario puts it under `traces/`.
-
-## Scenarios beside the code
-
-A screen's directory may be under `src/simulTest/` of a Gradle module instead of `.simul/scenarios/`:
+A screen's directory is under `src/simulTest/` of the Gradle module that has the screen's code, and what belongs to
+no one module is in the app module's. The traces are in the same module, under `src/simulTest/traces/`:
 
 ```
 .simul/config.yaml
-.simul/scenarios/Settings/…                                       a screen no module owns
-.simul/traces/Settings/…                                          and its traces
+.simul/states/…                                                       the account snapshots
+app/src/simulTest/Settings/…                                          what no other module owns
+app/src/simulTest/traces/Settings/…                                   and its traces
 feature/profile/src/simulTest/Profile/_entry.md
 feature/profile/src/simulTest/Profile/Home/header.md
 feature/profile/src/simulTest/traces/Profile/Home/header.trace.json   the module's traces, by screen
 ```
 
 simul looks for `src/simulTest/` in the directories under the repository's root (not in hidden directories or
-`build/`, and not deeper than four levels) and reads what it finds with `.simul/scenarios/` as one tree. A scenario
-is still called by its path from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries and the
-report. A screen is in one place with everything under it: the same top directory in two trees stops the run with
+`build/`, and not deeper than four levels) and reads what it finds as one tree. A scenario is called by its path
+from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries and the report, whichever module it
+is in. A screen is in one place with everything under it: the same top directory in two modules stops the run with
 both named.
 
-The traces of a module's scenarios are in the module: `src/simulTest/traces/`, at the scenario's path. They are
-committed there — `build/` is for what a run leaves, and a trace is what a replay reads. `traces` at the top of a
-module's tree is that directory and never a screen. Moving a screen into a module, or from one module to another,
-moves two directories: the screen's, and the one of the same path under `traces/`. A trace still under
-`.simul/traces/` is read from there, and the next recording of its scenario writes it in the module; a workflow that
-commits what a recording wrote, or picks the traces a branch changed, has to look in both (`'*.trace.json'`).
+`<module>/src/simulTest/<screen>/<name>.md` has its trace at
+`<module>/src/simulTest/traces/<screen>/<name>.trace.json`: the scenarios are read and reviewed by people, the traces
+are rewritten by every recording, and the two are kept apart. The traces are committed — `build/` is for what a run
+leaves, and a trace is what a replay reads. `traces` at the top of a module's tree is that directory and never a
+screen. Moving or renaming a screen moves two directories: the screen's, and the one of the same path under
+`traces/`; `simul list` names the traces left with no scenario at their path. A workflow that commits what a
+recording wrote, or picks the traces a branch changed, takes them wherever they are (`'*.trace.json'`).
+
+If the repository's `.gitignore` has a bare `traces/` line for something else, it hides these too: check with
+`git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it.
+
+Until December 2026 the scenarios were under `.simul/scenarios/`, with each trace next to its scenario or under
+`.simul/traces/`. A project laid out that way keeps working as it is: simul reads those too, as part of the same
+tree. To move, give each screen to the module that has its code, in one commit:
+
+```bash
+m=feature/profile s=Profile                                   # the module, the screen
+mkdir -p "$m/src/simulTest/traces"
+git mv ".simul/scenarios/$s" "$m/src/simulTest/$s"
+[ -d ".simul/traces/$s" ] && git mv ".simul/traces/$s" "$m/src/simulTest/traces/$s"
+```
+
+A trace that came along beside its scenario, or that a branch cut before the move brings in at an old place, is
+read where it is, and the next recording of that scenario puts it under the module's `traces/`.
 
 ## As a JUnit engine
 
@@ -197,7 +195,7 @@ dependencies {
 }
 tasks.test {
     useJUnitPlatform { includeEngines("simul") }
-    testDefinitionDirs.from(rootDir.resolve(".simul/scenarios"))   // or a module's src/simulTest, or one screen's directory
+    testDefinitionDirs.from(rootDir.resolve("app/src/simulTest"))   // a module's src/simulTest, or one screen's directory
 }
 ```
 

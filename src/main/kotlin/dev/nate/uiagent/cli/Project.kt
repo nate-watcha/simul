@@ -20,17 +20,18 @@ fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT):
     "simul $version" + if (commit.isEmpty()) "" else " ($commit)"
 
 /**
- * The `.simul/` convention: an app repo opts in by carrying config + scenarios; the agent
- * code itself lives in this repo and is distributed as an installDist binary. The agent never
- * writes outside `.simul/`.
+ * The `.simul/` convention: an app repo opts in by carrying `.simul/config.yaml`; the agent code itself lives in
+ * this repo and is distributed as an installDist binary. `.simul/` holds the config, the account states and the
+ * CLI's reports.
  *
- * What people write and read is under `scenarios/`; what the runner writes for a replay to follow is under
- * `traces/`, at the same path ([traceFileFor]).
+ * A screen's scenarios are beside the code of the screen: under `src/simulTest/` of a Gradle module ([roots]) — the
+ * app module for what no other module owns — with their traces in that tree's own `traces/`, at the same path
+ * ([traceFileFor]): what people write and read, and what the runner writes for a replay to follow, both in the
+ * module. Wherever its directory is, a screen is named, mentioned, traced and reported by its path from the tree it
+ * is in — the trees are read as one.
  *
- * A screen's scenarios may be beside the code of the screen instead: under `src/simulTest/` of a Gradle module
- * ([roots]), with their traces in that tree's own `traces/` — what a module's scenarios need to be replayed is in
- * the module. Wherever its directory is, a screen is named, mentioned, traced and reported by its path from the
- * tree it is in — the trees are read as one.
+ * Before December 2026 the scenarios were under `.simul/scenarios/` and their traces under `.simul/traces/` (or beside
+ * them). Those are still read, as one more tree: a project laid out that way runs as it did.
  */
 class SimulProject(val appRoot: File) {
     val dir = File(appRoot, ".simul")
@@ -350,7 +351,7 @@ class SimulProject(val appRoot: File) {
                 val line = hand.written
                 require(!sec.preparation) { "$where: a preparation hands nothing over" }
                 val to = scenarioFile(hand.ref)
-                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' under ${scenariosDir.name}/. Under a section's steps, `${Scenario.Hand.BLOCK}` and indented under it `Screen/…/file: value` hand over to a check of another screen")
+                    ?: throw IllegalArgumentException("$where: `$line` — there is no scenario '${hand.ref}.md' (a path from the screen's name). Under a section's steps, `${Scenario.Hand.BLOCK}` and indented under it `Screen/…/file: value` hand over to a check of another screen")
                 require(to.absoluteFile != md.absoluteFile) { "$where: `$line` hands over to the scenario itself" }
                 val check = handedTo(to, hand, "$where: `$line`")
                 sections += check.first.copy(first = defs.size)

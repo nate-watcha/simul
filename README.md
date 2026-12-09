@@ -92,7 +92,6 @@ This creates:
 
 ```
 .simul/config.yaml                     which app, which model, what every scenario assumes
-.simul/scenarios/                      your scenarios go here
 .claude/skills/simul-scenarios/        the authoring guide, as a skill for coding agents
 ```
 
@@ -104,7 +103,8 @@ simul 'Tap the Settings button'
 
 ### 5. Write a scenario
 
-`.simul/scenarios/Onboarding/pick topics.md`:
+A scenario is a file beside the code of the screen it is about: under `src/simulTest/` of the Gradle module that has
+that screen, and in the app module when no other module does. `app/src/simulTest/Onboarding/pick topics.md`:
 
 ```markdown
 ---
@@ -135,8 +135,8 @@ simul run "Onboarding/pick topics.md" --mode both
 `--mode both` records the scenario with the model and, if that passed, immediately replays the recording without
 it. This is the loop to stay in while writing: a scenario is done when its replay passes.
 
-Commit the scenario and its trace, `.simul/traces/Onboarding/pick topics.trace.json`. `scenarios/` holds what people
-write and read; `traces/` holds what the recordings wrote, at the same paths.
+Commit the scenario and its trace, `app/src/simulTest/traces/Onboarding/pick topics.trace.json`. A module's
+`src/simulTest/` holds what people write and read; its `traces/` holds what the recordings wrote, at the same paths.
 
 ### 7. Get the report
 
@@ -162,10 +162,11 @@ screen" and it follows the guide. In short:
   and a `deeplink`, a plain `launch`, or the `entry` of a screen.
 - **Screens are directories.** A directory may hold `_entry.md` — the way into that screen — which every scenario
   beside it starts from, replayed from its own trace.
-- **A screen can live beside its code.** Put its directory under `src/simulTest/` of the Gradle module that owns the
-  screen (`feature/profile/src/simulTest/Profile/…`) instead of `.simul/scenarios/`. simul finds those by itself and
-  reads them all as one tree. Their traces are in the module too, under `src/simulTest/traces/`; the config, the
-  account snapshots and the CLI's reports stay under `.simul/`.
+- **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
+  the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across
+  screens, a bundle for an issue — goes in the app module (`app/src/simulTest/…`). simul finds those directories by
+  itself and reads them all as one tree. Their traces are in the module too, under `src/simulTest/traces/`. `.simul/`
+  holds the config and the account snapshots, and the CLI's reports, which are not committed.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
