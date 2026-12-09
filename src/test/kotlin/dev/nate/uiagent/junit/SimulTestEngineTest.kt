@@ -26,12 +26,12 @@ class SimulTestEngineTest {
 
     private val my = "feature/my/src/simulTest"
 
-    /** A project with one screen in a module and one under `.simul/scenarios/`. */
+    /** A project with one screen in a module and one under `app/src/simulTest/`. */
     private fun app(): File {
         val root = tempDir()
         fun file(path: String, text: String) = File(root, path).apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
         file(".simul/config.yaml", "app: com.example.app\nllm:\n  url: http://localhost:8080\n")
-        file(".simul/scenarios/Settings/dark mode.md", """
+        file("app/src/simulTest/Settings/dark mode.md", """
             ---
             setup:
               launch: true
@@ -123,10 +123,10 @@ class SimulTestEngineTest {
         val all = listOf("Profile/_entry.md", "Profile/Header/followers.md", "Profile/Header/share.md", "Profile/Home/week.md", "Settings/dark mode.md")
 
         assertEquals(all, ran { it.selectors(selectDirectory(root)) }, "the app's root: every tree")
-        assertEquals(listOf("Settings/dark mode.md"), ran { it.selectors(selectDirectory(File(root, ".simul/scenarios"))) })
+        assertEquals(listOf("Settings/dark mode.md"), ran { it.selectors(selectDirectory(File(root, "app/src/simulTest"))) })
         assertEquals(listOf("Profile/Header/followers.md", "Profile/Header/share.md"), ran { it.selectors(selectDirectory(File(root, "$my/Profile/Header"))) }, "a part of a screen")
         assertEquals(listOf("Profile/Home/week.md"), ran { it.selectors(selectFile(File(root, "$my/Profile/Home/week.md"))) })
-        assertEquals(listOf("Settings/dark mode.md"), ran { it.configurationParameter(SimulTestEngine.SCENARIOS, File(root, ".simul/scenarios").path) })
+        assertEquals(listOf("Settings/dark mode.md"), ran { it.configurationParameter(SimulTestEngine.SCENARIOS, File(root, "app/src/simulTest").path) })
     }
 
     @Test

@@ -24,7 +24,7 @@ class HandOverTest {
     // ------------------------------------------------------------------ the files
 
     private class Files(val root: File) {
-        fun file(path: String, text: String) = File(root, ".simul/scenarios/$path").apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
+        fun file(path: String, text: String) = File(root, "app/src/simulTest/$path").apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
         fun project() = SimulProject.find(root)!!
     }
 
@@ -32,7 +32,7 @@ class HandOverTest {
     private fun files(rating: String = RATING, check: String = CHECK, poster: String = POSTER): Files {
         val f = Files(tempDir())
         File(f.root, ".simul").mkdirs()
-        File(f.root, ".simul/config.yaml").writeText("app: com.example.app\nllm:\n  url: http://localhost:8080\n")
+        File(f.root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.example.app\nllm:\n  url: http://localhost:8080\n")
         f.file("프로필/활동/_entry.md", """
             ---
             setup:

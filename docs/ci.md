@@ -114,19 +114,17 @@ recording wrote, or picks the traces a branch changed, takes them wherever they 
 If the repository's `.gitignore` has a bare `traces/` line for something else, it hides these too: check with
 `git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it.
 
-Until December 2026 the scenarios were under `.simul/scenarios/`, with each trace next to its scenario or under
-`.simul/traces/`. A project laid out that way keeps working as it is: simul reads those too, as part of the same
-tree. To move, give each screen to the module that has its code, in one commit:
+Scenarios under `.simul/scenarios/` are not read: simul stops and says so. To move a screen and its traces to its
+module:
 
 ```bash
 m=feature/profile s=Profile                                   # the module, the screen
 mkdir -p "$m/src/simulTest/traces"
 git mv ".simul/scenarios/$s" "$m/src/simulTest/$s"
 [ -d ".simul/traces/$s" ] && git mv ".simul/traces/$s" "$m/src/simulTest/traces/$s"
+# traces that were next to their scenarios came along with the screen: put them under traces/, at the same paths
+(cd "$m/src/simulTest" && find "$s" -name '*.trace.json' | while IFS= read -r f; do mkdir -p "traces/$(dirname "$f")"; git mv "$f" "traces/$f"; done)
 ```
-
-A trace that came along beside its scenario, or that a branch cut before the move brings in at an old place, is
-read where it is, and the next recording of that scenario puts it under the module's `traces/`.
 
 ## As a JUnit engine
 

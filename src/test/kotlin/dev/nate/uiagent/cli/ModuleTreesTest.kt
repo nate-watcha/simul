@@ -16,12 +16,12 @@ class ModuleTreesTest {
 
     private val my = "feature/my/src/simulTest"
 
-    /** stone: the profile is the `my` module's, the title's page is still under `.simul/scenarios/` and hands a rating over to the profile. */
+    /** stone: the profile is the `my` module's, the title's page is the app module's and hands a rating over to the profile. */
     private fun app(): File {
         val root = tempDir()
         fun file(path: String, text: String) = File(root, path).apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
         file(".simul/config.yaml", "app: com.example.app\nllm:\n  url: http://localhost:8080\n")
-        file(".simul/scenarios/작품상세/rating.md", """
+        file("app/src/simulTest/작품상세/rating.md", """
             ---
             name: 평가하고 지우기
             setup:
@@ -66,11 +66,11 @@ class ModuleTreesTest {
     }
 
     @Test
-    fun `a module's tree is found by itself and read with the project's own, a screen named by its path in its tree`() {
+    fun `the modules' trees are found by themselves and read as one, a screen named by its path in its tree`() {
         val root = app()
         val p = SimulProject.find(root)!!
 
-        assertEquals(listOf(".simul/scenarios", my), p.roots.map { it.relativeTo(root).path })
+        assertEquals(listOf("app/src/simulTest", my), p.roots.map { it.relativeTo(root).path })
         assertEquals(
             listOf("작품상세/rating.md", "프로필/활동/_entry.md", "프로필/활동/평가/새 평가.md", "프로필/활동/평가/헤더.md"),
             p.scenarios().map(p::relOf),
@@ -90,7 +90,7 @@ class ModuleTreesTest {
         val root = app()
         val p = SimulProject.find(root)!!
 
-        val rating = p.load(File(root, ".simul/scenarios/작품상세/rating.md"))
+        val rating = p.load(File(root, "app/src/simulTest/작품상세/rating.md"))
         assertEquals(listOf("평가", "프로필/활동/평가/새 평가", "삭제"), rating.sections.map { it.title })
         assertEquals("프로필/활동/평가/새 평가.md" to Scenario.Open(screen = "프로필/활동"), rating.sections[1].let { it.from to it.open })
         assertEquals(listOf("작품상세/rating.md"), p.load(File(root, "$my/프로필/활동/평가/새 평가.md")).handedBy)
@@ -114,8 +114,8 @@ class ModuleTreesTest {
         assertEquals(header.absoluteFile to null, p.scenarioOfTrace(kept))
         assertEquals(emptyList(), p.strayTraces())
 
-        // the scenarios under .simul/scenarios/ keep theirs under .simul/traces/
-        val rating = File(root, ".simul/scenarios/작품상세/rating.md")
+        // the scenarios under app/src/simulTest/ keep theirs under app/src/simulTest/traces/
+        val rating = File(root, "app/src/simulTest/작품상세/rating.md")
         assertEquals(File(p.tracesDir, "작품상세/rating.trace.json"), p.keepTrace(rating, p.load(rating), TraceFile("t", AGENT_VERSION, null, emptyList())))
         assertEquals(emptyList(), p.strayTraces())
     }
@@ -125,31 +125,40 @@ class ModuleTreesTest {
         val root = app()
         File(root, "$my/traces/프로필/활동/평가/헤더.trace.json").apply { parentFile.mkdirs(); writeText("{}") }
         File(root, "$my/traces/프로필/notes.md").writeText("left by hand\n")
-        // elsewhere the name is free: a screen of the project may be called traces
-        File(root, ".simul/scenarios/traces/list.md").apply { parentFile.mkdirs(); writeText("1. Tap \"Traces\"\n") }
         val p = SimulProject.find(root)!!
 
-        assertEquals(listOf("traces/list.md", "작품상세/rating.md", "프로필/활동/_entry.md", "프로필/활동/평가/새 평가.md", "프로필/활동/평가/헤더.md"),
+        assertEquals(listOf("작품상세/rating.md", "프로필/활동/_entry.md", "프로필/활동/평가/새 평가.md", "프로필/활동/평가/헤더.md"),
             p.scenarios().map(p::relOf).sorted())
-        assertTrue("traces" in p.screens() && "프로필" in p.screens(), p.screens().toString())
+        assertTrue("traces" !in p.screens() && "프로필" in p.screens(), p.screens().toString())
     }
 
     @Test
-    fun `a trace left under the project's traces is the module scenario's until a recording moves it to the module`() {
+    fun `scenarios left under the project's own directory are refused, with where they go`() {
+        val root = app()
+        val left = File(root, ".simul/scenarios/이슈/draft.md").apply { parentFile.mkdirs(); writeText("1. \"홈\"을 누른다\n") }
+
+        val why = assertFailsWith<SimulProject.OldPlace> { SimulProject.find(root)!!.scenarios() }.message!!
+        assertTrue(".simul/scenarios/ still holds scenarios" in why && "<module>/src/simulTest/<screen>/" in why, why)
+        assertEquals(2, cliMain(arrayOf("list"), root))
+        assertEquals(2, cliMain(arrayOf("run", "--all", "--dry-run"), root))
+
+        // what a move leaves behind is nothing to refuse: a directory, a file that is no scenario
+        left.delete()
+        File(root, ".simul/scenarios/.gitkeep").writeText("")
+        assertEquals(4, SimulProject.find(root)!!.scenarios().size)
+    }
+
+    @Test
+    fun `a trace is read from its module's traces and nowhere else`() {
         val root = app()
         val p = SimulProject.find(root)!!
         val header = File(root, "$my/프로필/활동/평가/헤더.md")
-        val before = File(p.tracesDir, "프로필/활동/평가/헤더.trace.json").apply { parentFile.mkdirs() }
-        TraceJson.write(TraceFile("t", AGENT_VERSION, null, emptyList()), before)
+        // where traces were before: under the project's own directory, and next to the scenario
+        listOf(File(root, ".simul/traces/프로필/활동/평가/헤더.trace.json"), File(header.parentFile, "헤더.trace.json"))
+            .forEach { it.parentFile.mkdirs(); it.writeText("{}") }
 
-        assertEquals(before, p.traceFileFor(header))
-        assertEquals(header.absoluteFile to null, p.scenarioOfTrace(before))
-        assertEquals(emptyList(), p.strayTraces())
-
-        val kept = p.keepTrace(header, p.load(header), TraceFile("t", AGENT_VERSION, null, emptyList()))
-        assertEquals(File(root, "$my/traces/프로필/활동/평가/헤더.trace.json"), kept)
-        assertTrue(!before.exists(), "a run has one trace")
-        assertEquals(kept, p.traceFileFor(header))
+        assertEquals(File(root, "$my/traces/프로필/활동/평가/헤더.trace.json"), p.traceFileFor(header))
+        assertTrue(!p.traceFileFor(header).exists(), "neither of the old places is the scenario's trace")
     }
 
     @Test
@@ -158,7 +167,7 @@ class ModuleTreesTest {
         val p = SimulProject.find(root)!!
         val header = File(root, "$my/프로필/활동/평가/헤더.md")
         p.keepTrace(header, p.load(header), TraceFile("헤더", AGENT_VERSION, null, emptyList()))
-        // 작품상세 is under .simul/scenarios/: a trace of it in the my module is nobody's
+        // 작품상세 is under app/src/simulTest/: a trace of it in the my module is nobody's
         val gone = File(root, "$my/traces/작품상세/rating.trace.json").apply { parentFile.mkdirs(); writeText("{}") }
 
         assertEquals(listOf(gone), p.strayTraces())
@@ -196,10 +205,10 @@ class ModuleTreesTest {
     @Test
     fun `a screen is in one tree - the same name at the top of two is refused`() {
         val root = app()
-        File(root, ".simul/scenarios/프로필/탭.md").apply { parentFile.mkdirs() }.writeText("1. \"홈\"을 누른다\n")
+        File(root, "app/src/simulTest/프로필/탭.md").apply { parentFile.mkdirs() }.writeText("1. \"홈\"을 누른다\n")
 
         val why = assertFailsWith<SimulProject.Misplaced> { SimulProject.find(root)!!.scenarios() }.message!!
-        assertTrue("'프로필' is in two places: .simul/scenarios/ and $my/" in why, why)
+        assertTrue("'프로필' is in two places: app/src/simulTest/ and $my/" in why, why)
         assertEquals(2, cliMain(arrayOf("list"), root))
         assertEquals(2, cliMain(arrayOf("run", "--all", "--dry-run"), root))
     }
@@ -207,9 +216,9 @@ class ModuleTreesTest {
     @Test
     fun `the directories a moved screen left behind are no screen`() {
         val root = app()
-        // what `git mv` of the files leaves under `.simul/scenarios/`: the directories, and a file that is not a scenario
-        File(root, ".simul/scenarios/프로필/활동/평가").mkdirs()
-        File(root, ".simul/scenarios/프로필/.DS_Store").writeText("")
+        // what `git mv` of the files leaves under `app/src/simulTest/`: the directories, and a file that is not a scenario
+        File(root, "app/src/simulTest/프로필/활동/평가").mkdirs()
+        File(root, "app/src/simulTest/프로필/.DS_Store").writeText("")
         val p = SimulProject.find(root)!!
 
         assertEquals(4, p.scenarios().size)
@@ -229,6 +238,6 @@ class ModuleTreesTest {
         fun result(source: String) = """{"scenario":"헤더","title":"헤더","feature":"프로필","name":"헤더","file":"프로필/헤더.md",$source"status":"PASSED","mode":"replay","duration_ms":10,"steps":[]}"""
 
         assertTrue("$my/프로필/헤더.md" in header(result("\"source\":\"$my/프로필/헤더.md\",")))
-        assertTrue(".simul/scenarios/프로필/헤더.md" in header(result("")))
+        assertTrue(".simul/scenarios/프로필/헤더.md" in header(result("")), "a result with no source was written when the file was there")
     }
 }

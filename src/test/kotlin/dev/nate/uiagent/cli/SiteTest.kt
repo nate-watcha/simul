@@ -482,7 +482,7 @@ class SiteTest {
 
     @Test
     fun `runs layout - one directory per scenario and state, replaced on rerun`() {
-        val p = SimulProject(root.also { File(it, ".simul/scenarios/billing").mkdirs(); File(it, ".simul/config.yaml").writeText("app: com.x\n") })
+        val p = SimulProject(root.also { File(it, "app/src/simulTest/billing").mkdirs(); File(it, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.x\n") })
         val md = File(p.scenariosDir, "billing/coupon.md").apply { writeText("---\nname: coupon\nstates: [member]\n---\n1. a\n") }
         val sc = ScenarioMd.parse(md).variants().single()
         val dir = ReportDirs.inRuns(File(root, "runs/x"), p, md, sc)

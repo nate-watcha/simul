@@ -13,8 +13,8 @@ class RunSummaryTest {
 
     private fun project(): SimulProject {
         val root = tempDir()
-        File(root, ".simul/scenarios/nav").mkdirs()
-        File(root, ".simul/config.yaml").writeText("app: com.x\n")
+        File(root, "app/src/simulTest/nav").mkdirs()
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.x\n")
         return SimulProject(root)
     }
 

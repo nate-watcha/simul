@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 
 /**
- * The committed replay trace (`.simul/traces/<screen>/<scenario>.trace.json`). Serialization discipline for PR-diff
+ * The committed replay trace (`<module>/src/simulTest/traces/<screen>/<scenario>.trace.json`). Serialization discipline for PR-diff
  * readability: 2-space pretty print, fixed key order (insertion order of buildJsonObject),
  * and NO volatile values — no timestamps, durations, or raw responses. lastCoords is the one
  * coordinate exception (replay hint) and is only rewritten when grounding actually fell back
