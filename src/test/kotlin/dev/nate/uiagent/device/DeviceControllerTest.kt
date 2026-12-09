@@ -501,15 +501,99 @@ class DeviceControllerTest {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176))
         val showingA = layout(stable, bannerA, tab)
         val showingB = layout(stable, bannerB, tab)
-        val eachBannerChurningTwiceBeforeSettling = arrayOf(showingA, showingB, showingA, showingB, showingB)
-        val bannerFlippedAndNewScreenAfterTheTap = layout(stable, bannerA, tab, el("새 화면", center = Point(360, 600)))
-        val dev = FakeDevice(*eachBannerChurningTwiceBeforeSettling, bannerFlippedAndNewScreenAfterTheTap, bannerFlippedAndNewScreenAfterTheTap)
+        val settledOnceEachBannerChurnedTwice = arrayOf(showingA, showingB, showingA)
+        fun withNewScreen(banner: LogicalElement) = layout(stable, banner, tab, el("새 화면", center = Point(360, 600)))
+        val dev = FakeDevice(*settledOnceEachBannerChurnedTwice, withNewScreen(bannerA), withNewScreen(bannerB))
         val c = observing(dev)
+        assertEquals(3, c.meter.cost.dumps)
 
         val result = c.tap("웹툰")
 
+        assertEquals(5, c.meter.cost.dumps)
         assertContains(result, "새 화면")
         assertTrue("배너" !in result, "carousel banners must be suppressed, got: $result")
         assertContains(result, "auto-rotating")
+    }
+
+    private val list = el("목록", interactions = listOf("scrollable"), center = Point(360, 645), bounds = Bounds(0, 170, 720, 1120))
+    private val pager = el(interactions = listOf("scrollable"), center = Point(360, 664), bounds = Bounds(0, 358, 720, 970), parentId = 0)
+
+    private fun homeShowing(title: String, vararg below: LogicalElement) = layout(
+        list,
+        pager,
+        el(title, kind = "label", center = Point(286, 848), bounds = Bounds(62, 822, 510, 874), parentId = 1),
+        el("$title 예고편", interactions = listOf("focusable"), center = Point(360, 636), bounds = Bounds(30, 450, 690, 822), parentId = 1),
+        el("상세보기", interactions = listOf("clickable"), center = Point(584, 876), bounds = Bounds(510, 828, 658, 924), parentId = 1),
+        el("평가", interactions = listOf("clickable"), center = Point(360, 1070), bounds = Bounds(294, 994, 426, 1147), parentId = 0),
+        *below,
+    )
+
+    private fun pagerTurningOnEveryPoll(polls: Int = 9) = FakeDevice(*(1..polls).map { homeShowing("작품 $it") }.toTypedArray())
+
+    @Test
+    fun `a scroll area that turns its own page twice within a settle stops holding the settle up`() {
+        val c = observing(pagerTurningOnEveryPoll())
+
+        assertEquals(3, c.meter.cost.dumps)
+        assertEquals(0, c.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a page the rolling area has never shown before is left out of the diff, and the settle after an action takes two dumps`() {
+        val opened = el("평가하기", center = Point(360, 1180), bounds = Bounds(300, 1160, 420, 1200))
+        val dev = FakeDevice(homeShowing("작품 1"), homeShowing("작품 2"), homeShowing("작품 3"), homeShowing("작품 4", opened), homeShowing("작품 5", opened))
+        val c = observing(dev)
+
+        val result = c.tap("평가")
+
+        assertEquals(5, c.meter.cost.dumps)
+        assertContains(result, "+ {\"label\":\"평가하기\"")
+        assertTrue("작품" !in result, "the pager's pages must be left out, got: $result")
+        assertContains(result, "auto-rotating elements omitted")
+    }
+
+    @Test
+    fun `a tap that changes nothing but the rolling area says NO CHANGE`() {
+        val c = observing(pagerTurningOnEveryPoll(polls = 5))
+
+        assertContains(c.tap("평가"), "NO CHANGE")
+    }
+
+    @Test
+    fun `scrollToFind sees the list end though a pager in it keeps turning`() {
+        val dev = pagerTurningOnEveryPoll()
+        val c = observing(dev)
+
+        val result = c.scrollToFind("목록", "그린북", "down")
+
+        assertEquals(listOf("swipe"), dev.gestures)
+        assertContains(result, "stopped changing")
+    }
+
+    @Test
+    fun `waitForChange waits past a pager that keeps turning`() {
+        val c = observing(pagerTurningOnEveryPoll(polls = 30))
+
+        assertContains(c.waitForChange(), "NO CHANGE")
+    }
+
+    @Test
+    fun `a list that reloads once after an action is not taken for a rolling area`() {
+        fun listOf3(vararg labels: String) = layout(
+            list,
+            *labels.mapIndexed { i, label ->
+                el(label, interactions = listOf("clickable"), center = Point(360, 320 + i * 300), bounds = Bounds(0, 170 + i * 300, 720, 470 + i * 300), parentId = 0)
+            }.toTypedArray(),
+            el("최신순", interactions = listOf("clickable"), center = Point(600, 100), bounds = Bounds(520, 60, 700, 140)),
+        )
+        val before = listOf3("가", "나", "다")
+        val reloaded = listOf3("라", "마", "바")
+        val reloadSeenBetweenPolls = FakeDevice(before, before, before, reloaded, reloaded)
+        val c = observing(reloadSeenBetweenPolls)
+
+        val result = c.tap("최신순")
+
+        assertContains(result, "+ {\"label\":\"라\"")
+        assertContains(result, "- {\"label\":\"가\"")
     }
 }
