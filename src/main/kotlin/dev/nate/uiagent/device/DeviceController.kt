@@ -20,13 +20,13 @@ class DeviceController(
     val meter: DeviceMeter = DeviceMeter(),
 ) {
     private var grounding: LogicalLayout? = null
-    private val churnCounts = mutableMapOf<String, Int>()
+    private val rolling = Rolling()
     private var groundedByThisTool: Grounded? = null
     private var unverifiableSentBack = false
 
     var replaying: Boolean = false
 
-    val volatileKeys: Set<String> get() = churnCounts.filterValues { it >= CHURNS_UNTIL_VOLATILE }.keys
+    val volatileKeys: Set<String> get() = rolling.volatileKeys
 
     val currentElements: List<LogicalElement> get() = grounding?.elements ?: emptyList()
 
@@ -151,7 +151,7 @@ class DeviceController(
                 val before = currentElements
                 scrollOnce(scrollable, direction)?.let { guardError -> return@traced guardError }
                 val after = observeSettled()
-                if (signature(after.elements) == signature(before)) {
+                if (rolling.alikeApartFromWhatRolls(after.elements, before)) {
                     endReached = true
                     break
                 }
@@ -175,11 +175,10 @@ class DeviceController(
         repeat(maxSettlePolls) {
             pause(settleIntervalMs)
             val now = dump()
-            if (signature(now.elements) != signature(before.elements)) {
+            if (!rolling.alikeApartFromWhatRolls(now.elements, before.elements)) {
                 val settled = observeSettled()
                 if (before.hasWeb || settled.hasWeb) return@traced webObservation(settled)
-                val diff = computeDiff(before.elements, settled.elements, volatileKeys)
-                return@traced renderDiff(diff) + webNoteLine(settled)
+                return@traced renderDiff(diffApartFromWhatRolls(before, settled)) + webNoteLine(settled)
             }
         }
         "NO CHANGE — the screen did not change while waiting."
@@ -235,15 +234,16 @@ class DeviceController(
 
     private fun dumpUntilTwoAlike(): LogicalLayout {
         val startedAt = System.currentTimeMillis()
+        val turnsThisSettle = mutableMapOf<Rolling.ScrollArea, Int>()
         var previous = dump()
         repeat(maxSettlePolls) { poll ->
             pause(settleIntervalMs)
             val next = dump()
-            if (signature(next.elements) == signature(previous.elements)) {
+            if (!rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) learnWhatRolls(previous, next, turnsThisSettle)
+            if (rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) {
                 traceSettle(dumps = poll + 2, startedAt, settled = true)
                 return next
             }
-            countChurnBetweenPolls(previous, next)
             previous = next
         }
         meter.unsettled()
@@ -251,10 +251,22 @@ class DeviceController(
         return previous
     }
 
-    private fun countChurnBetweenPolls(previous: LogicalLayout, next: LogicalLayout) {
+    private fun learnWhatRolls(previous: LogicalLayout, next: LogicalLayout, turnsThisSettle: MutableMap<Rolling.ScrollArea, Int>) {
         val churn = computeDiff(previous.elements, next.elements)
-        (churn.added + churn.removed + churn.changed).forEach { churnCounts.merge(diffKey(it), 1, Int::plus) }
+        (churn.added + churn.removed + churn.changed).forEach { rolling.changedByItself(diffKey(it)) }
+        val webRerendersLookLikeTurns = previous.hasWeb || next.hasWeb
+        if (webRerendersLookLikeTurns) return
+        Rolling.areasTurnedOver(previous.elements, next.elements).forEach { area ->
+            val turns = turnsThisSettle.merge(area, 1, Int::plus)
+            if (turns == TURNS_IN_ONE_SETTLE_UNTIL_ROLLING && rolling.keepsTurning(area)) trace.event("rolling") {
+                it["area"] = area.key
+                it["bounds"] = area.bounds.run { "$x0,$y0,$x1,$y1" }
+            }
+        }
     }
+
+    private fun diffApartFromWhatRolls(before: LogicalLayout, after: LogicalLayout): LayoutDiff =
+        rolling.withoutWhatRolls(computeDiff(before.elements, after.elements, volatileKeys), before.elements, after.elements)
 
     private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean) = trace.event("settle") {
         it["dumps"] = dumps.toString()
@@ -265,7 +277,7 @@ class DeviceController(
     private fun settleAndDiff(action: String): String {
         val before = grounding ?: return fullLayout()
         val after = observeSettled()
-        val diff = computeDiff(before.elements, after.elements, volatileKeys)
+        val diff = diffApartFromWhatRolls(before, after)
         val diffIsWebRerenderNoise = (before.hasWeb || after.hasWeb) && !diff.isEmpty
         if (diffIsWebRerenderNoise) {
             trace.event("webObserve") { it["action"] = action; it["elements"] = after.elements.size.toString() }
@@ -380,7 +392,7 @@ class DeviceController(
             swipe(SwipeGeometry.dragStroke(region, vertical, towardOriginPx = offMiddlePx), SwipeGeometry.dragDurationMs(offMiddlePx))
             val after = observeSettled()
             trace.event("centre") { it["off"] = offMiddlePx.toString() }
-            val listEndsHere = signature(after.elements) == signature(before)
+            val listEndsHere = rolling.alikeApartFromWhatRolls(after.elements, before)
             if (listEndsHere) return
         }
     }
@@ -452,7 +464,7 @@ class DeviceController(
             "judge those and report PASSED or FAILED. If nothing on the screen carries the fact, report UNVERIFIABLE again."
 
         private val DIRECTIONS = setOf("up", "down", "left", "right")
-        private const val CHURNS_UNTIL_VOLATILE = 2
+        private const val TURNS_IN_ONE_SETTLE_UNTIL_ROLLING = 2
         private const val STALE_HANDLE_RADIUS_PX = 50
         private const val AFTER_FOCUS_TAP_MS = 300L
         private const val CENTRE_DRAGS = 2
