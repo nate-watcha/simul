@@ -617,43 +617,30 @@ class DeviceControllerTest {
         FakeDevice(*screens).also { it.framesAtEachAsk = ArrayDeque(frames) }
 
     @Test
-    fun `a screen where nothing is drawn before and during a dump is settled with that one dump`() {
+    fun `a screen where nothing was drawn from before the dump to the pause after it is settled with that one dump`() {
         val c = observing(drawing(calm, frames = listOf(10)))
 
         assertEquals(1, c.meter.cost.dumps)
     }
 
     @Test
-    fun `the dump waits for the app to stop drawing`() {
-        val drawsForThreePollsThenStops = listOf(10L, 14, 19, 23)
-        val dev = drawing(calm, frames = drawsForThreePollsThenStops)
-        val c = observing(dev)
+    fun `a dump the app drew during is settled by a second one alike`() {
+        val c = observing(drawing(calm, frames = listOf(10, 15)))
 
-        assertEquals(1, c.meter.cost.dumps)
-        assertEquals(1, dev.observeCount)
+        assertEquals(2, c.meter.cost.dumps)
     }
 
     @Test
-    fun `a dump the app drew during is taken again`() {
-        val stillFor400ms = listOf(10L, 10, 10, 10, 10)
-        val drewDuringTheDump = listOf(15L)
-        val stillAgain = listOf(15L, 15, 15, 15, 15, 15)
-        val c = observing(drawing(calm, opened, frames = stillFor400ms + drewDuringTheDump + stillAgain))
+    fun `a dump the app drew during is not the settled screen when the next one differs`() {
+        val c = observing(drawing(calm, opened, opened, frames = listOf(10, 15)))
 
-        assertEquals(2, c.meter.cost.dumps)
+        assertEquals(3, c.meter.cost.dumps)
         assertContains(c.layoutTool(), "평가하기")
     }
 
     @Test
-    fun `an app that never stops drawing is settled the old way - two dumps alike`() {
-        val c = observing(drawing(calm, frames = (1L..200L).toList()))
-
-        assertEquals(2, c.meter.cost.dumps)
-    }
-
-    @Test
     fun `a screen that drew with nobody touching it is settled by two dumps alike after the next action`() {
-        val stillThroughTheFirstDump = listOf(10L, 10, 10, 10, 10, 10)
+        val stillThroughTheFirstDump = listOf(10L, 10)
         val drewWhileTheModelThought = listOf(31L)
         val dev = drawing(calm, opened, opened, frames = stillThroughTheFirstDump + drewWhileTheModelThought)
         val c = observing(dev)
@@ -693,11 +680,10 @@ class DeviceControllerTest {
     }
 
     @Test
-    fun `dumps the app kept drawing during count toward the two alike`() {
-        val drawingThroughEveryDump = (0 until 3).flatMap { attempt -> List(5) { 10L + attempt } + listOf(11L + attempt) }
-        val c = observing(drawing(calm, frames = drawingThroughEveryDump))
+    fun `a device that does not tell its frames is settled by two dumps alike, the pause between them as before`() {
+        val c = observing(FakeDevice(calm))
 
-        assertEquals(4, c.meter.cost.dumps)
+        assertEquals(2, c.meter.cost.dumps)
     }
 
     @Test
