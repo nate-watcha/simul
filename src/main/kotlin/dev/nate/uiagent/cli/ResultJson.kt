@@ -190,6 +190,20 @@ object ResultJson {
                 }
             } ?: JsonNull)
             r.llm?.let { put("llm", llmJson(it)) }
+            // a way in's replay: whether its screen came back after the app was killed in the background
+            r.restore?.let { rs ->
+                put("restore", buildJsonObject {
+                    put("status", if (rs.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else rs.status.name)
+                    rs.reason?.let { put("reason", it) }
+                    put("started_ms", rs.startedMs)
+                    put("duration_ms", rs.durationMs)
+                    put("video_ms", videoMs(r.startedAtMs + rs.startedMs)?.let(::JsonPrimitive) ?: JsonNull)
+                    put("evidence_expected", buildJsonArray { rs.expected.forEach { add(JsonPrimitive(it)) } })
+                    if (rs.missing.isNotEmpty()) put("evidence_missing", buildJsonArray { rs.missing.forEach { add(JsonPrimitive(it)) } })
+                    rs.screenshot?.let { put("screenshot", it) }
+                    if (rs.screen.isNotEmpty()) put("screen", buildJsonArray { rs.screen.forEach { add(JsonPrimitive(it)) } })
+                })
+            }
             events[0]?.let { put("setup_events", eventsJson(it)) }
             // the scenario's `## title` sections in the order they ran (file order) — absent without them
             if (r.sections.isNotEmpty()) put("sections", buildJsonArray {
@@ -313,6 +327,8 @@ object ResultJson {
         /** OS of the device this ran on ("API 35"), and of the one its trace was recorded on; null where not recorded. */
         val os: String? = null,
         val traceOs: String? = null,
+        /** A way in's replay: whether its screen came back after the app was killed in the background; null where that was not asked. */
+        val restore: Restore? = null,
     ) {
         /** "API 37" when this replayed a trace recorded on another OS version than the device it ran on; null otherwise. */
         val recordedOnOtherOs: String? get() = traceOs?.takeIf { mode == "replay" && os != null && it != os }
@@ -326,6 +342,26 @@ object ResultJson {
         fun sectionOf(n: Int): Section? = sections.firstOrNull { n in it.from..it.to }
         /** The sections that test something — all but the preparation — in the order they ran. */
         val tests: List<Section> get() = sections.filterNot { it.preparation }
+    }
+
+    /**
+     * Whether the screen a way in ended on came back after the app was killed in the background and reopened
+     * ([RestoreReport]). [status] is PASSED, FAILED — [missing] of [expected] never showed again, [screen] was there
+     * instead — or [NOT_TRIED], with why in [reason]: the kill or the way back did not happen, which is not the app's.
+     */
+    data class Restore(
+        val status: String, val reason: String?, val videoMs: Long?, val durationMs: Long,
+        val expected: List<String> = emptyList(), val missing: List<String> = emptyList(),
+        val screenshot: String? = null, val screen: List<String> = emptyList(),
+        /** When it began, millis since the scenario started. */
+        val startedMs: Long = 0,
+    ) {
+        val failed get() = status == "FAILED"
+        companion object {
+            const val NOT_TRIED = "NOT_TRIED"
+            /** The [Step.mode] of the row a scenario's page draws for it ([SiteKit.withRestore]): not a step of the scenario. */
+            const val STEP_MODE = "restore"
+        }
     }
 
     /**
@@ -489,6 +525,10 @@ object ResultJson {
                 )
             } ?: emptyList(),
             setupEvents = events(o, "setup_events"),
+            restore = o.obj("restore")?.let { rs ->
+                Restore(rs.str("status") ?: Restore.NOT_TRIED, rs.str("reason"), rs.long("video_ms"), rs.long("duration_ms") ?: 0,
+                    rs.strList("evidence_expected"), rs.strList("evidence_missing"), rs.str("screenshot"), rs.strList("screen"), rs.long("started_ms") ?: 0)
+            },
             setup = o.obj("setup")?.let { s -> Setup(s.str("deeplink"), s.bool("launch") == true, s.str("app_state"), s.str("via"), s.str("mode")) },
             sections = o.arr("sections")?.mapNotNull { el ->
                 val sec = el as? JsonObject ?: return@mapNotNull null

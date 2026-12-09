@@ -80,6 +80,14 @@ internal fun SiteKit.renderDetail(run: Site.Run, row: Site.Row, all: List<Site.R
         sb.append("</section><aside class=replay><h2>${if (rec != null) tx.recHeading else "REPLAY"} · ${esc(hm(t.startedAt))}</h2>")
         player(sb, t, t.steps, video, thumbs, footer = "<div class=dim>$hint</div>$download")
         sb.append("</aside></div>")
+        // a way in's replay went on to the restore check of its screen: read on a page of its own, linked here
+        if (rec == null) r.restore?.let { rs ->
+            val status = when (rs.status) { "PASSED", "FAILED" -> rs.status; else -> "NONE" }
+            sb.append("<section class=\"blk ckb\"><h3>${tx.restore}</h3><div class=\"ways ckr\"><a class=\"ckw ${cls(status)}\" href=\"${attr(u + restorePageOf(r))}\">${icon(status)}<span class=ckm><span class=cks>${tx.comesBack.replaceFirstChar { it.uppercase() }}</span>")
+            if (rs.failed) sb.append("<span class=reason>${esc(tx.didNotComeBack(rs.missing))}</span>")
+            else if (status == "NONE") sb.append("<span class=cks>${tx.restoreNotTried}${rs.reason?.let { " — ${esc(it)}" } ?: ""}</span>")
+            sb.append("</span><span class=cgo>${if (status == "NONE") "" else "%.1fs ".format(rs.durationMs / 1000.0)}→</span></a></div></section>")
+        }
     } else {
         sb.append("<section class=\"steps grouped\"><h2>$heading<span class=hint>${tx.perSectionVideo} · $hint</span></h2>")
         flowStrip(sb, t, playable = video != null, row = row)
@@ -111,7 +119,96 @@ internal fun SiteKit.renderDetail(run: Site.Run, row: Site.Row, all: List<Site.R
         val c = checkAt(row, t, sec)?.takeIf { apart(row, it) } ?: return@forEachIndexed
         File(out, checkPageOf(r, i)).writeText(renderCheck(row, t, i, c, app, run.date, video, thumbs, filmAt = rec?.failedStep, film = frames.actions))
     }
+    // and the restore check its replay ended with, on a page of its own
+    if (rec == null && r.restore != null) File(out, restorePageOf(r)).writeText(renderRestore(row, app, run.date, replayVideo, thumbs))
     return file
+}
+
+/**
+ * The page of a way in's restore check ([ResultJson.Restore]): what it follows, what was done to the app, and
+ * whether the screen came back — three blocks down the page with an arrow between them, as a check of a change is
+ * read after the change it came to see ([renderCheck]). The way in, a line with a link to its own page — its steps
+ * are not read again here; the kill, which no one wrote and the runner did; then the check as the one row it is,
+ * and beside all three — where a scenario's page has its recording — the way in's, from its first step to the screen
+ * it came back on (without a recording, the frame the app came back on).
+ * A check that was not tried says why at the kill, and has nothing to play.
+ */
+private fun SiteKit.renderRestore(row: Site.Row, app: String, date: String, video: String?, thumbs: Map<Int, String>): String {
+    val r = row.result
+    val rs = r.restore!!
+    val t = withRestore(r)
+    val step = t.steps.last()
+    val tried = rs.status != ResultJson.Restore.NOT_TRIED
+    val u = up(r.feature)
+    val frames = SiteFiles.restoreFrame(r)?.removePrefix(r.feature.let { f -> if (f.isEmpty()) "" else "$f/" })?.let { thumbs + (step.n to it) } ?: thumbs
+    val sb = StringBuilder()
+    head(sb, tx.restore, u)
+    sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span><a href=\"${attr(u + scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>/</span><b>${tx.restore}</b></nav><span class=right>${esc(date)}</span></div></div><main class=detail>")
+    val verdict = when (rs.status) {
+        "PASSED" -> chip(Site.Kind.PASSED, "PASSED")
+        "FAILED" -> chip(Site.Kind.FAILED, tx.restoreFailed)
+        else -> chip(Site.Kind.SETUP, tx.restoreNotTried)
+    }
+    sb.append("<header><div class=row><h1>${tx.restore.replaceFirstChar { it.uppercase() }}</h1>$verdict<span class=right>${esc(hm(r.startedAt))}${if (tried) " · ${"%.1fs".format(rs.durationMs / 1000.0)}" else ""}</span></div>")
+    sb.append("<p class=desc>${tx.comesBack.replaceFirstChar { it.uppercase() }}.</p>")
+    sb.append("<div class=row><span class=right><span class=dim>${esc(r.source ?: ".simul/scenarios/${r.file}")}</span></span></div></header>")
+
+    // Two columns, as a scenario's page has: what happened down the left — the way in, the kill, the check — and the
+    // recording on the right from the top, since it plays all three.
+    sb.append("<div class=cols${if (tried) " data-scope" else ""}><section class=\"steps linked\">")
+    // ---- the way in: where the app was when it was killed
+    val address = r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""
+    val moves = r.steps.filterNot { verifies(it.text) }
+    val how = if (moves.isEmpty()) "$address ${tx.opensDirectly}" else tx.openThen(address, moves.joinToString(" / ") { stepText(it.text) })
+    sb.append("<a class=\"csrc plain\" href=\"${attr(u + pageOf(r))}\"><span class=cgt>${tx.entry}</span><span class=csm><span class=csp>${icon("PASSED")}<b>${esc(pathName(r.feature))}</b>${row.mode?.let { " · ${esc(it)}" } ?: ""}</span>")
+    sb.append("<span class=css>$how</span></span><span class=cgo>${tx.entrySteps} →</span></a>")
+    connector(sb, "")
+    // ---- the kill: the runner's, not a step of any scenario
+    sb.append("<div class=\"csrc plain\"><span class=cgt>${tx.processKill}</span><span class=csm><span class=csp>${if (tried) "" else icon("NONE")}${tx.processKillLine}</span>")
+    sb.append("<span class=css><code>adb shell am kill</code> · ${tx.processKillNote}</span>")
+    if (!tried) sb.append("<span class=reason>${tx.restoreNotTried}${rs.reason?.let { " — ${esc(it)}" } ?: ""}</span>")
+    sb.append("</span></div>")
+    connector(sb, tx.reopenFromRecents, dashed = !tried)
+    // ---- the check: is this screen back
+    sb.append("<h2>${tx.kindRestore}</h2>")
+    stepRows(sb, t, listOf(step), cardsOf(t), interactive = tried)
+    sb.append("</section>")
+    if (tried) {
+        sb.append("<aside class=replay><h2>REPLAY · ${esc(hm(r.startedAt))}</h2>")
+        // The recording is the way in's whole run and is played whole: the way in, the app sent home and killed, the
+        // screen it came back on — the bar has the way in's steps ahead of the check's, and the check's row seeks to
+        // its own. Without a recording there is one frame to show here, the one the app came back on.
+        player(sb, t, if (video != null) t.steps else listOf(step), video, frames, footer = "<div class=dim>${if (video != null) tx.hintPlay else tx.hintStill}</div>")
+        sb.append("</aside>")
+    }
+    sb.append("</div>")
+    sb.append("<script>const STEPS=").append(stepsJson(t, frames)).append(";const T=").append(playerText()).append(";").append(SiteAssets.PLAYER_JS).append("</script>")
+    sb.append("</main><footer class=dim>generated by simul $AGENT_VERSION</footer></body></html>\n")
+    return sb.toString()
+}
+
+/**
+ * [r] with its restore check ([ResultJson.Restore]) as one more step after its own, so the check's page ([renderRestore])
+ * draws it with what draws a step: a row that plays its stretch of the recording — the app sent home, killed,
+ * brought back — and, failed, opens on what was expected and what was there. It is marked ([ResultJson.Restore.STEP_MODE])
+ * and the row has no number: the scenario's author did not write it. Not tried, it is a row that did not run.
+ */
+internal fun SiteKit.withRestore(r: ResultJson.Result): ResultJson.Result {
+    val rs = r.restore ?: return r
+    val did = ResultJson.Action(tx.restoreDid, null, rs.startedMs, rs.videoMs)
+    return r.copy(steps = r.steps + ResultJson.Step(
+        n = (r.steps.maxOfOrNull { it.n } ?: 0) + 1,
+        text = tx.comesBack.replaceFirstChar { it.uppercase() },
+        criterion = null,
+        status = when (rs.status) { "PASSED", "FAILED" -> rs.status; else -> "SKIPPED" },
+        mode = ResultJson.Restore.STEP_MODE,
+        reason = if (rs.failed) tx.didNotComeBack(rs.missing) else rs.reason,
+        startedMs = rs.startedMs, durationMs = rs.durationMs, videoMs = rs.videoMs,
+        expected = rs.expected, found = rs.expected - rs.missing.toSet(),
+        screenshot = rs.screenshot, layout = null,
+        actions = if (rs.status == ResultJson.Restore.NOT_TRIED) emptyList() else listOf(did),
+        screen = rs.screen,
+    ))
 }
 
 /**

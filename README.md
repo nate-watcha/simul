@@ -162,6 +162,11 @@ screen" and it follows the guide. In short:
   and a `deeplink`, a plain `launch`, or the `entry` of a screen.
 - **Screens are directories.** A directory may hold `_entry.md` — the way into that screen — which every scenario
   beside it starts from, replayed from its own trace.
+- **Every screen with a way in is checked to survive the app being killed.** When `_entry.md` is replayed, simul then
+  sends the app to the background, kills its process as the system does for memory (`am kill`), brings it back from
+  the recent apps, and looks for what the way in's last step was held by. The report says, per screen, whether it
+  came back. Nothing to write; a screen that does not come back does not fail its way in or the scenarios after it.
+  `processDeath: false` in the config turns the check off.
 - **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
   the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across
   screens, a bundle for an issue — goes in the app module (`app/src/simulTest/…`). simul finds those directories by
@@ -189,6 +194,7 @@ display:
   sizeClass: small               # the screen every run is forced to, so traces carry over between emulators
 report:
   lang: en                       # language of the report's own words: en (default) or ko
+# processDeath: false            # do not check that each screen comes back after the app is killed in the background
 ```
 
 | Key | What it does |
@@ -202,6 +208,7 @@ report:
 | `states` | One line per account snapshot, describing who that account is. |
 | `device.locale`, `device.settings` | The app language and emulator settings every scenario assumes; set before each scenario and restored after the run. |
 | `report.lang` | `en` or `ko`. Scenario names, prose and steps are always shown as written. |
+| `processDeath` | `true` (default) or `false`. Whether each way in's replay goes on to kill the app in the background and check that its screen comes back. |
 
 Details and examples: [config.md](src/main/resources/simul/config.md).
 

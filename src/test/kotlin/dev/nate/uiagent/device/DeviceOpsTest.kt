@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 
 class DeviceOpsTest {
     @Test
+    fun `the app in front is read from the resumed activity, whichever line the OS prints it on`() {
+        val api35 = "    topResumedActivity=ActivityRecord{e087fb8 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t461}\n" +
+            "  ResumedActivity: ActivityRecord{e087fb8 u0 com.frograms.watcha.dev/com.frograms.watcha.feature.main.view.MainNavigationActivity t461}\n"
+        assertEquals("com.frograms.watcha.dev", AdbOps.resumedPackage(api35))
+        // after Home: the launcher is in front, the app's own line is further down and is not the answer
+        val home = "    topResumedActivity=ActivityRecord{36ae083 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t459}\n" +
+            "  ResumedActivity: ActivityRecord{36ae083 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t459}\n"
+        assertEquals("com.google.android.apps.nexuslauncher", AdbOps.resumedPackage(home))
+        assertEquals("com.x", AdbOps.resumedPackage("  mResumedActivity: ActivityRecord{1a2b3c u0 com.x/.Main t12}\n"), "an older OS")
+        assertNull(AdbOps.resumedPackage(""), "nothing resumed (the grep found no line)")
+    }
+
+    @Test
     fun `unresolved deeplink is detected`() {
         val err = "Starting: Intent { act=android.intent.action.VIEW dat=myapp://nope pkg=com.x }\n" +
             "Error: Activity not started, unable to resolve Intent { ... }\n"

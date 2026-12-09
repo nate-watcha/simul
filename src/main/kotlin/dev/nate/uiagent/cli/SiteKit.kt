@@ -82,6 +82,9 @@ internal class SiteKit(val tx: ReportText, rows: List<Site.Row>) {
      */
     fun checkPageOf(r: ResultJson.Result, section: Int) = "${r.id}.check$section.html"
 
+    /** The page of a way in's restore check ([ResultJson.Restore]), next to the way in's own: `<feature>/_entry.restore.html`. */
+    fun restorePageOf(r: ResultJson.Result) = "${r.id}.restore.html"
+
     /**
      * A check of [row] that has a page of its own: one that is another screen's — it opened that screen to see what
      * the scenario changed ([Site.Row.away]), or is a file of that screen the scenario handed over to. The scenario
@@ -136,9 +139,9 @@ internal class SiteKit(val tx: ReportText, rows: List<Site.Row>) {
     // ------------------------------------------------------------------ where a step stands, and how a run went
 
     /** A step's number as the scenario writes it: counted within its section, through the whole scenario without sections. */
-    fun noOf(r: ResultJson.Result, s: ResultJson.Step) = r.sectionOf(s.n)?.let { s.n - it.from + 1 } ?: s.n
+    fun noOf(r: ResultJson.Result, s: ResultJson.Step) = if (s.mode == ResultJson.Restore.STEP_MODE) 1 else r.sectionOf(s.n)?.let { s.n - it.from + 1 } ?: s.n
     /** How many steps [s] is counted among: its section's, or the scenario's. */
-    fun outOf(r: ResultJson.Result, s: ResultJson.Step) = r.sectionOf(s.n)?.let { it.to - it.from + 1 } ?: r.steps.size
+    fun outOf(r: ResultJson.Result, s: ResultJson.Step) = if (s.mode == ResultJson.Restore.STEP_MODE) 1 else r.sectionOf(s.n)?.let { it.to - it.from + 1 } ?: r.steps.count { it.mode != ResultJson.Restore.STEP_MODE }
 
     /** `3/7`, or `팔로우 추가 1/2` in a scenario with sections — where a step stands. */
     fun at(r: ResultJson.Result, s: ResultJson.Step) = (r.sectionOf(s.n)?.let { "${secName(it)} " } ?: "") + "${noOf(r, s)}/${outOf(r, s)}"

@@ -347,7 +347,7 @@ internal fun executeScenario(
         // steps are logged live by the runner — a scenario can run for minutes
         val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, project.config.app,
             locale = project.config.device.locale, network = project.config.device.network, stepFrames = !(video && mode == RunMode.REPLAY), log = log, onSetupDone = { recorder?.start() },
-            entries = project::entryOf)
+            entries = project::entryOf, wayIn = SimulProject.isEntry(md) && project.config.processDeath)
 
         log("── ${scenario.name} [${mode.name.lowercase()}]${ops.serial?.let { " on $it" } ?: ""} ${"─".repeat(30)}")
         try {
