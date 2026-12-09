@@ -288,14 +288,24 @@ The report has three layers.
 the step it stopped on and why, the screen at that moment); and the whole run folded to one line per **screen**.
 A screen is a scenario group directory. Opening a screen's line shows its scenarios and what each one **checks**,
 as sentences. A check is one `##` section of a scenario, or the scenario itself when it has no sections — the unit
-that pass and fail are counted in.
+that pass and fail are counted in. Whether a screen came back after the app was killed in the background (below) is
+one more check of that screen, and a screen that did not is listed with what needs attention.
 
 **`<screen>/_screen.html` — the screen's specification.** The screen right after entry (a frame cut from a
-recording, when ffmpeg is installed), the ways in, what other screens changed and this screen showed
+recording, when ffmpeg is installed), the ways in — each with a line for whether the screen came back after a
+kill — what other screens changed and this screen showed
 (**Change checks**), and the screen's scenarios one line each, opening to their prose, their checks and their steps.
 
 **`<screen>/<name>.html` — a scenario.** Its steps beside the video. Clicking a step plays it; a step that only
 looked at the screen stops on the frame it read, with what it was held by outlined.
+
+**`<screen>/_entry.restore.html` — the restore check.** Written when a way in was replayed as the scenario it is:
+the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
+reopened — what was expected and what was there when it was not — beside the way in's recording, played from its
+first step. `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
+did not return to the front), which says nothing about the app. The check is the screen's and not the way in's: it
+does not hold back the scenarios that start there, and it is not in `run.json`, the `md` and `junit` summaries or
+the exit code. `processDeath: false` in config.yaml leaves it out.
 
 A report of one scenario, of a feature branch or of the nightly run has the same structure; only the number of
 screens in it differs.
