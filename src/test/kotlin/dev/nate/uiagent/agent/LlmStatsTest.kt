@@ -38,7 +38,6 @@ class LlmStatsTest {
 
         log.reset()
         assertEquals(LlmStats(0, 0, 0, 0, 0), log.stats)
-        // an endpoint without usage: calls and time still count, tokens stay zero
         log.llmStarted(); log.llmCompleted(0, null); log.flush()
         assertEquals(1, log.stats.calls)
         assertEquals(0, log.stats.promptTokens)

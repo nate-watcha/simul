@@ -18,15 +18,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * simul as a JUnit Platform engine: pointed at a directory — by the Android Gradle plugin for a module's test suite,
- * or by a launcher — every scenario under it is a test, and what the runner says of it is what JUnit is told.
- */
 class SimulTestEngineTest {
 
     private val my = "feature/my/src/simulTest"
 
-    /** A project with one screen in a module and one under `app/src/simulTest/`. */
     private fun app(): File {
         val root = tempDir()
         fun file(path: String, text: String) = File(root, path).apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
@@ -51,18 +46,26 @@ class SimulTestEngineTest {
         return root
     }
 
-    /** Stands in for the devices: every scenario ends as [say] has it, in the order it was given. */
-    private class Stub(val say: (SimulProject, File, Scenario) -> ScenarioOutcome) : SimulTestEngine.Runner {
+    private class Stub(val outcomeOf: (SimulProject, File, Scenario) -> ScenarioOutcome) : SimulTestEngine.Runner {
         val ran = mutableListOf<String>()
-        var reports: File? = null
-        override fun run(project: SimulProject, runs: List<Pair<File, Scenario>>, reports: File?, start: (File, Scenario) -> Unit, end: (File, Scenario, ScenarioOutcome) -> Unit): List<ScenarioOutcome> =
-            runs.map { (md, sc) ->
-                this.reports = reports
+        var suiteReportDir: File? = null
+        override fun run(
+            project: SimulProject,
+            runs: List<Pair<File, Scenario>>,
+            suiteReportDir: File?,
+            start: (File, Scenario) -> Unit,
+            end: (File, Scenario, ScenarioOutcome) -> Unit,
+        ): List<ScenarioOutcome> =
+            runs.map { (md, scenario) ->
+                this.suiteReportDir = suiteReportDir
                 ran += project.relOf(md)
-                start(md, sc)
-                say(project, md, sc).also { end(md, sc, it) }
+                start(md, scenario)
+                outcomeOf(project, md, scenario).also { end(md, scenario, it) }
             }
     }
+
+    private fun runModuleSuite(root: File, runner: SimulTestEngine.Runner, agpInputs: Map<String, String> = emptyMap()): EngineExecutionResults =
+        EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCE_FOLDERS_KEY to File(root, my).path) + agpInputs }, runner)).execute()
 
     private fun passing() = Stub { p, md, sc -> outcomeWithout(p, md, sc, "PASSED", "") }
 
@@ -77,7 +80,7 @@ class SimulTestEngineTest {
     fun `under the Android Gradle plugin the tests are the scenarios of the module's suite directory, its way in first`() {
         val root = app()
         val stub = passing()
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, stub)).execute()
+        val results = runModuleSuite(root, stub)
 
         assertEquals(listOf("Profile/_entry.md", "Profile/Header/followers.md", "Profile/Header/share.md", "Profile/Home/week.md"), stub.ran)
         assertEquals(stub.ran, results.testEvents().started().map { it.testDescriptor.displayName }.toList(), "a test is called as the scenario is everywhere else")
@@ -97,7 +100,7 @@ class SimulTestEngineTest {
                 else -> outcomeWithout(p, md, sc, "PASSED", "")
             }
         }
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, stub)).execute()
+        val results = runModuleSuite(root, stub)
 
         assertEquals(mapOf(
             "Profile/_entry.md" to TestExecutionResult.Status.SUCCESSFUL,
@@ -143,7 +146,7 @@ class SimulTestEngineTest {
         val root = app()
         File(root, "$my/Profile/Header/broken.md").writeText("---\nsetup:\n  entry: Nowhere\n---\n1. Tap \"x\"\n")
         val stub = passing()
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, stub)).execute()
+        val results = runModuleSuite(root, stub)
 
         assertEquals(TestExecutionResult.Status.FAILED, results.byName()["Profile/Header/broken.md"])
         assertTrue("Nowhere" in results.why("Profile/Header/broken.md"), results.why("Profile/Header/broken.md"))
@@ -154,16 +157,13 @@ class SimulTestEngineTest {
     fun `a test suite's report is an output of its build - beside what Gradle reports of the task`() {
         val root = app()
         val task = "testDebugSimulTestDefaultTestSuite"
-        val given = mapOf(
-            SimulTestEngine.AGP_SOURCES to File(root, my).path,
-            SimulTestEngine.AGP_RESULTS to File(root, "feature/my/build/intermediates/debug/$task/results").path,
-        )
+        val taskResults = mapOf(SimulTestEngine.AGP_RESULTS_DIR_KEY to File(root, "feature/my/build/intermediates/debug/$task/results").path)
         val stub = Stub { p, md, sc ->
             outcomeWithout(p, md, sc, "FAILED", "").copy(reportDir = "feature/my/build/reports/simul/$task/Profile/${md.nameWithoutExtension}")
         }
-        val results = EngineTestKit.engine(SimulTestEngine({ given }, stub)).execute()
+        val results = runModuleSuite(root, stub, taskResults)
 
-        assertEquals(File(root, "feature/my/build/reports/simul/$task").absoluteFile, stub.reports)
+        assertEquals(File(root, "feature/my/build/reports/simul/$task").absoluteFile, stub.suiteReportDir)
         val failed = results.why("Profile/Header/followers.md")
         assertTrue("report: ${File(SimulProject.find(root)!!.appRoot, "feature/my/build/reports/simul/$task/Profile/followers").path}" in failed, failed)
     }
@@ -172,20 +172,20 @@ class SimulTestEngineTest {
     fun `a run that is not a suite's keeps its report under the project - and a report outside the app is said as it is`() {
         val root = app()
         val stub = Stub { p, md, sc -> outcomeWithout(p, md, sc, "FAILED", "").copy(reportDir = "/elsewhere/build/reports/simul/t/Profile") }
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, stub)).execute()
+        val results = runModuleSuite(root, stub)
 
-        assertEquals(null, stub.reports)
+        assertEquals(null, stub.suiteReportDir)
         assertTrue(results.why("Profile/Header/followers.md").endsWith("report: /elsewhere/build/reports/simul/t/Profile"))
-        // a results directory that is not under a build's `intermediates/` names no build
-        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS to "/somewhere/results")))
-        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS to "")))
+        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS_DIR_KEY to "/somewhere/results")),
+            "a results directory outside a build's intermediates/ names no build")
+        assertEquals(null, SimulTestEngine.suiteReportDir(mapOf(SimulTestEngine.AGP_RESULTS_DIR_KEY to "")))
     }
 
     @Test
     fun `what stops the whole run is said once, of the engine`() {
         val root = app()
         val runner = SimulTestEngine.Runner { _, _, _, _, _ -> error("`adb` could not be started") }
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, runner)).execute()
+        val results = runModuleSuite(root, runner)
 
         results.testEvents().assertStatistics { it.started(0) }
         val failed = results.containerEvents().failed().list().single().getRequiredPayload(TestExecutionResult::class.java)
@@ -195,7 +195,7 @@ class SimulTestEngineTest {
     @Test
     fun `scenarios with no trace need no device - each says so`() {
         val root = app()
-        val results = EngineTestKit.engine(SimulTestEngine({ mapOf(SimulTestEngine.AGP_SOURCES to File(root, my).path) }, SimulTestEngine.OnDevices)).execute()
+        val results = runModuleSuite(root, SimulTestEngine.OnDevices)
 
         results.testEvents().assertStatistics { it.started(4).aborted(4) }
         assertEquals("no trace", results.why("Profile/Header/share.md"))

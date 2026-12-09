@@ -5,13 +5,12 @@ import ai.koog.serialization.JSONObject
 import ai.koog.serialization.typeToken
 
 internal class ReportTool(ctx: ToolContext) : DeviceTool<ReportTool.Args>(DESCRIPTOR, typeToken<Args>(), ctx) {
-    /** [status] stays a string: the controller validates PASSED/FAILED/UNVERIFIABLE and answers the model in its own words. */
     data class Args(val status: String, val reason: String)
 
     override val isVerdict = true
     override fun decode(raw: JSONObject) = Args(status = raw.required("status"), reason = raw.optional("reason") ?: "")
     override fun encode(args: Args) = json("status" to args.status, "reason" to args.reason)
-    override fun primaryArg(args: Args) = args.status
+    override fun loggedArg(args: Args) = args.status
     override fun run(args: Args) = controller.report(args.status, args.reason)
 
     companion object {

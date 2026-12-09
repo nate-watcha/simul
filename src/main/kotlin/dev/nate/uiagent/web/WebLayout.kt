@@ -4,7 +4,6 @@ import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Origin
 import dev.nate.uiagent.Point
-import dev.nate.uiagent.WebOverflow
 import dev.nate.uiagent.json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -13,36 +12,16 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * Web-page element extraction and conversion to [LogicalElement]s.
- *
- * The extraction JS runs once per observation via Runtime.evaluate and returns viewport,
- * readyState and elements in a single round trip. Two real-world lessons baked in:
- *  - React apps attach click listeners, so `[onclick]` finds nothing; ARIA roles and `label`
- *    elements must be part of the selector.
- *  - Custom radios/checkboxes are zero-size `<input>`s wrapped in a `<label>`: the label is
- *    the visible, tappable element; the input carries the state. We emit the label with the
- *    input's state lifted onto it.
- * Non-interactive visible text is extracted too (as `text` nodes) so Verify-style steps and
- * replay evidence work on web screens exactly like on native ones.
- *
- * An element in the viewport but covered by another (a fixed footer, a modal backdrop) is
- * reported with `hidden: true`: it is not shown to the model — a tap at its centre would hit the
- * cover (실측: the payment page's legal checkbox under the CTA bar was "found" by scrollToFind and the
- * tap landed on the bar) — but Chrome still projects it into the a11y tree, so the merge needs its
- * id/label to drop that projection.
- */
 object WebLayout {
 
-    /**
-     * Element-extraction JS. Returns {"iw": innerWidth, "ih": innerHeight, "sy": scrollY,
-     * "sh": document scrollHeight, "rs": readyState, "els": [...]}. The scroll geometry feeds
-     * [scrollHint]: only on-screen elements are extracted (like a11y), so the model otherwise has
-     * no way to know a page continues below the fold (실측: a payment page whose only submit
-     * button sat two screens down — the model tapped page titles instead of scrolling).
-     */
+    const val TEXT_LABEL_MAX_CHARS = 80
+
+    private const val TEXT_TAG = "text"
+    private const val ID_ASSIGNED_AT_MERGE = -1
+
     val EXTRACT_JS: String = """
         (() => {
           const SEL = 'a,button,input,select,textarea,label,[onclick],[role=button],[role=link],' +
@@ -131,7 +110,7 @@ object WebLayout {
             if (host && firstLine(host.innerText) === own) continue;
             const hidden = covered(e);
             if (!hidden) shown++;
-            texts.push({ label: own.slice(0, 80), attrId: e.id || null, tag: 'text', type: null,
+            texts.push({ label: own.slice(0, $TEXT_LABEL_MAX_CHARS), attrId: e.id || null, tag: 'text', type: null,
                          role: null, rect: box || rectOf(e), hidden,
                          state: { checked: false, selected: false, disabled: false, focused: false } });
           }
@@ -141,8 +120,6 @@ object WebLayout {
                                   rs: document.readyState, els: els.concat(texts) });
         })()
     """.trimIndent()
-
-    // ---------------------------------------------------------------- parse
 
     data class WebRect(val x: Double, val y: Double, val width: Double, val height: Double)
 
@@ -156,130 +133,111 @@ object WebLayout {
         val checked: Boolean,
         val disabled: Boolean,
         val focused: Boolean,
-        /** aria-selected — web tabs/options use this where native uses "selected". */
         val selected: Boolean = false,
-        /** In the viewport but covered by another element: kept for projection dedup, not shown. */
-        val hidden: Boolean = false,
+        val coveredByAnother: Boolean = false,
     )
 
     data class WebPage(
         val innerWidth: Int,
         val elements: List<WebElement>,
-        /** Viewport height, document scroll offset and total scroll height, in CSS px (0 = unknown). */
         val innerHeight: Int = 0,
         val scrollY: Int = 0,
         val scrollHeight: Int = 0,
     )
 
-    /**
-     * Content-independent note telling the model the page extends past the viewport, or null when
-     * it fits (or geometry is unknown). Measured in screens so it reads the same at every dpr.
-     */
     fun scrollHint(page: WebPage): String? {
-        val o = overflow(page) ?: return null
-        val ih = o.viewportPx
+        val viewportPx = page.innerHeight.takeIf { it > 0 } ?: return null
+        val negligibleOverflowPx = viewportPx / 10
+        val belowPx = page.scrollHeight - page.scrollY - viewportPx
+        val abovePx = page.scrollY
         val parts = buildList {
-            if (o.below) add("${screens(o.belowPx, ih)} below")
-            if (o.above) add("${screens(o.abovePx, ih)} above")
+            if (belowPx > negligibleOverflowPx) add("${screens(belowPx, viewportPx)} below")
+            if (abovePx > negligibleOverflowPx) add("${screens(abovePx, viewportPx)} above")
         }
         if (parts.isEmpty()) return null
         return "the web page continues past the viewport (${parts.joinToString(", ")})"
     }
 
-    /** Page extent past the viewport; null when the geometry is unknown (older fixtures). */
-    fun overflow(page: WebPage): WebOverflow? {
-        val ih = page.innerHeight.takeIf { it > 0 } ?: return null
-        return WebOverflow(belowPx = page.scrollHeight - page.scrollY - ih, abovePx = page.scrollY, viewportPx = ih)
-    }
-
-    private fun screens(px: Int, ih: Int): String {
-        val n = px.toDouble() / ih
-        if (n < 1) return "less than 1 screen"
-        val rounded = String.format(java.util.Locale.ROOT, "%.1f", n)
+    private fun screens(px: Int, viewportPx: Int): String {
+        val screens = px.toDouble() / viewportPx
+        if (screens < 1) return "less than 1 screen"
+        val rounded = String.format(Locale.ROOT, "%.1f", screens)
         return "about $rounded screen" + if (rounded.substringBefore('.').toInt() >= 2) "s" else ""
     }
 
-    /** Parse the EXTRACT_JS result string. Null on malformed input (observation failure). */
     fun parsePage(value: String): WebPage? {
-        val o = runCatching { json.parseToJsonElement(value) }.getOrNull() as? JsonObject ?: return null
-        val iw = o["iw"]?.jsonPrimitive?.intOrNull ?: return null
-        val els = (o["els"] as? JsonArray)?.mapNotNull { el ->
-            val e = el as? JsonObject ?: return@mapNotNull null
-            val r = e["rect"] as? JsonObject ?: return@mapNotNull null
-            val rect = WebRect(
-                r["x"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
-                r["y"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
-                r["width"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
-                r["height"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
-            )
-            val st = e["state"] as? JsonObject
-            WebElement(
-                label = e["label"]?.jsonPrimitive?.contentOrNull,
-                attrId = e["attrId"]?.jsonPrimitive?.contentOrNull,
-                tag = e["tag"]?.jsonPrimitive?.contentOrNull ?: "div",
-                type = e["type"]?.jsonPrimitive?.contentOrNull,
-                role = e["role"]?.jsonPrimitive?.contentOrNull,
-                rect = rect,
-                checked = st?.get("checked")?.jsonPrimitive?.booleanOrNull == true,
-                disabled = st?.get("disabled")?.jsonPrimitive?.booleanOrNull == true,
-                focused = st?.get("focused")?.jsonPrimitive?.booleanOrNull == true,
-                selected = st?.get("selected")?.jsonPrimitive?.booleanOrNull == true,
-                hidden = e["hidden"]?.jsonPrimitive?.booleanOrNull == true,
-            )
-        } ?: emptyList()
+        val page = runCatching { json.parseToJsonElement(value) }.getOrNull() as? JsonObject ?: return null
+        val innerWidth = page["iw"]?.jsonPrimitive?.intOrNull ?: return null
         return WebPage(
-            iw, els,
-            innerHeight = o["ih"]?.jsonPrimitive?.intOrNull ?: 0,
-            scrollY = o["sy"]?.jsonPrimitive?.intOrNull ?: 0,
-            scrollHeight = o["sh"]?.jsonPrimitive?.intOrNull ?: 0,
+            innerWidth,
+            elements = (page["els"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::parseElement) } ?: emptyList(),
+            innerHeight = page["ih"]?.jsonPrimitive?.intOrNull ?: 0,
+            scrollY = page["sy"]?.jsonPrimitive?.intOrNull ?: 0,
+            scrollHeight = page["sh"]?.jsonPrimitive?.intOrNull ?: 0,
         )
     }
 
-    // ---------------------------------------------------------------- convert
+    private fun parseElement(element: JsonObject): WebElement? {
+        val rect = (element["rect"] as? JsonObject)?.let(::parseRect) ?: return null
+        val state = element["state"] as? JsonObject
+        fun isOn(flag: String) = state?.get(flag)?.jsonPrimitive?.booleanOrNull == true
+        return WebElement(
+            label = element["label"]?.jsonPrimitive?.contentOrNull,
+            attrId = element["attrId"]?.jsonPrimitive?.contentOrNull,
+            tag = element["tag"]?.jsonPrimitive?.contentOrNull ?: "div",
+            type = element["type"]?.jsonPrimitive?.contentOrNull,
+            role = element["role"]?.jsonPrimitive?.contentOrNull,
+            rect = rect,
+            checked = isOn("checked"),
+            disabled = isOn("disabled"),
+            focused = isOn("focused"),
+            selected = isOn("selected"),
+            coveredByAnother = element["hidden"]?.jsonPrimitive?.booleanOrNull == true,
+        )
+    }
 
-    /**
-     * Convert extracted web elements into screen-space [LogicalElement]s. CSS px map to
-     * physical px via `scale = webviewRect.width / innerWidth` (validated: scale == dpr),
-     * offset by the WebView's on-screen origin. Ids are placeholders — the merge step
-     * re-sorts and re-assigns them. Hidden (covered) elements are left out.
-     */
+    private fun parseRect(rect: JsonObject): WebRect? {
+        fun side(key: String) = rect[key]?.jsonPrimitive?.doubleOrNull
+        return WebRect(side("x") ?: return null, side("y") ?: return null, side("width") ?: return null, side("height") ?: return null)
+    }
+
     fun toLogicalElements(page: WebPage, webviewRect: Bounds): List<LogicalElement> {
         if (page.innerWidth <= 0) return emptyList()
-        val scale = webviewRect.width.toDouble() / page.innerWidth
-        return page.elements.filter { !it.hidden }.map { e ->
-            val x0 = webviewRect.x0 + (e.rect.x * scale).roundToInt()
-            val y0 = webviewRect.y0 + (e.rect.y * scale).roundToInt()
-            val x1 = webviewRect.x0 + ((e.rect.x + e.rect.width) * scale).roundToInt()
-            val y1 = webviewRect.y0 + ((e.rect.y + e.rect.height) * scale).roundToInt()
+        val physicalPxPerCssPx = webviewRect.width.toDouble() / page.innerWidth
+        fun onScreen(css: WebRect) = Bounds(
+            webviewRect.x0 + (css.x * physicalPxPerCssPx).roundToInt(),
+            webviewRect.y0 + (css.y * physicalPxPerCssPx).roundToInt(),
+            webviewRect.x0 + ((css.x + css.width) * physicalPxPerCssPx).roundToInt(),
+            webviewRect.y0 + ((css.y + css.height) * physicalPxPerCssPx).roundToInt(),
+        )
+        return page.elements.filter { !it.coveredByAnother }.map { element ->
+            val bounds = onScreen(element.rect)
             LogicalElement(
-                id = -1,
-                label = e.label,
-                resourceId = e.attrId,
-                interactions = interactionsOf(e),
-                state = statesOf(e),
-                kind = if (e.tag == "text") "label" else null,
-                center = Point((x0 + x1) / 2, (y0 + y1) / 2),
-                bounds = Bounds(x0, y0, x1, y1),
+                id = ID_ASSIGNED_AT_MERGE,
+                label = element.label,
+                resourceId = element.attrId,
+                interactions = interactionsOf(element),
+                state = statesOf(element),
+                kind = if (element.tag == TEXT_TAG) LogicalElement.KIND_LABEL else null,
+                center = Point(bounds.centerX, bounds.centerY),
+                bounds = bounds,
                 origin = Origin.WEB,
             )
         }
     }
 
-    /** tag/type/role -> interactions, mirroring the native vocabulary. disabled drops clickable. */
     internal fun interactionsOf(e: WebElement): List<String> {
-        val out = mutableListOf<String>()
         val checkable = e.type == "radio" || e.type == "checkbox" ||
             e.role in setOf("checkbox", "radio", "switch")
         val typable = (e.tag == "input" && e.type !in setOf("radio", "checkbox", "submit", "button")) ||
             e.tag == "textarea"
-        when {
-            e.tag == "text" -> {}
-            checkable -> { out += "clickable"; out += "checkable" }
-            typable -> { out += "clickable"; out += "focusable" }
-            else -> out += "clickable" // a, button, select, [onclick], remaining roles, pointer hosts
+        val interactions = when {
+            e.tag == TEXT_TAG -> emptyList()
+            checkable -> listOf("clickable", "checkable")
+            typable -> listOf("clickable", "focusable")
+            else -> listOf("clickable")
         }
-        if (e.disabled) out.remove("clickable")
-        return out
+        return if (e.disabled) interactions - "clickable" else interactions
     }
 
     internal fun statesOf(e: WebElement): List<String> = buildList {

@@ -9,7 +9,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Fixtures below are captured from a real emulator during the M0 spike. */
 class CdpClientParseTest {
 
     private val procNetUnix = """
@@ -25,7 +24,6 @@ class CdpClientParseTest {
         assertEquals(listOf("webview_devtools_remote_8716"), CdpClient.parseWebViewSockets(procNetUnix))
     }
 
-    // Real GET /json body (spike): description is a nested JSON *string*.
     private val pagesJson = """
         [ {
            "description": "{\"attached\":true,\"empty\":false,\"height\":1072,\"never_attached\":false,\"screenX\":0,\"screenY\":160,\"visible\":true,\"width\":720}",
@@ -45,11 +43,10 @@ class CdpClientParseTest {
     @Test
     fun `parses page targets with rect and visibility from description`() {
         val targets = CdpClient.parseTargets(pagesJson, localPort = 40123)
-        assertEquals(1, targets.size) // service_worker dropped
+        assertEquals(1, targets.size, "the service_worker target is dropped")
         val t = targets[0]
         assertEquals("A7F394D9", t.id)
-        // ws url is rebuilt against OUR forwarded port, not the advertised one
-        assertEquals("ws://localhost:40123/devtools/page/A7F394D9", t.webSocketUrl)
+        assertEquals("ws://localhost:40123/devtools/page/A7F394D9", t.webSocketUrl, "rebuilt against the forwarded port, not the advertised one")
         assertEquals(Bounds(0, 160, 720, 1232), t.rect)
         assertEquals(true, t.visible)
         assertEquals(true, t.attached)
@@ -63,7 +60,6 @@ class CdpClientParseTest {
         assertNull(targets[0].visible)
     }
 
-    // ------------------------------------------------------------ evaluate reply
 
     private fun reply(s: String) = json.parseToJsonElement(s).jsonObject
 
@@ -82,5 +78,4 @@ class CdpClientParseTest {
         assertTrue(r.reason.contains("ReferenceError"))
         assertIs<CdpClient.Eval.Failed>(CdpClient.parseEvalReply(reply("""{"id":1,"result":{"result":{"type":"undefined"}}}""")), "undefined result")
     }
-
 }
