@@ -302,10 +302,18 @@ class AdbOps(
      *
      * A process another than the one before counts as killed, not only none: a scheduled job may start the
      * app's process again the moment it dies, before anyone returns to it (seen with stone's datatransport job).
+     *
+     * The recent apps are the launcher's, and what its key does twice in a row is the launcher's to decide. Where
+     * that does not bring the app to the front, its task is asked for by id — `am task focus <id>`, the system's
+     * own "this task to the front", with no launcher in it: the same task, restored in a new process, as from the
+     * recent apps (Pixel launcher on API 35 and One UI 8 on a Galaxy S24+, 2026-12-09: both ways came back on the
+     * same screen every time). The id is read while the app is still in front. The command is not in `am help`
+     * and an OS without it answers with an error, which leaves the app where the recent apps left it.
      */
     override fun evictAndReturn(app: String): String? {
         val before = pids(app)
         if (before.isEmpty()) return "the app is not running"
+        val task = resumedTask(resumed(), app)
         key("KEYCODE_HOME")
         // a process is the background's a moment after Home, and `am kill` passes over one that is not yet
         val deadline = System.currentTimeMillis() + EVICT_TIMEOUT_MS
@@ -320,16 +328,27 @@ class AdbOps(
         Thread.sleep(RECENTS_OPEN_MS)
         key("KEYCODE_APP_SWITCH")
         val backBy = System.currentTimeMillis() + BACK_IN_FRONT_TIMEOUT_MS
-        var front = inFront(app)
-        while (!front && System.currentTimeMillis() < backBy) {
-            Thread.sleep(EVICT_POLL_MS)
-            front = inFront(app)
+        // with a task to ask for, the recent apps get a part of the wait and the task the rest
+        var front = inFrontBy(app, if (task != null) System.currentTimeMillis() + RECENTS_RETURN_MS else backBy)
+        if (!front && task != null) {
+            runCatching { runProcess(adb("shell", "am", "task", "focus", task.toString())) }
+            front = inFrontBy(app, backBy)
         }
         return when {
             !killed -> "its process was still running after `am kill` in the background (pid ${before.joinToString(" ")}) — something keeps it out of the background, a foreground service for one"
-            !front -> "the app did not come back to the front from the recent apps"
+            !front -> "the app did not come back to the front from the recent apps" + if (task != null) ", nor when its task was asked for (`am task focus $task`)" else ""
             else -> null
         }
+    }
+
+    /** Polls until [app] is in front or [deadline] (epoch ms) has passed; whether it is. */
+    private fun inFrontBy(app: String, deadline: Long): Boolean {
+        var front = inFront(app)
+        while (!front && System.currentTimeMillis() < deadline) {
+            Thread.sleep(EVICT_POLL_MS)
+            front = inFront(app)
+        }
+        return front
     }
 
     private fun key(code: String) { runProcess(adb("shell", "input", "keyevent", code)) }
@@ -338,8 +357,10 @@ class AdbOps(
     private fun pids(app: String): Set<String> =
         runProcess(adb("shell", "pidof $app || true")).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.toSet()
 
-    private fun inFront(app: String): Boolean =
-        resumedPackage(runProcess(adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity' || true"))) == app
+    private fun inFront(app: String): Boolean = resumedPackage(resumed()) == app
+
+    /** The `ResumedActivity` lines of `dumpsys activity activities` ([resumedPackage], [resumedTask]). */
+    private fun resumed(): String = runProcess(adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity' || true"))
 
     override fun screenshot(dest: File): Boolean =
         runToFile(adb("exec-out", "screencap", "-p"), dest, SCREENCAP_TIMEOUT_MS) == null
@@ -549,6 +570,8 @@ class AdbOps(
         /** Between the two presses of the recent-apps key: the first has to have opened them (0.8s and 1.5s both returned, measured). */
         const val RECENTS_OPEN_MS = 800L
         const val BACK_IN_FRONT_TIMEOUT_MS = 10_000L
+        /** How long the recent apps have to bring the app back before its task is asked for by id. */
+        const val RECENTS_RETURN_MS = 4_000L
 
         /**
          * The package whose activity is resumed in front, from the `ResumedActivity` lines of `dumpsys activity
@@ -559,6 +582,16 @@ class AdbOps(
             val lines = dump.lines()
             val line = lines.firstOrNull { "topResumedActivity" in it } ?: lines.firstOrNull { "ResumedActivity" in it } ?: return null
             return Regex("ActivityRecord\\{\\S+ \\S+ ([^/\\s]+)/").find(line)?.groupValues?.get(1)
+        }
+
+        /**
+         * The id of the task [app] is in front in, from the same lines (`… com.x/.Main t461}` → 461); null when
+         * the activity in front is not [app]'s, or the line names no task.
+         */
+        fun resumedTask(dump: String, app: String): Int? {
+            val lines = dump.lines()
+            val line = lines.firstOrNull { "topResumedActivity" in it } ?: lines.firstOrNull { "ResumedActivity" in it } ?: return null
+            return Regex("ActivityRecord\\{\\S+ \\S+ ${Regex.escape(app)}/\\S+ t(\\d+)\\}").find(line)?.groupValues?.get(1)?.toIntOrNull()
         }
 
         /**
