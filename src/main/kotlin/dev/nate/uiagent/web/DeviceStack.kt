@@ -7,6 +7,7 @@ import dev.nate.uiagent.device.AdbDevice
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceMeter
+import dev.nate.uiagent.device.LayoutServerOverAdb
 
 class DeviceStack(
     app: String?,
@@ -25,6 +26,7 @@ class DeviceStack(
                 onCommand = { argv -> trace.event("exec") { it["argv"] = argv.joinToString(" ") } },
                 onIdleRefused = meter::idleRefused,
                 serial = serial,
+                layoutServer = LayoutServerOverAdb(serial ?: System.getenv("ANDROID_SERIAL")),
             ),
             cdp,
             app,

@@ -1,5 +1,6 @@
 package dev.nate.uiagent.device
 
+import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.ProcessFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,5 +122,95 @@ class AdbDeviceTest {
     fun `blank output after every retry still yields an empty layout (pre-16406183 behaviour)`() {
         val device = adbDevice { "" }
         assertTrue(device.observe().elements.isEmpty())
+    }
+
+    private val okButton = ServerNode(text = "확인", interactions = listOf("clickable"), bounds = Bounds(0, 0, 10, 10))
+    private fun answer(status: ServerLayout.Status = ServerLayout.Status.SUCCESS, vararg roots: ServerNode = arrayOf(okButton)) =
+        ServerLayout(status, roots.map { ServerWindow(isApplication = true, layer = 0, active = true, root = it) })
+
+    private fun deviceWith(server: LayoutServer, onIdleRefused: (Long) -> Unit = {}, cli: (List<String>) -> String = { dump }) =
+        AdbDevice(onCommand = calls::add, retryDelayMs = 0, onIdleRefused = onIdleRefused, layoutServer = server, run = cli)
+
+    @Test
+    fun `the layout is read from the server on the device, without starting the CLI`() {
+        val waits = mutableListOf<Boolean>()
+        val device = deviceWith({ waitForIdle -> waits += waitForIdle; answer() }, cli = { error("the CLI was started: $it") })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals("확인", device.observeWithoutIdleWait().elements.single().label)
+        assertEquals(listOf(true, false), waits)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("layout-server", "layout", "--no-idle")), calls)
+    }
+
+    @Test
+    fun `when the server cannot be reached the CLI reads the layout, and the server is tried again next time`() {
+        var up = false
+        val device = deviceWith({ if (up) answer() else throw java.io.IOException("closed") })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("android", "layout")), calls)
+
+        up = true
+        calls.clear()
+        device.observe()
+        assertEquals(listOf(listOf("layout-server", "layout")), calls)
+    }
+
+    @Test
+    fun `a server that failed three reads in a row is left alone`() {
+        var asked = 0
+        val device = deviceWith({ asked++; throw java.io.IOException("closed") })
+
+        repeat(5) { device.observe() }
+
+        assertEquals(3, asked)
+    }
+
+    @Test
+    fun `a read that worked forgets the failures before it`() {
+        var asked = 0
+        val device = deviceWith({ asked++; if (asked % 3 == 0) answer() else throw java.io.IOException("closed") })
+
+        repeat(9) { device.observe() }
+
+        assertEquals(9, asked)
+    }
+
+    @Test
+    fun `a server that refuses the idle wait is asked again without it, until the next gesture`() {
+        var refused = 0
+        val waits = mutableListOf<Boolean>()
+        val device = deviceWith(
+            { waitForIdle -> waits += waitForIdle; if (waitForIdle) answer(ServerLayout.Status.NO_IDLE) else answer() },
+            onIdleRefused = { refused++ },
+            cli = { argv -> if (argv.first() == "adb") "" else error("the CLI was started: $argv") },
+        )
+
+        assertEquals("확인", device.observe().elements.single().label)
+        device.observe()
+        assertEquals(listOf(true, false, false), waits)
+        assertEquals(1, refused)
+
+        device.tap(1, 1)
+        device.observe()
+        assertEquals(listOf(true, false, false, true, false), waits)
+    }
+
+    @Test
+    fun `a screen the server finds nothing on goes to the CLI, and does not count against the server`() {
+        var asked = 0
+        val device = deviceWith({ asked++; answer(roots = arrayOf(ServerNode(bounds = Bounds(0, 0, 10, 10)))) })
+
+        repeat(4) { assertEquals("확인", device.observe().elements.single().label) }
+
+        assertEquals(4, asked)
+    }
+
+    @Test
+    fun `a server with no root to give goes to the CLI`() {
+        val device = deviceWith({ answer(ServerLayout.Status.NO_ROOT) })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("android", "layout")), calls)
     }
 }
