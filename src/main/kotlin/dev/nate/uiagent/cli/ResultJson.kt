@@ -61,12 +61,12 @@ object ResultJson {
 
     /** What the runner does not know about the scenario: where it lives and who owns it. */
     data class Meta(
-        /** Scenario directory relative to `.simul/scenarios/` ("" at the root). */
+        /** Scenario directory as its path from the screen's name ("" at the root of a tree). */
         val feature: String,
         /** Markdown file stem — the scenario's identity across runs (`billing/coupon.md` → `coupon`). */
         val name: String,
         val state: String?,
-        /** `billing/coupon.md`, relative to `.simul/scenarios/`. */
+        /** `billing/coupon.md`: the file's path from the scenario tree it is in — a module's `src/simulTest/`. */
         val file: String,
         val title: String,
         val owner: String?,
@@ -88,6 +88,10 @@ object ResultJson {
         val modeData: Map<String, String> = emptyMap(),
         /** This is one of the runs of a file that runs in each mode ([Scenario.perMode]): [state] is the mode. */
         val perMode: Boolean = false,
+        /** Where [file] is from the app's root (`feature/my/src/simulTest/billing/coupon.md`) — what the report shows as the place to open. */
+        val source: String? = null,
+        /** The same for the files of the checks its sections hand over to ([Scenario.Section.from]), by that path. */
+        val sources: Map<String, String> = emptyMap(),
     )
 
     /**
@@ -130,6 +134,7 @@ object ResultJson {
             put("name", meta.name)
             put("state", meta.state?.let(::JsonPrimitive) ?: JsonNull)
             put("file", meta.file)
+            meta.source?.let { put("source", it) }
             put("owner", meta.owner?.let(::JsonPrimitive) ?: JsonNull)
             put("description", meta.description)
             if (meta.mentions.isNotEmpty()) put("mentions", buildJsonArray { meta.mentions.forEach { add(JsonPrimitive(it)) } })
@@ -185,6 +190,20 @@ object ResultJson {
                 }
             } ?: JsonNull)
             r.llm?.let { put("llm", llmJson(it)) }
+            // a way in's replay: whether its screen came back after the app was killed in the background
+            r.restore?.let { rs ->
+                put("restore", buildJsonObject {
+                    put("status", if (rs.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else rs.status.name)
+                    rs.reason?.let { put("reason", it) }
+                    put("started_ms", rs.startedMs)
+                    put("duration_ms", rs.durationMs)
+                    put("video_ms", videoMs(r.startedAtMs + rs.startedMs)?.let(::JsonPrimitive) ?: JsonNull)
+                    put("evidence_expected", buildJsonArray { rs.expected.forEach { add(JsonPrimitive(it)) } })
+                    if (rs.missing.isNotEmpty()) put("evidence_missing", buildJsonArray { rs.missing.forEach { add(JsonPrimitive(it)) } })
+                    rs.screenshot?.let { put("screenshot", it) }
+                    if (rs.screen.isNotEmpty()) put("screen", buildJsonArray { rs.screen.forEach { add(JsonPrimitive(it)) } })
+                })
+            }
             events[0]?.let { put("setup_events", eventsJson(it)) }
             // the scenario's `## title` sections in the order they ran (file order) — absent without them
             if (r.sections.isNotEmpty()) put("sections", buildJsonArray {
@@ -195,7 +214,7 @@ object ResultJson {
                         if (sec.preparation) put("preparation", true)
                         if (sec.mentions.isNotEmpty()) put("mentions", buildJsonArray { sec.mentions.forEach { add(JsonPrimitive(it)) } })
                         // what a check of another screen was handed by the section before it
-                        sec.from?.let { put("file", it) }
+                        sec.from?.let { put("file", it); meta.sources[it]?.let { at -> put("source", at) } }
                         if (sec.given.isNotEmpty()) put("given", buildJsonObject { sec.given.forEach { (k, v) -> put(k, fillValues(v, r.values)) } })
                         // the section's own `setup:` — where and as whom it started when that was not as the scenario does
                         sec.open?.deeplink?.let { put("deeplink", it) }
@@ -272,6 +291,8 @@ object ResultJson {
         val file: String,
         val owner: String?,
         val description: String,
+        /** Where [file] is from the app's root; null in a result written before a scenario could be outside `.simul/scenarios/`. */
+        val source: String? = null,
         /** The screens [description] mentions (`@화면`). */
         val mentions: List<String> = emptyList(),
         /** What the scenario's screen and the screens above it are made of (their `_screen.md`), by screen. */
@@ -306,6 +327,8 @@ object ResultJson {
         /** OS of the device this ran on ("API 35"), and of the one its trace was recorded on; null where not recorded. */
         val os: String? = null,
         val traceOs: String? = null,
+        /** A way in's replay: whether its screen came back after the app was killed in the background; null where that was not asked. */
+        val restore: Restore? = null,
     ) {
         /** "API 37" when this replayed a trace recorded on another OS version than the device it ran on; null otherwise. */
         val recordedOnOtherOs: String? get() = traceOs?.takeIf { mode == "replay" && os != null && it != os }
@@ -319,6 +342,26 @@ object ResultJson {
         fun sectionOf(n: Int): Section? = sections.firstOrNull { n in it.from..it.to }
         /** The sections that test something — all but the preparation — in the order they ran. */
         val tests: List<Section> get() = sections.filterNot { it.preparation }
+    }
+
+    /**
+     * Whether the screen a way in ended on came back after the app was killed in the background and reopened
+     * ([RestoreReport]). [status] is PASSED, FAILED — [missing] of [expected] never showed again, [screen] was there
+     * instead — or [NOT_TRIED], with why in [reason]: the kill or the way back did not happen, which is not the app's.
+     */
+    data class Restore(
+        val status: String, val reason: String?, val videoMs: Long?, val durationMs: Long,
+        val expected: List<String> = emptyList(), val missing: List<String> = emptyList(),
+        val screenshot: String? = null, val screen: List<String> = emptyList(),
+        /** When it began, millis since the scenario started. */
+        val startedMs: Long = 0,
+    ) {
+        val failed get() = status == "FAILED"
+        companion object {
+            const val NOT_TRIED = "NOT_TRIED"
+            /** The [Step.mode] of the row a scenario's page draws for it ([SiteKit.withRestore]): not a step of the scenario. */
+            const val STEP_MODE = "restore"
+        }
     }
 
     /**
@@ -339,6 +382,8 @@ object ResultJson {
         val given: Map<String, String> = emptyMap(),
         /** The file that check is written in, under the scenarios directory — the section is called by it; null for a section of the scenario's own file. */
         val file: String? = null,
+        /** Where that file is from the app's root; null in a result written before a scenario could be outside `.simul/scenarios/`. */
+        val source: String? = null,
     ) {
         /** What the section is called where it is read: a check of another screen by the path of its file, as a screen is (`프로필 › 활동 › 평가 › 새 평가`). */
         val name: String get() = if (file != null) title.replace("/", " › ") else title
@@ -417,6 +462,7 @@ object ResultJson {
             name = o.str("name") ?: o.str("scenario") ?: "",
             state = o.str("state"),
             file = o.str("file") ?: "",
+            source = o.str("source"),
             owner = o.str("owner"),
             description = o.str("description") ?: "",
             mentions = o.strList("mentions"),
@@ -479,12 +525,16 @@ object ResultJson {
                 )
             } ?: emptyList(),
             setupEvents = events(o, "setup_events"),
+            restore = o.obj("restore")?.let { rs ->
+                Restore(rs.str("status") ?: Restore.NOT_TRIED, rs.str("reason"), rs.long("video_ms"), rs.long("duration_ms") ?: 0,
+                    rs.strList("evidence_expected"), rs.strList("evidence_missing"), rs.str("screenshot"), rs.strList("screen"), rs.long("started_ms") ?: 0)
+            },
             setup = o.obj("setup")?.let { s -> Setup(s.str("deeplink"), s.bool("launch") == true, s.str("app_state"), s.str("via"), s.str("mode")) },
             sections = o.arr("sections")?.mapNotNull { el ->
                 val sec = el as? JsonObject ?: return@mapNotNull null
                 Section(sec.str("title") ?: return@mapNotNull null, sec.str("description") ?: "", sec.bool("preparation") == true,
                     sec.str("status") ?: "SKIPPED", sec.int("from") ?: 0, sec.int("to") ?: 0, sec.str("deeplink"), sec.str("entry"), sec.str("app_state"), sec.strList("mentions"),
-                    sec.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(), sec.str("file"))
+                    sec.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(), sec.str("file"), sec.str("source"))
             } ?: emptyList(),
         )
     }

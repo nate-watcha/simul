@@ -15,8 +15,8 @@ class CliProjectTest {
 
     private fun makeProject(): File {
         val root = tempDir()
-        File(root, ".simul/scenarios/subscription").mkdirs()
-        File(root, ".simul/config.yaml").writeText(
+        File(root, "app/src/simulTest/subscription").mkdirs()
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText(
             """
             agentVersion: ">=0.2"
             app: com.example.app
@@ -27,7 +27,7 @@ class CliProjectTest {
               scrollLimit: 3
             """.trimIndent()
         )
-        File(root, ".simul/scenarios/subscription/browse-greenbook.md").writeText(
+        File(root, "app/src/simulTest/subscription/browse-greenbook.md").writeText(
             """
             ---
             name: browse-greenbook
@@ -89,7 +89,7 @@ class CliProjectTest {
     @Test
     fun `version requirement above the binary warns`() {
         val root = makeProject()
-        File(root, ".simul/config.yaml").writeText("agentVersion: \">=9.9\"\n")
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("agentVersion: \">=9.9\"\n")
         val p = SimulProject.find(root)!!
         assertNotNull(p.versionWarning())
     }
@@ -98,7 +98,7 @@ class CliProjectTest {
 
     private fun statefulProject(): File {
         val root = makeProject()
-        File(root, ".simul/scenarios/billing/play-from-detail.md").apply { parentFile.mkdirs() }.writeText(
+        File(root, "app/src/simulTest/billing/play-from-detail.md").apply { parentFile.mkdirs() }.writeText(
             """
             ---
             name: play-from-detail
@@ -124,10 +124,10 @@ class CliProjectTest {
         val variants = p.scenarioVariants().filter { it.first == md }.map { it.second }
         assertEquals(listOf("play-from-detail@member", "play-from-detail@nosub", "play-from-detail@guest"), variants.map { it.name })
         assertEquals(
-            File(p.scenariosDir, "billing/play-from-detail@member.trace.json"),
+            File(p.tracesDir, "billing/play-from-detail@member.trace.json"),
             p.traceFileFor(md, variants[0]),
         )
-        assertEquals(File(p.scenariosDir, "billing/play-from-detail.trace.json"), p.traceFileFor(md), "stateless naming is unchanged")
+        assertEquals(File(p.tracesDir, "billing/play-from-detail.trace.json"), p.traceFileFor(md), "stateless naming is unchanged")
         assertEquals("billing/play-from-detail.md@member", scenarioPath(p, md, variants[0]))
         assertEquals("billing/play-from-detail@member.trace.json", traceRelPath("billing/play-from-detail.md@member"))
         assertEquals("checkout/coupon.trace.json", traceRelPath("checkout/coupon.md"))
@@ -151,25 +151,45 @@ class CliProjectTest {
     @Test
     fun `a trace file names the one run it is the trace of`() {
         val root = statefulProject()
-        val dir = File(root, ".simul/scenarios")
+        val dir = File(root, "app/src/simulTest/traces")
         listOf("billing/play-from-detail@nosub", "billing/play-from-detail", "billing/gone", "subscription/browse-greenbook")
-            .forEach { File(dir, "$it.trace.json").writeText("{}") }
+            .forEach { File(dir, "$it.trace.json").apply { parentFile.mkdirs() }.writeText("{}") }
 
+        // as git lists it from the repository's root, or as a path under traces/
         val text = captureStdout {
-            assertEquals(0, cliMain(arrayOf("run", ".simul/scenarios/billing/play-from-detail@nosub.trace.json", "subscription/browse-greenbook.trace.json", "--dry-run"), root))
+            assertEquals(0, cliMain(arrayOf("run", "app/src/simulTest/traces/billing/play-from-detail@nosub.trace.json", "subscription/browse-greenbook.trace.json", "--dry-run"), root))
         }
         assertTrue("play-from-detail@nosub (billing/play-from-detail.md@nosub)" in text && "browse-greenbook (subscription/browse-greenbook.md)" in text, text)
         assertTrue("play-from-detail@member" !in text && "play-from-detail@guest" !in text, "the other states are not this trace's\n$text")
+        assertTrue("mode: replay  trace: ok" in text, "the trace under traces/ is the scenario's\n$text")
+        assertContains(text, "note: traces with no scenario at their path")
+        assertTrue("  app/src/simulTest/traces/billing/gone.trace.json" in text && "  app/src/simulTest/traces/billing/play-from-detail" !in text, "the one whose scenario file is not there\n$text")
 
         assertEquals(2, cliMain(arrayOf("run", "billing/play-from-detail.trace.json", "--dry-run"), root), "a stateless trace beside a `states:` scenario is nobody's")
         assertEquals(2, cliMain(arrayOf("run", "billing/gone.trace.json", "--dry-run"), root), "a trace whose scenario is gone")
         assertEquals(2, reportCommand(listOf("billing/play-from-detail@nosub.trace.json", "billing/play-from-detail.md"), root), "record or replay-only, not both in one report")
     }
 
+    private val recorded = TraceFile("t", AGENT_VERSION, null, emptyList())
+
+    @Test
+    fun `a recording puts the trace under traces, at the scenario's path`() {
+        val root = makeProject()
+        val p = SimulProject.find(root)!!
+        val md = p.scenarios().single()
+        val kept = p.keepTrace(md, p.load(md), recorded)
+        assertEquals(File(p.tracesDir, "subscription/browse-greenbook.trace.json"), kept)
+        assertEquals(listOf("browse-greenbook.md"), md.parentFile.list()!!.toList(), "the scenario's directory holds what people wrote")
+        assertEquals(kept, p.traceFileFor(md))
+        assertEquals(md.absoluteFile to null, p.scenarioOfTrace(kept))
+        assertEquals(emptyList(), p.strayTraces())
+        assertTrue("trace=ok" in captureStdout { assertEquals(0, cliMain(arrayOf("list"), root)) })
+    }
+
     @Test
     fun `a broken scenario file fails the batch with its reason instead of crashing`() {
         val root = statefulProject()
-        File(root, ".simul/scenarios/bad.md").writeText("---\nname: bad\n---\n1. Tap \"a\"\n   :: member → \"b\"\n")
+        File(root, "app/src/simulTest/bad.md").writeText("---\nname: bad\n---\n1. Tap \"a\"\n   :: member → \"b\"\n")
         assertEquals(2, cliMain(arrayOf("run", "--all", "--dry-run"), root))
         assertEquals(2, cliMain(arrayOf("run", "bad.md", "--dry-run"), root))
     }
@@ -177,7 +197,7 @@ class CliProjectTest {
     @Test
     fun `a scenario beside its screen's way in starts from it, and the way in runs ahead of it`() {
         val root = makeProject()
-        val dir = File(root, ".simul/scenarios/나의왓챠-활동").also { it.mkdirs() }
+        val dir = File(root, "app/src/simulTest/나의왓챠-활동").also { it.mkdirs() }
         File(dir, "_entry.md").writeText("---\nsetup:\n  appState: member\n  deeplink: app://my\n---\n나의 왓챠에서 \"활동\" 탭을 누르면 열린다.\n1. \"활동\" 탭을 누른다\n")
         File(dir, "posters.md").writeText("---\nname: 포스터\n---\n1. \"재혼 황후\" 포스터를 누른다\n")
         File(dir, "empty.md").writeText("---\nname: 빈 계정\nsetup:\n  appState: member-empty\n---\n1. \"아직 평가한 작품이 없어요\"가 보이는지 확인한다\n")
@@ -216,9 +236,9 @@ class CliProjectTest {
     @Test
     fun `mentions are resolved against the project's screens, and a scenario or a section may start from another screen's way in`() {
         val root = makeProject()
-        val activity = File(root, ".simul/scenarios/나의왓챠-활동").also { it.mkdirs() }
+        val activity = File(root, "app/src/simulTest/나의왓챠-활동").also { it.mkdirs() }
         File(activity, "_entry.md").writeText("---\nsetup:\n  appState: member\n  deeplink: app://my\n---\n1. \"활동\" 탭을 누른다\n")
-        val edit = File(root, ".simul/scenarios/프로필 수정").also { it.mkdirs() }
+        val edit = File(root, "app/src/simulTest/프로필 수정").also { it.mkdirs() }
         File(edit, "link.md").writeText("""
             ---
             name: 링크
@@ -240,7 +260,7 @@ class CliProjectTest {
             @나의왓챠-활동의 링크가 바뀌어 있고, @프로필 수정의 입력칸에도 그대로다.
             1. "링크"가 보이는지 확인한다
         """.trimIndent())
-        val issue = File(root, ".simul/scenarios/이슈").also { it.mkdirs() }
+        val issue = File(root, "app/src/simulTest/이슈").also { it.mkdirs() }
         File(issue, "from-activity.md").writeText("---\nname: 활동에서 시작\nsetup:\n  entry: 나의왓챠-활동\n---\n1. 스텝\n")
         val p = SimulProject(root)
 
@@ -266,7 +286,7 @@ class CliProjectTest {
     @Test
     fun `screens nest as directories do - a part starts from the screen's way in, and the screen's own file says what it is made of`() {
         val root = makeProject()
-        val my = File(root, ".simul/scenarios/나의 왓챠")
+        val my = File(root, "app/src/simulTest/나의 왓챠")
         for (d in listOf("프로필 헤더", "홈", "활동", "프로필 수정")) File(my, d).mkdirs()
         File(my, "_entry.md").writeText("---\nsetup:\n  appState: member\n  deeplink: app://my\n---\n1. \"프로필 수정\"이 보이는지 확인한다\n")
         // what the screen is made of, top to bottom: not a scenario
@@ -329,7 +349,7 @@ class CliProjectTest {
     @Test
     fun `a screen in several modes - a file of one mode says so in its name and starts from that mode's way in, a common one from the first mode's`() {
         val root = makeProject()
-        val profile = File(root, ".simul/scenarios/프로필")
+        val profile = File(root, "app/src/simulTest/프로필")
         for (d in listOf("상단 바", "프로필 헤더", "홈/이번 주", "좋아요/좋아한 인물", "취향 매칭")) File(profile, d).mkdirs()
         File(profile, "_screen.md").writeText("---\nmodes: [본인, 타인]\nparts: [상단 바, 프로필 헤더, [취향 매칭, 홈, 좋아요]]\n---\n")
         fun entry(address: String, step: String) = "---\nsetup:\n  appState: member\n  deeplink: $address\n---\n1. $step\n"
@@ -375,9 +395,9 @@ class CliProjectTest {
         assertEquals("프로필/취향 매칭@타인", p.entryOf("프로필/취향 매칭")?.screen, "the only mode it has")
         assertEquals("app://users/1", p.entryOf("프로필/프로필 헤더@타인")?.setup?.deeplink)
 
-        // each file has its trace beside it, and a trace names its file back
+        // each file has its trace at its own path under traces/, and a trace names its file back — as one still beside its scenario does
         val trace = p.traceFileFor(File(profile, "홈/이번 주/헤더@타인.md"))
-        assertEquals("헤더@타인.trace.json", trace.name)
+        assertEquals(File(p.tracesDir, "프로필/홈/이번 주/헤더@타인.trace.json").absoluteFile, trace.absoluteFile)
         assertEquals(File(profile, "홈/이번 주/헤더@타인.md").absoluteFile to null, p.scenarioOfTrace(trace))
         assertEquals("날짜.md" to "member", p.scenarioOfTrace(File(profile, "홈/이번 주/날짜@member.trace.json")).let { it.first.name to it.second })
 
@@ -393,7 +413,7 @@ class CliProjectTest {
         File(profile, "좋아요/빈 계정@타인.md").writeText("1. 스텝\n")
         assertContains(assertFailsWith<IllegalArgumentException> { p.load(File(profile, "좋아요/빈 계정@타인.md")) }.message!!, "has no way in for the mode '타인'")
         File(profile, "좋아요/빈 계정@타인.md").delete()
-        val plain = File(root, ".simul/scenarios/billing").apply { mkdirs() }
+        val plain = File(root, "app/src/simulTest/billing").apply { mkdirs() }
         File(plain, "coupon@타인.md").writeText("1. 스텝\n")
         assertContains(assertFailsWith<IllegalArgumentException> { p.load(File(plain, "coupon@타인.md")) }.message!!, "has a `modes:` line")
         File(profile, "_screen.md").writeText("---\nmodes: 본인, 타인\n---\n")
@@ -403,7 +423,7 @@ class CliProjectTest {
     @Test
     fun `a mode's values - a common file that names one runs once in each mode on that mode's data, with a trace each`() {
         val root = makeProject()
-        val profile = File(root, ".simul/scenarios/프로필")
+        val profile = File(root, "app/src/simulTest/프로필")
         for (d in listOf("프로필 헤더", "홈/취향분석", "좋아요")) File(profile, d).mkdirs()
         File(profile, "_screen.md").writeText("---\nmodes:\n  본인:\n    주인: 구름\n  타인:\n    주인: WATCHA\nparts: [프로필 헤더, [홈, 좋아요]]\n---\n")
         fun entry(address: String, step: String) = "---\nsetup:\n  appState: member\n  deeplink: $address\n---\n1. $step\n"
@@ -450,7 +470,7 @@ class CliProjectTest {
 
         assertEquals(5 + 7, p.scenarioVariants().count { it.first.path.contains("프로필") }, "five ways in, and 1 + 2 + 2 + 1 + 1 runs")
         // a trace names one run; the whole project still lays out
-        p.traceFileFor(headerMd, header[1]).writeText("{}")
+        p.traceFileFor(headerMd, header[1]).apply { parentFile.mkdirs() }.writeText("{}")
         assertEquals(0, cliMain(arrayOf("run", p.traceFileFor(headerMd, header[1]).path, "--dry-run"), root))
         assertEquals(0, cliMain(arrayOf("run", "--all", "--dry-run"), root))
 

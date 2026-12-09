@@ -14,6 +14,8 @@ display:
   sizeClass: small   # small=720x1280@320(360dp) | medium(640dp) | large(1066dp)
 # report:
 #   lang: ko         # the language of the HTML report's own words: en (default) | ko — scenarios are shown as written
+# processDeath: false   # on by default: after a screen's way in is replayed, the app is killed in the background
+#                       # (`am kill`, as the system does for memory) and the screen has to come back — false turns it off
 # context: |         # what the model cannot see on screen — appended to every session's system prompt.
 #   A subscription video app. Guests and non-subscribers may meet a login or subscription
 #   wall on play, library and comments; payment goes to the Google Play sheet.

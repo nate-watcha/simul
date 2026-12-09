@@ -12,6 +12,8 @@ import java.io.File
 data class StatusReport(
     val scenarios: List<ScenarioStatus>,
     val states: List<StateFile>,
+    /** Traces that are no scenario's ([SimulProject.strayTraces]), as a command names them ([SimulProject.traceShown]). */
+    val strayTraces: List<String> = emptyList(),
 )
 
 enum class TraceState {
@@ -52,9 +54,8 @@ data class StateFile(val name: String, val sizeBytes: Long, val modifiedAt: Long
 
 fun collectStatus(project: SimulProject): StatusReport {
     val scenarios = project.scenarioVariants().map { (md, s) ->
-        val traceFile = project.traceFileFor(md, s)
         ScenarioStatus(
-            relPath = md.relativeTo(project.scenariosDir).path,
+            relPath = project.relOf(md),
             name = s.name,
             steps = s.steps.size,
             tags = s.tags,
@@ -67,7 +68,7 @@ fun collectStatus(project: SimulProject): StatusReport {
     val states = (project.statesDir.listFiles { f -> f.isFile && f.extension == "tar" } ?: emptyArray())
         .map { StateFile(it.nameWithoutExtension, it.length(), it.lastModified()) }
         .sortedBy { it.name }
-    return StatusReport(scenarios, states)
+    return StatusReport(scenarios, states, project.strayTraces().map(project::traceShown))
 }
 
 private fun latestRun(reportsDir: File, name: String): LastRun? =
@@ -79,7 +80,7 @@ fun renderStatus(r: StatusReport, now: Long = System.currentTimeMillis(), color:
     fun c(style: (String) -> String, s: String) = if (color) style(s) else s
     val sb = StringBuilder()
     if (r.scenarios.isEmpty()) {
-        sb.appendLine("no scenarios — write one under .simul/scenarios/ (see .claude/skills/simul-scenarios/SKILL.md)")
+        sb.appendLine("no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)")
     } else {
         val pathW = maxOf(8, r.scenarios.maxOf { TuiText.width(it.relPath) })
         val preW = maxOf(5, r.scenarios.maxOf { TuiText.width(it.precondition ?: "-") })
@@ -104,6 +105,11 @@ fun renderStatus(r: StatusReport, now: Long = System.currentTimeMillis(), color:
     sb.append("states: ")
     if (r.states.isEmpty()) sb.append(c(TuiText::dim, "(none — create with `simul state save <name>`)"))
     else sb.append(r.states.joinToString("  ") { "${it.name} (${it.sizeBytes / 1024}KB, ${ago(now - it.modifiedAt)})" })
+    if (r.strayTraces.isNotEmpty()) {
+        sb.appendLine().appendLine()
+        sb.append(c(TuiText::yellow, "traces with no scenario at their path") + " — move each with its scenario, or delete it:")
+        r.strayTraces.forEach { sb.appendLine().append("  $it") }
+    }
     return sb.toString()
 }
 

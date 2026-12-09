@@ -13,7 +13,14 @@ fun main(argv: Array<String>) {
     exitProcess(cliMain(argv, File(".").absoluteFile.parentFile))
 }
 
-fun cliMain(argv: Array<String>, cwd: File): Int = when (argv.firstOrNull()) {
+fun cliMain(argv: Array<String>, cwd: File): Int = try {
+    command(argv, cwd)
+} catch (e: SimulProject.Misplaced) {
+    // the scenario trees cannot be read as one: nothing can be listed or run until that is put right
+    err(e.message ?: "the scenario trees cannot be read")
+}
+
+private fun command(argv: Array<String>, cwd: File): Int = when (argv.firstOrNull()) {
     null -> {
         // bare `simul` on a TTY inside a project = interactive mode; otherwise usage
         val project = SimulProject.find(cwd)
@@ -112,13 +119,14 @@ private fun listCommand(cwd: File): Int {
     project.versionWarning()?.let { println(it) }
     val files = project.scenarios()
     if (files.isEmpty()) {
-        println("no scenarios under ${project.scenariosDir.path}")
+        println("no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)")
         return 0
     }
-    for ((md, s) in project.scenarioVariants { f, why -> println("${f.relativeTo(project.scenariosDir).path}  ERROR: $why") }) {
+    for ((md, s) in project.scenarioVariants { f, why -> println("${project.relOf(f)}  ERROR: $why") }) {
         val tags = if (s.tags.isEmpty()) "" else "  tags=${s.tags.joinToString(",")}"
         println("${scenarioPath(project, md, s)}  steps=${s.steps.size}  trace=${project.traceState(md, s).name.lowercase()}$tags")
     }
+    project.strayTracesNote()?.let { println(); println(it) }
     return 0
 }
 

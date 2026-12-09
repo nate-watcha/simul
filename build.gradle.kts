@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm") version "2.4.10"
     application
+    `maven-publish`
 }
 
 group = "com.song"
@@ -11,6 +12,7 @@ repositories {
 }
 
 val koog = "1.3.0"
+val junitPlatform = "1.13.3"
 
 dependencies {
     // The LLM stack is Koog throughout: AIAgent + a custom strategy, ChatMemory (one conversation per scenario),
@@ -23,7 +25,21 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
     implementation("org.jline:jline:3.26.3")    // TUI: raw mode, alt screen, key input
     runtimeOnly("org.slf4j:slf4j-nop:2.0.17")   // binding for koog's logging (slf4j) — without it a stderr warning lands in the TUI
+    // simul is a JUnit Platform engine too (dev.nate.uiagent.junit): the launcher that runs it — a Gradle test task, an
+    // Android Gradle plugin test suite — brings the platform, so the CLI does not carry it.
+    compileOnly("org.junit.platform:junit-platform-engine:$junitPlatform")
     testImplementation(kotlin("test"))
+    testImplementation("org.junit.platform:junit-platform-testkit:$junitPlatform")
+}
+
+// `./gradlew publishToMavenLocal` → com.song:simul:<version>, for a build that names the engine as a dependency
+publishing {
+    publications {
+        create<MavenPublication>("simul") {
+            artifactId = "simul"
+            from(components["java"])
+        }
+    }
 }
 
 kotlin {

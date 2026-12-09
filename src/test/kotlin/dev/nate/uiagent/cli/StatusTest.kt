@@ -10,8 +10,8 @@ class StatusTest {
 
     private fun project(): SimulProject {
         val root = tempDir()
-        File(root, ".simul/scenarios/guest").mkdirs()
-        File(root, ".simul/config.yaml").writeText("app: com.x\n")
+        File(root, "app/src/simulTest/guest").mkdirs()
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.x\n")
         return SimulProject(root)
     }
 
@@ -33,7 +33,7 @@ class StatusTest {
         scenario(p, "member/b.md", "member-b", setup = "  appState: member-basic\n  launch: true")
         // trace for a: fresh; for b: none
         val aMd = File(p.scenariosDir, "guest/a.md")
-        p.traceFileFor(aMd).writeText("{}")
+        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
         p.traceFileFor(aMd).setLastModified(aMd.lastModified() + 10_000)
         report(p, "guest-a", "20260101-010101", "FAILED")
         report(p, "guest-a", "20260102-010101", "PASSED")   // newer wins
@@ -60,7 +60,7 @@ class StatusTest {
         scenario(p, "guest/a.md", "coupon")
         scenario(p, "guest/b.md", "coupon-extra")
         val aMd = File(p.scenariosDir, "guest/a.md")
-        p.traceFileFor(aMd).writeText("{}")
+        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
         p.traceFileFor(aMd).setLastModified(aMd.lastModified() - 100_000) // older than md
         report(p, "coupon-extra", "20260101-010101", "PASSED")
 
@@ -68,6 +68,23 @@ class StatusTest {
         assertEquals(TraceState.STALE, r.scenarios.first { it.name == "coupon" }.trace)
         assertNull(r.scenarios.first { it.name == "coupon" }.lastRun, "coupon must not match coupon-extra reports")
         assertEquals(true, r.scenarios.first { it.name == "coupon-extra" }.lastRun?.passed)
+    }
+
+    @Test
+    fun `a trace whose scenario moved without it is named, and the scenario shows none`() {
+        val p = project()
+        scenario(p, "guest/a.md", "guest-a")
+        val aMd = File(p.scenariosDir, "guest/a.md")
+        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
+        assertEquals(emptyList(), collectStatus(p).strayTraces)
+
+        // the scenario is renamed; its trace, in the other tree, is not
+        aMd.renameTo(File(p.scenariosDir, "guest/renamed.md"))
+        val r = collectStatus(p)
+        assertEquals(TraceState.NONE, r.scenarios.single().trace)
+        assertEquals(listOf("app/src/simulTest/traces/guest/a.trace.json"), r.strayTraces)
+        val text = renderStatus(r, color = false)
+        assertEquals(true, "traces with no scenario at their path" in text && "  app/src/simulTest/traces/guest/a.trace.json" in text, text)
     }
 
 }

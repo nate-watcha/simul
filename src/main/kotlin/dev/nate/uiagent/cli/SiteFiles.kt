@@ -47,8 +47,13 @@ internal object SiteFiles {
             val rel = "${r.key}/$sub/${nn(s.n)}.jpg"
             if (writeJpeg(png, File(dir, "$sub/${nn(s.n)}.jpg"), opts.thumbWidth)) thumbs[s.n] = rel
         }
+        // a way in's screen as it was once the app had been killed and reopened ([restoreFrame])
+        r.restore?.screenshot?.let { File(r.dir, it) }?.takeIf { it.isFile }?.let { writeJpeg(it, File(dir, "$sub/restore.jpg"), opts.thumbWidth) }
         return thumbs
     }
+
+    /** Where [copyAssets] puts the frame of [r]'s restore check, from the report's root; null when the run took none. */
+    fun restoreFrame(r: ResultJson.Result): String? = r.restore?.screenshot?.let { "${r.id}/steps/restore.jpg" }
 
     fun copyVideo(r: ResultJson.Result, out: File): String? {
         val src = r.video?.let { File(r.dir, it.file) }?.takeIf { it.isFile } ?: return null

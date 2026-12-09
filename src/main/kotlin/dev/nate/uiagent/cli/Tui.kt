@@ -150,7 +150,7 @@ class Tui(private val project: SimulProject) {
         listRow0 = 4
         listH = f.remaining(after = below)
         if (items.isEmpty()) {
-            f.line(dim("  no scenarios — write one under .simul/scenarios/ (see .claude/skills/simul-scenarios/SKILL.md)"))
+            f.line(dim("  no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)"))
             repeat(listH - 1) { f.line() }
         } else {
             // follow the selection: clamp scrollTop (over rows) so the selected row is visible
@@ -360,7 +360,7 @@ class Tui(private val project: SimulProject) {
                     batch.pin()
                     targets.forEachIndexed { i, st ->
                         idx.set(i)
-                        val md = File(project.scenariosDir, st.relPath)
+                        val md = project.fileAt(st.relPath)
                         val scenario = project.load(md).variant(st.state)
                         cur.set(scenario.name to scenario.description)
                         val r = batch.run(md, scenario, mode, project.config.llm, video, log::add)

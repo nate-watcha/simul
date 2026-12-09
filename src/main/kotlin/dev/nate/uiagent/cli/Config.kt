@@ -113,6 +113,11 @@ data class SimulConfig(
     val states: Map<String, String> = emptyMap(),
     /** `report.lang` — the language the HTML report speaks of its own (`en`, `ko`); what the scenarios say is shown as written. */
     val reportText: ReportText = ReportText.En,
+    /**
+     * `processDeath` — whether a way in's replay goes on to kill the app in the background and ask if its screen comes
+     * back ([ScenarioRunner]'s restore check). On unless the config says `false`: a project may not want it run.
+     */
+    val processDeath: Boolean = true,
 ) {
     /**
      * The ACCOUNT STATE line for [scenario]'s session: `<state> — <description>` from `states:`,
@@ -144,6 +149,11 @@ data class SimulConfig(
                     ?.mapNotNull { (k, v) -> (v as? String)?.let { (k as String) to it.trim() } }
                     ?.toMap() ?: emptyMap(),
                 reportText = ReportText.of(MiniYaml.string(y, "report", "lang"), file.name),
+                processDeath = when (val v = MiniYaml.string(y, "processDeath")?.trim()?.lowercase()) {
+                    null, "true" -> true
+                    "false" -> false
+                    else -> throw IllegalArgumentException("${file.name}: processDeath '$v' — `true` or `false`")
+                },
             )
         }
     }

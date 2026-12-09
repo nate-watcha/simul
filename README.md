@@ -20,7 +20,7 @@ each scenario.
   such as Qwen 3.8 or Gemma 4. Your app's screens never leave your machine and a test run costs nothing per token.
   Any OpenAI-compatible endpoint works too, when you would rather use a hosted one.
 - **Record once, replay forever.** The model is only used to *record* a scenario. What it did — which element it
-  tapped, what appeared afterwards — is written to a `.trace.json` beside the scenario and committed. Replays follow
+  tapped, what appeared afterwards — is written to a `.trace.json` and committed with the scenario. Replays follow
   that trace without a model: fast, repeatable, and free to run on every build.
 - **A report people read.** Each run writes a self-contained HTML report: a checklist of every screen, the step a
   failed scenario stopped on with the screen at that moment, and a step-by-step timeline beside the video.
@@ -92,7 +92,6 @@ This creates:
 
 ```
 .simul/config.yaml                     which app, which model, what every scenario assumes
-.simul/scenarios/                      your scenarios go here
 .claude/skills/simul-scenarios/        the authoring guide, as a skill for coding agents
 ```
 
@@ -104,7 +103,8 @@ simul 'Tap the Settings button'
 
 ### 5. Write a scenario
 
-`.simul/scenarios/Onboarding/pick topics.md`:
+A scenario is a file beside the code of the screen it is about: under `src/simulTest/` of the Gradle module that has
+that screen, and in the app module when no other module does. `app/src/simulTest/Onboarding/pick topics.md`:
 
 ```markdown
 ---
@@ -135,7 +135,8 @@ simul run "Onboarding/pick topics.md" --mode both
 `--mode both` records the scenario with the model and, if that passed, immediately replays the recording without
 it. This is the loop to stay in while writing: a scenario is done when its replay passes.
 
-Commit the scenario and the `pick topics.trace.json` that now sits beside it.
+Commit the scenario and its trace, `app/src/simulTest/traces/Onboarding/pick topics.trace.json`. A module's
+`src/simulTest/` holds what people write and read; its `traces/` holds what the recordings wrote, at the same paths.
 
 ### 7. Get the report
 
@@ -161,6 +162,16 @@ screen" and it follows the guide. In short:
   and a `deeplink`, a plain `launch`, or the `entry` of a screen.
 - **Screens are directories.** A directory may hold `_entry.md` — the way into that screen — which every scenario
   beside it starts from, replayed from its own trace.
+- **Every screen with a way in is checked to survive the app being killed.** When `_entry.md` is replayed, simul then
+  sends the app to the background, kills its process as the system does for memory (`am kill`), brings it back from
+  the recent apps (by its task, where a launcher's recent apps do not), and looks for what the way in's last step was held by. The report says, per screen, whether it
+  came back. Nothing to write; a screen that does not come back does not fail its way in or the scenarios after it.
+  `processDeath: false` in the config turns the check off.
+- **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
+  the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across
+  screens, a bundle for an issue — goes in the app module (`app/src/simulTest/…`). simul finds those directories by
+  itself and reads them all as one tree. Their traces are in the module too, under `src/simulTest/traces/`. `.simul/`
+  holds the config and the account snapshots, and the CLI's reports, which are not committed.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
@@ -183,6 +194,7 @@ display:
   sizeClass: small               # the screen every run is forced to, so traces carry over between emulators
 report:
   lang: en                       # language of the report's own words: en (default) or ko
+# processDeath: false            # do not check that each screen comes back after the app is killed in the background
 ```
 
 | Key | What it does |
@@ -196,6 +208,7 @@ report:
 | `states` | One line per account snapshot, describing who that account is. |
 | `device.locale`, `device.settings` | The app language and emulator settings every scenario assumes; set before each scenario and restored after the run. |
 | `report.lang` | `en` or `ko`. Scenario names, prose and steps are always shown as written. |
+| `processDeath` | `true` (default) or `false`. Whether each way in's replay goes on to kill the app in the background and check that its screen comes back. |
 
 Details and examples: [config.md](src/main/resources/simul/config.md).
 
@@ -215,6 +228,10 @@ simul report <stamp>/record.json <stamp>/run.json --check          # exit 1 on a
 - **On a feature branch:** `simul report <changed>.trace.json …` replays only the traces the branch changed, with no
   recording and no model.
 - **Several emulators:** scenarios are spread over every attached emulator that has the app installed.
+- **As a Gradle test suite:** simul is a JUnit engine too. Declared as the engine of an Android test suite, a
+  module's `src/simulTest/` is replayed by `./gradlew :module:testDebugSimulTestDefaultTestSuite`, and the report is
+  in that module's `build/reports/simul/` ([how](docs/ci.md#as-a-junit-engine); experimental, like the test suites
+  it stands on).
 
 The exit code is `0` when everything passed and `1` otherwise. How to assemble the workflow, what the runner needs,
 and how the report is laid out: **[docs/ci.md](docs/ci.md)**.
@@ -237,6 +254,9 @@ them yourself. The screenshots on this page are from that report.
   typed, but IME composition and autocomplete are not exercised.
 - WebView content needs a debuggable build (`setWebContentsDebuggingEnabled`); cross-origin iframes are not seen.
 - No screenshot comparison and no visual judgement.
+- The check that a screen comes back after a kill looks for what its way in's last step was held by, and nothing
+  else: what is done after arriving (typed text, a scroll further down) is not checked, and a screen that comes
+  back showing another item passes when that step would. It does not change the exit code.
 - A replay cannot confirm that something is *absent*, and cannot follow content that changes on every run. The
   authoring guide says how to write around both.
 

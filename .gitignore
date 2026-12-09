@@ -42,6 +42,9 @@ bin/
 .DS_Store
 ### simul run artifacts ###
 traces/
+# …but not a project's committed traces (.simul/traces/, beside .simul/scenarios/; a module's src/simulTest/traces/)
+!**/.simul/traces/
+!**/src/simulTest/traces/
 eval/
 **/.simul/reports/
 **/.simul/states/

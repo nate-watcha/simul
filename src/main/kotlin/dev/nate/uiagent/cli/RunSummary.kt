@@ -51,7 +51,7 @@ data class RunSummary(
 /** PASSED | FAILED | SKIPPED | CRASH — the scenario-level result inside a batch. */
 data class ScenarioOutcome(
     val name: String,
-    /** Scenario file relative to `.simul/scenarios/` — the stable identity across runs. */
+    /** Scenario file as its path from the screen's name (`Profile/Home/header.md`) — the stable identity across runs. */
     val path: String,
     val tags: List<String>,
     val status: String,
@@ -60,7 +60,7 @@ data class ScenarioOutcome(
     val durationMs: Long,
     /** Report dir relative to the app root; null when nothing ran. */
     val reportDir: String?,
-    /** True when this run wrote `<name>.trace.json` (recording, or a lastCoords rewrite). */
+    /** True when this run wrote the scenario's trace (recording, or a lastCoords rewrite). */
     val traceUpdated: Boolean,
     val passedSteps: Int,
     val failedSteps: Int,
@@ -94,13 +94,13 @@ data class FailedStep(
 }
 
 /**
- * A scenario's identity across phases: its file relative to `.simul/scenarios/`, plus `@<state>`
+ * A scenario's identity across phases: its file's path from the screen's name, plus `@<state>`
  * for a variant of a `states:` scenario (`billing/play.md@member`). [traceRelPath] inverts it.
  */
 fun scenarioPath(project: SimulProject, md: File, scenario: Scenario): String =
-    md.relativeToOrSelf(project.scenariosDir).path + (scenario.run?.let { "@$it" } ?: "")
+    project.relOf(md) + (scenario.run?.let { "@$it" } ?: "")
 
-/** The trace file (relative to `.simul/scenarios/`) a [scenarioPath] records into. */
+/** The trace file a [scenarioPath] records into, as a path under its module's `traces/` — the scenario's own, with the run in the file's name. */
 fun traceRelPath(path: String): String {
     val at = path.indexOf(".md@")
     return if (at >= 0) path.substring(0, at) + "@" + path.substring(at + ".md@".length) + ".trace.json"

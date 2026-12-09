@@ -231,11 +231,15 @@ object Site {
     fun kindOn(screens: List<Screen>): Kind = minOf(
         rowsOf(screens).minOfOrNull { it.here } ?: Kind.PASSED,
         if (screens.any { s -> s.seen.any { it.status == "FAILED" } }) Kind.FAILED else Kind.PASSED,
+        // a screen that did not come back after the app was killed: its way in passed, the screen did not
+        if (rowsOf(screens).any { it.restoreCheck?.status == "FAILED" }) Kind.FAILED else Kind.PASSED,
     )
 
     /** The checks read on [screens]: their scenarios' own ([Row.own]) and what other screens' came there to see. */
     fun checksOn(screens: List<Screen>): List<Check> =
-        specs(rowsOf(screens)).flatMap { it.own } + screens.flatMap { s -> s.seen.mapNotNull { it.check } }
+        specs(rowsOf(screens)).flatMap { it.own } + screens.flatMap { s -> s.seen.mapNotNull { it.check } } +
+            // and, once per way in, whether the screen came back after the app was killed in the background
+            rowsOf(screens).mapNotNull { it.restoreCheck }
 
     /**
      * [rows] as the lines of spec they are: the runs of one file in each mode ([Row.ranIn]) are one line — told by
@@ -386,6 +390,13 @@ object Site {
                 Check(sec.title, sec.description, if (kind == Kind.SETUP) "NONE" else sec.status, t.steps.filter { it.n in sec.from..sec.to }, sec.deeplink, sec.entry, sec.appState, sec.mentions, sec.given, sec.name, sec.file != null)
             }
             else listOf(Check(null, t.description, when (kind) { Kind.FAILED -> "FAILED"; Kind.PASSED -> "PASSED"; Kind.SETUP -> "NONE" }, t.steps, mentions = t.mentions))
+        }
+        /**
+         * A way in's restore check ([ResultJson.Restore]) as a check of its screen, counted with the screen's own:
+         * passed, failed, or — not tried — one that did not run. Not among [checks]: the way in is told by its steps.
+         */
+        val restoreCheck: Check? by lazy {
+            result.restore?.let { rs -> Check(null, "", when (rs.status) { "PASSED" -> "PASSED"; "FAILED" -> "FAILED"; else -> "NONE" }, emptyList()) }
         }
         /**
          * Its checks that are another screen's: the sections that opened that screen to see what this scenario

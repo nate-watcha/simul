@@ -50,7 +50,7 @@ simul report $V/record.json $V/run.json --check >/dev/null
 
 `--format slack` writes Slack message blocks from the same two files.
 
-The recording rewrites `.simul/scenarios/**/*.trace.json`. Have the workflow open those as a pull request, with
+The recording rewrites the traces (under `src/simulTest/traces/` of every module that has scenarios). Have the workflow open those as a pull request, with
 `report.md` as its body: a person reads the diff and merges it. A trace that changed is a scenario whose path
 through the app changed.
 
@@ -65,12 +65,14 @@ simul report auth/login.trace.json "Edit profile/save@member.trace.json"
 Nothing is recorded and no model is called (the one exception: a scenario with a `setup: ensure` block has its
 starting state looked at by the model). The traces are replayed as committed and the same report structure is
 written to `.simul/reports/<stamp>/`, without `record.json` and `record/`. The last line printed is the path of
-`index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only.
+`index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only. A trace is named as git lists
+it (`feature/auth/src/simulTest/traces/auth/login.trace.json`) or by its path under its `traces/`
+(`auth/login.trace.json`).
 
 Which traces differ from the base branch is the workflow's to decide:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origin/main...HEAD -- '.simul/scenarios/*.trace.json'
+git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origin/main...HEAD -- '*.trace.json'
 ```
 
 - Three dots: traces that changed on the base branch after the branch point must not be included, so check out
@@ -79,6 +81,125 @@ git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origi
   files. Read the output one path per line; do not split it on spaces.
 
 The verdict and the Slack blocks come from `simul report <stamp>/run.json --format md|slack [--check]`.
+
+## Where the scenarios and the traces are
+
+A screen's directory is under `src/simulTest/` of the Gradle module that has the screen's code, and what belongs to
+no one module is in the app module's. The traces are in the same module, under `src/simulTest/traces/`:
+
+```
+.simul/config.yaml
+.simul/states/…                                                       the account snapshots
+app/src/simulTest/Settings/…                                          what no other module owns
+app/src/simulTest/traces/Settings/…                                   and its traces
+feature/profile/src/simulTest/Profile/_entry.md
+feature/profile/src/simulTest/Profile/Home/header.md
+feature/profile/src/simulTest/traces/Profile/Home/header.trace.json   the module's traces, by screen
+```
+
+simul looks for `src/simulTest/` in the directories under the repository's root (not in hidden directories or
+`build/`, and not deeper than four levels) and reads what it finds as one tree. A scenario is called by its path
+from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries and the report, whichever module it
+is in. A screen is in one place with everything under it: the same top directory in two modules stops the run with
+both named.
+
+`<module>/src/simulTest/<screen>/<name>.md` has its trace at
+`<module>/src/simulTest/traces/<screen>/<name>.trace.json`: the scenarios are read and reviewed by people, the traces
+are rewritten by every recording, and the two are kept apart. The traces are committed — `build/` is for what a run
+leaves, and a trace is what a replay reads. `traces` at the top of a module's tree is that directory and never a
+screen. Moving or renaming a screen moves two directories: the screen's, and the one of the same path under
+`traces/`; `simul list` names the traces left with no scenario at their path. A workflow that commits what a
+recording wrote, or picks the traces a branch changed, takes them wherever they are (`'*.trace.json'`).
+
+If the repository's `.gitignore` has a bare `traces/` line for something else, it hides these too: check with
+`git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it.
+
+Scenarios under `.simul/scenarios/` are not read: simul stops and says so. To move a screen and its traces to its
+module:
+
+```bash
+m=feature/profile s=Profile                                   # the module, the screen
+mkdir -p "$m/src/simulTest/traces"
+git mv ".simul/scenarios/$s" "$m/src/simulTest/$s"
+[ -d ".simul/traces/$s" ] && git mv ".simul/traces/$s" "$m/src/simulTest/traces/$s"
+# traces that were next to their scenarios came along with the screen: put them under traces/, at the same paths
+(cd "$m/src/simulTest" && find "$s" -name '*.trace.json' | while IFS= read -r f; do mkdir -p "traces/$(dirname "$f")"; git mv "$f" "traces/$f"; done)
+```
+
+## As a JUnit engine
+
+simul is also a JUnit Platform test engine, `simul`: each scenario is a test, replayed from its committed trace as
+`simul report <trace>…` replays it — nothing is recorded — and the same report is written. A scenario that fails is
+a failed test with the step it stopped at; one with no trace, or whose way in failed, is skipped. It runs on the
+devices attached, with `adb` and `android` on the `PATH` of the build. Writing and recording a scenario stay the
+CLI's (`simul run … --mode both`): keep the two at the same version.
+
+The engine is in the same artifact as the CLI and is not on a public repository yet. Publish it to the local Maven
+repository from a checkout of simul, and let the app's build look there for it — and only for it:
+
+```bash
+./gradlew publishToMavenLocal        # ~/.m2/repository/com/song/simul/
+```
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeGroup("com.song") }
+        }
+        // google(), mavenCentral(), …
+    }
+}
+```
+
+Under the Android Gradle plugin it is the engine of a test suite whose directory is the module's `src/simulTest/`
+(needs `android.experimental.testSuiteSupport=true`; seen working with AGP 9.5.0):
+
+```kotlin
+android {
+    testOptions {
+        customSuites {
+            create("simulTest") {
+                targetVariants += listOf("debug")
+                assets {}
+                useJunitEngine {
+                    includeEngines += listOf("simul")
+                    enginesDependencies.add("com.song:simul:0.4.0")
+                    enginesDependencies.add("org.junit.platform:junit-platform-launcher:1.13.3")
+                }
+                targets { create("default") }
+            }
+        }
+    }
+}
+```
+
+`./gradlew :feature:profile:testDebugSimulTestDefaultTestSuite` then replays that module's scenarios. The app under
+test is still the `app` of `.simul/config.yaml`, installed beforehand: the suite of a library module does not build
+or install it.
+
+The suite's report is an output of that build: `feature/profile/build/reports/simul/<task>/index.html`, beside what
+Gradle reports of the same task under `build/reports/tests/`. The next run replaces it, and `clean` removes it. The
+traces it replays are not an output: they are recorded and committed, in the module's `src/simulTest/traces/`.
+
+In any Gradle build (9.4 or newer) a `Test` task can hand it a directory of scenarios:
+
+```kotlin
+dependencies {
+    testRuntimeOnly("com.song:simul:0.4.0")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.3")
+}
+tasks.test {
+    useJUnitPlatform { includeEngines("simul") }
+    testDefinitionDirs.from(rootDir.resolve("app/src/simulTest"))   // a module's src/simulTest, or one screen's directory
+}
+```
+
+A launcher that selects neither a directory nor a file points it with the configuration parameter `simul.scenarios`.
+Pointed at nothing, the engine has no tests. Run this way the report is written under `.simul/reports/<stamp>/`, as
+the CLI writes it.
 
 ## Trying out one scenario
 
@@ -167,14 +288,24 @@ The report has three layers.
 the step it stopped on and why, the screen at that moment); and the whole run folded to one line per **screen**.
 A screen is a scenario group directory. Opening a screen's line shows its scenarios and what each one **checks**,
 as sentences. A check is one `##` section of a scenario, or the scenario itself when it has no sections — the unit
-that pass and fail are counted in.
+that pass and fail are counted in. Whether a screen came back after the app was killed in the background (below) is
+one more check of that screen, and a screen that did not is listed with what needs attention.
 
 **`<screen>/_screen.html` — the screen's specification.** The screen right after entry (a frame cut from a
-recording, when ffmpeg is installed), the ways in, what other screens changed and this screen showed
+recording, when ffmpeg is installed), the ways in — each with a line for whether the screen came back after a
+kill — what other screens changed and this screen showed
 (**Change checks**), and the screen's scenarios one line each, opening to their prose, their checks and their steps.
 
 **`<screen>/<name>.html` — a scenario.** Its steps beside the video. Clicking a step plays it; a step that only
 looked at the screen stops on the frame it read, with what it was held by outlined.
+
+**`<screen>/_entry.restore.html` — the restore check.** Written when a way in was replayed as the scenario it is:
+the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
+reopened — what was expected and what was there when it was not — beside the way in's recording, played from its
+first step. `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
+did not return to the front), which says nothing about the app. The check is the screen's and not the way in's: it
+does not hold back the scenarios that start there, and it is not in `run.json`, the `md` and `junit` summaries or
+the exit code. `processDeath: false` in config.yaml leaves it out.
 
 A report of one scenario, of a feature branch or of the nightly run has the same structure; only the number of
 screens in it differs.

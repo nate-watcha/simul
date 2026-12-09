@@ -4,7 +4,7 @@ import java.io.File
 
 /**
  * `simul init [--app <package>]` — scaffold the `.simul/` convention in a target app repo: the
- * config template, the scenarios dir, and the Claude Code skill (SKILL.md — the scenario-authoring
+ * config template and the Claude Code skill (SKILL.md — the scenario-authoring
  * guide — plus `references/setup.md` (preconditions and entry) and `references/config.md` (what
  * config.yaml holds for every scenario)) so agent sessions in that repo write scenarios by the book.
  * Never overwrites existing files — rerunning after a simul upgrade refreshes only what is
@@ -35,7 +35,6 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
         File(cwd, ".claude/skills/simul-scenarios/references/setup.md") to resource("setup.md"),
         File(cwd, ".claude/skills/simul-scenarios/references/config.md") to resource("config.md"),
     )
-    File(cwd, ".simul/scenarios").mkdirs()
     for ((file, content) in files) {
         if (file.exists()) {
             println("kept    ${file.relativeTo(cwd)}")
@@ -50,10 +49,11 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
 
         next steps:
           1. check `app` and `llm.url` in .simul/config.yaml
-          2. write the first scenario: .simul/scenarios/<screen>/<name>.md
+          2. write the first scenario: <module>/src/simulTest/<screen>/<name>.md
+             in the module that has the screen's code — the app module (app/src/simulTest/…) when no other module does
              (the guide is .claude/skills/simul-scenarios/SKILL.md — a coding agent in this repo reads it by itself)
           3. simul run <screen>/<name>.md --mode both   record it with the model, then replay the recording without it
-          4. commit the scenario and the <name>.trace.json beside it
+          4. commit the scenario and its trace: <module>/src/simulTest/traces/<screen>/<name>.trace.json
           5. simul report                               every scenario: record → replay → .simul/reports/<stamp>/index.html
         """.trimIndent()
     )

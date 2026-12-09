@@ -92,6 +92,26 @@ data class SectionReport(
     val from: String? = null,
 )
 
+/**
+ * Whether a screen came back after the system killed the app in the background ([ScenarioRunner.comeBack]): asked
+ * once per way in, on the screen its replay ended on. PASSED — in a new process, what the way in's last step was held
+ * by is on screen again. FAILED — it is not: [missing] of [expected] never showed, and [screen] is what was there
+ * instead. UNVERIFIABLE — it could not be tried ([reason]: the process was not killed, the app could not be brought
+ * back, the last step is held by nothing), which says nothing about the app.
+ */
+data class RestoreReport(
+    val status: StepStatus,
+    val reason: String?,
+    /** Wall-clock start, millis since the scenario started, and how long it took (the kill, the way back, the wait). */
+    val startedMs: Long,
+    val durationMs: Long,
+    val expected: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+    /** `steps/restore.png`: the screen the app showed once it was back; null when not captured. */
+    val screenshot: String? = null,
+    val screen: List<String> = emptyList(),
+)
+
 /** The screen recording of a run: where its t=0 lies on the wall clock, so steps can be seeked to. */
 data class VideoInfo(val file: File, val startedAtMs: Long, val durationMs: Long?)
 
@@ -120,6 +140,8 @@ data class ScenarioRunResult(
     val wallMs: Long = 0,
     /** The scenario's `## title` sections in file order — the order they ran in; empty for a scenario without them. */
     val sections: List<SectionReport> = emptyList(),
+    /** A way in's replay: whether its screen came back after the app was killed in the background; null where that was not asked. */
+    val restore: RestoreReport? = null,
 ) {
     val passed get() = status == StepStatus.PASSED
 
@@ -145,6 +167,12 @@ data class ScenarioRunResult(
  * section may start somewhere else ([Scenario.Open]): at an address, or at another screen by its way in.
  * Such a section, or one whose sentence mentions another screen, is a look at that screen: when it fails the
  * sections after it still run — they do not start from what it did — and the scenario has failed all the same.
+ *
+ * A way in that is replayed as the scenario it is ([wayIn] — and the config has not turned the check off,
+ * [SimulConfig.processDeath]) is asked one thing more once its steps have passed:
+ * does the screen it ends on come back when the system kills the app in the background ([comeBack])? The answer is
+ * the screen's, beside the scenario's result ([ScenarioRunResult.restore]) and never a part of it — a way in works
+ * or does not by its steps, and the scenarios that start from it run either way.
  *
  * Every executed step leaves what the report needs in [reportDir]: `steps/NN.png` (the screen
  * when the step ended) and `layout/NN.json` (its layout tree); the scenario leaves `logcat.txt`
@@ -176,6 +204,8 @@ class ScenarioRunner(
     private val chooseValue: (List<String>) -> String = { it.random() },
     /** A screen's way in by the screen's name ([SimulProject.entryOf]) — read when it is needed, so one recorded earlier in this run is found. */
     private val entries: (String) -> ScreenEntry? = { null },
+    /** The scenario is a screen's way in (`_entry.md`): its replay ends with [comeBack]. */
+    private val wayIn: Boolean = false,
 ) {
     private val replayer by lazy { Replayer(controller, log = log) }
 
@@ -447,6 +477,10 @@ class ScenarioRunner(
         }
 
         val status = if (failedAt != null) StepStatus.FAILED else StepStatus.PASSED
+        // the way in played to its screen: the one place where "this screen" is known without a model — what its
+        // last step was held by — so here it is asked whether the screen survives the app being killed behind it
+        val restore = if (wayIn && mode == RunMode.REPLAY && status == StepStatus.PASSED)
+            trace?.steps?.lastOrNull()?.let { comeBack(picks.fill(it), t0) } else null
         val updatedTrace = when {
             status != StepStatus.PASSED -> null
             mode == RunMode.LLM || coordDirty ->
@@ -461,8 +495,50 @@ class ScenarioRunner(
             scenario.name, status, reports, updatedTrace,
             System.currentTimeMillis() - t0, startedAtMs = t0,
             setupMs = setupMs, device = controller.meter.cost - cost0, values = picks.picked.toMap(),
-            sections = sectionReports,
+            sections = sectionReports, restore = restore,
         )
+    }
+
+    /**
+     * Does the screen the way in ended on come back? The app is sent to the background, its process is killed there
+     * as the system kills one for memory, and it is brought back from the recent apps ([DeviceOps.evictAndReturn]) —
+     * the task and what the app saved of its state are all a new process has. Then [arrived], the way in's last
+     * step, is asked for again without its actions: what it was held by has to be on screen, as after a replay of
+     * it. A screen that needs something only the old process had — an argument kept in memory, a singleton — is the
+     * one that crashes here, comes back empty, or is the app's first screen instead.
+     *
+     * Nothing is waited for but that evidence: the app's fully-drawn report is not there to wait for — an activity
+     * the system brings back does not always log one (nowinandroid logged `Displayed` alone) — and a new process
+     * that loads its content again takes as long as a launch, so the evidence gets two rounds of the replay's wait.
+     * No model in it, and nothing of it in the trace.
+     */
+    private fun comeBack(arrived: TraceStep, t0: Long): RestoreReport {
+        val s0 = System.currentTimeMillis()
+        val expected = arrived.evidence + arrived.stateEvidence.map { it.toString() }
+        fun report(status: StepStatus, reason: String?, missing: List<String> = emptyList(), shot: String? = null, screen: List<String> = emptyList()) =
+            RestoreReport(status, reason, s0 - t0, System.currentTimeMillis() - s0, expected, missing, shot, screen).also {
+                log("  restore: ${if (status == StepStatus.UNVERIFIABLE) "NOT TRIED" else status.name} (${secs(it.durationMs)})${reason?.let { why -> " — $why" } ?: ""}")
+            }
+        val pkg = app ?: return report(StepStatus.UNVERIFIABLE, "no `app` in config.yaml to kill")
+        if (expected.isEmpty()) return report(StepStatus.UNVERIFIABLE, "the way in's last step is held by nothing on screen — there is nothing to know the screen by")
+        log("  restore: home → killed in the background → back from the recent apps; then ${expected.joinToString(", ")}")
+        try {
+            ops.evictAndReturn(pkg)?.let { return report(StepStatus.UNVERIFIABLE, it) }
+            // whatever was seen before is the old process's
+            controller.forget()
+            controller.fastObserve = true
+            var seen = replayer.replayStep(arrived.copy(actions = emptyList()))
+            if (seen.broken != null) seen = replayer.replayStep(arrived.copy(actions = emptyList()))
+            // as a step's frame: every time where steps have theirs, else only of a screen that did not come back
+            val shot = if (stepFrames || seen.broken != null) shoot("steps/restore") else null
+            return if (seen.broken == null) report(StepStatus.PASSED, null, shot = shot)
+            else report(StepStatus.FAILED, "the screen did not come back: ${seen.missing.joinToString(", ")} not on screen", seen.missing, shot, screenLabels(controller.currentElements))
+        } catch (ex: ProcessError) {
+            // the device did not do what was asked of it: nothing was learned about the app
+            return report(StepStatus.UNVERIFIABLE, "device command failed: ${ex.brief}")
+        } finally {
+            controller.fastObserve = false
+        }
     }
 
     /**

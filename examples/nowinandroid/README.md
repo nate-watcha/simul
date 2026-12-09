@@ -6,25 +6,34 @@ they were recorded into. The screenshots in the main README are from this exampl
 ```
 .simul/
   config.yaml
-  scenarios/
+app/src/simulTest/
+  Onboarding/
+    pick topics.md                a fresh install picks a topic and gets its feed
+  For you/
+    _entry.md                     the way into the feed: pick a topic, tap "Done"
+    bookmark.md                   bookmarking a card keeps it under Saved
+  Saved/
+    _entry.md                     the way in: the "Saved" tab
+    empty.md                      nothing saved yet
+  Interests/
+    _entry.md                     the way in: the "Interests" tab
+    open topic.md                 a topic opens, and back returns to the list
+  Settings/
+    dark mode.md                  the chosen dark mode preference stays chosen
+  traces/                         what the recordings wrote, at the same paths
     Onboarding/
-      pick topics.md              a fresh install picks a topic and gets its feed
-    For you/
-      _entry.md                   the way into the feed: pick a topic, tap "Done"
-      bookmark.md                 bookmarking a card keeps it under Saved
-    Saved/
-      _entry.md                   the way in: the "Saved" tab
-      empty.md                    nothing saved yet
-    Interests/
-      _entry.md                   the way in: the "Interests" tab
-      open topic.md               a topic opens, and back returns to the list
-    Settings/
-      dark mode.md                the chosen dark mode preference stays chosen
+      pick topics.trace.json
+    …
 ```
 
 Each directory is a screen. A scenario with no `launch` or `deeplink` of its own starts from its screen's
-`_entry.md`, which is replayed from its trace before the scenario's first step. Every `.md` has a `.trace.json`
-beside it: that is what a replay follows.
+`_entry.md`, which is replayed from its trace before the scenario's first step. When a way in is replayed by itself,
+simul also kills the app in the background and reopens it, and the report says whether the screen came back. Every `.md` has a `.trace.json` at
+the same path under `traces/`: that is what a replay follows.
+
+Scenarios are kept beside the code, under a module's `src/simulTest/`. This example holds no code, so everything is
+in one `app/src/simulTest/`; in the app's own repository each screen would be in the module that has it
+(`feature/foryou/src/simulTest/For you/`).
 
 ## Run it
 
@@ -63,9 +72,9 @@ size for the run on any emulator and restores it afterwards.
 
 ## What to look at
 
-- [`For you/bookmark.md`](.simul/scenarios/For%20you/bookmark.md): four sentences, and `@Saved` in its description
+- [`For you/bookmark.md`](app/src/simulTest/For%20you/bookmark.md): four sentences, and `@Saved` in its description
   tells the report that this check is about the Saved screen too.
-- [`For you/bookmark.trace.json`](.simul/scenarios/For%20you/bookmark.trace.json): what the model did, as a replay
+- [`For you/bookmark.trace.json`](app/src/simulTest/traces/For%20you/bookmark.trace.json): what the model did, as a replay
   reads it — the element each step acted on and the evidence that has to appear afterwards.
-- [`For you/_entry.md`](.simul/scenarios/For%20you/_entry.md): the onboarding steps every For you scenario would
+- [`For you/_entry.md`](app/src/simulTest/For%20you/_entry.md): the onboarding steps every For you scenario would
   otherwise repeat, written once.

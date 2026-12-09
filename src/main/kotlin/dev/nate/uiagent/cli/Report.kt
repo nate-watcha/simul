@@ -367,7 +367,7 @@ fun renderMarkdown(r: PipelineReport): String = buildString {
                 o.video?.let { appendLine("  - video: `$it`") }
             }
             row.outcomes.filterNotNull().firstOrNull { it.traceUpdated }?.let {
-                appendLine("- trace updated by **${r.phases[row.outcomes.indexOf(it)].label}** — see the diff of `.simul/scenarios/${traceRelPath(it.path)}`")
+                appendLine("- trace updated by **${r.phases[row.outcomes.indexOf(it)].label}** — see the diff of its trace, `${traceRelPath(it.path)}`")
             }
         }
     }
