@@ -25,7 +25,7 @@ internal fun SiteKit.renderDetail(run: Site.Run, row: Site.Row, all: List<Site.R
     val video = if (rec != null) SiteFiles.recordVideo(rec, out) else replayVideo
     val u = up(r.feature)
     val sb = StringBuilder()
-    head(sb, r.title, u)
+    head(sb, r.title)
     sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span><a href=\"${attr(u + scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>/</span><b>${esc(r.name)}</b></nav><span class=right>${esc(run.date)}</span></div></div><main class=detail>")
 
     // ---- header
@@ -142,7 +142,7 @@ private fun SiteKit.renderRestore(row: Site.Row, app: String, date: String, vide
     val u = up(r.feature)
     val frames = SiteFiles.restoreFrame(r)?.removePrefix(r.feature.let { f -> if (f.isEmpty()) "" else "$f/" })?.let { thumbs + (step.n to it) } ?: thumbs
     val sb = StringBuilder()
-    head(sb, tx.restore, u)
+    head(sb, tx.restore)
     sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span><a href=\"${attr(u + scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>/</span><b>${tx.restore}</b></nav><span class=right>${esc(date)}</span></div></div><main class=detail>")
     val verdict = when (rs.status) {
         "PASSED" -> chip(Site.Kind.PASSED, "PASSED")
@@ -285,7 +285,7 @@ private fun SiteKit.renderCheck(row: Site.Row, t: ResultJson.Result, section: In
     val placeFeature = if (c.handed) sec.file?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() } else c.mentions.firstOrNull { tree[it] != null && tree[it] !== tree[Mentions.norm(r.feature)] }
     val placeLink = placeFeature?.let { f -> tree[Mentions.norm(f)]?.let { "<a href=\"${attr(u + screenHref(it.feature))}\">${esc(place ?: pathName(it.feature))}</a>" } } ?: place?.let { "<span>${esc(it)}</span>" }
     val sb = StringBuilder()
-    head(sb, what, u)
+    head(sb, what)
     sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span>${placeLink?.let { "$it<span>/</span>" } ?: ""}<b>${esc(what)}</b></nav><span class=right>${esc(date)}</span></div></div><main class=detail>")
     val verdict = when (sec.status) {
         "PASSED" -> chip(Site.Kind.PASSED, "PASSED · ${steps.count { it.status == "PASSED" }}/${steps.size}")

@@ -1,6 +1,5 @@
 package dev.nate.uiagent
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,7 +23,6 @@ internal val json = Json {
 }
 
 /** The one pretty printer for committed/reported JSON (trace, summary, report): 2-space, fixed key order. */
-@OptIn(ExperimentalSerializationApi::class)
 internal val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
 
 // Tolerant field readers for the hand-parsed JSON above: a missing or mistyped field is null, never a throw.

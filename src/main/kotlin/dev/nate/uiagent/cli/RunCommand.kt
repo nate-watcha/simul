@@ -176,7 +176,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
                     }
                     // the state it starts from is not a step of the test: said as it is written
                     if (scenario.ensure != null && idx == 0) {
-                        println("  ${idx + 1}. ensure: $s")
+                        println("  1. ensure: $s")
                         scenario.ensure.by.forEach { println("     by: $it") }
                     } else println("  ${idx + 1}. $s")
                 }

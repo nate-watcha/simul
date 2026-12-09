@@ -594,12 +594,6 @@ class AdbOps(
             return Regex("ActivityRecord\\{\\S+ \\S+ ${Regex.escape(app)}/\\S+ t(\\d+)\\}").find(line)?.groupValues?.get(1)?.toIntOrNull()
         }
 
-        /**
-         * The `+Ns` the system logs when [app]'s activity calls `reportFullyDrawn()`
-         * (`ActivityTaskManager: Fully drawn com.x/.Main: +3s812ms`); null when no such line.
-         */
-        fun fullyDrawn(logcat: String, app: String): String? = fullyDrawnAll(logcat, app).firstOrNull()
-
         /** Every `+Ns` [app] has reported as fully drawn in [logcat], in log order — one per launch that got there. */
         fun fullyDrawnAll(logcat: String, app: String): List<String> =
             Regex("Fully drawn ${Regex.escape(app)}/\\S+: (\\+\\S+)").findAll(logcat).map { it.groupValues[1] }.toList()

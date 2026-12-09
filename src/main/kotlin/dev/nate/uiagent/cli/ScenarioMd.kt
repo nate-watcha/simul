@@ -137,7 +137,7 @@ data class Scenario(
     /**
      * The concrete scenarios to run: one per declared state, or just this one. A variant is
      * named `<name>@<state>` (report dirs, trace files and summaries key on it) and its setup
-     * restores the state's snapshot (`.simul/states/<state>.tar`); [GUEST] may also have no
+     * restores the state's snapshot (`.simul/states/<state>.tar`); [GUEST_STATE] may also have no
      * snapshot at all, in which case the restore is just the pm clear (see AdbOps.setup).
      */
     fun variants(): List<Scenario> = when {
@@ -340,9 +340,6 @@ data class Scenario(
     }
 
     companion object {
-        /** The one state name that needs no snapshot: without `guest.tar` it means a fresh install. */
-        const val GUEST = GUEST_STATE
-
         /** State names double as file names (`<name>.tar`, `<md>@<name>.trace.json`). */
         private val STATE_NAME = Regex("[A-Za-z0-9._-]+")
         fun isValidStateName(s: String): Boolean = STATE_NAME.matches(s)
@@ -496,7 +493,7 @@ object ScenarioMd {
                     val (k, v) = key.destructured
                     require(k in FILE_SETUP_KEYS) { "scenario '$name': the `setup:` block ahead of the sections takes ${FILE_SETUP_KEYS.joinToString(" and ") { "`$it`" }} — `$k` is the frontmatter's" }
                     require(fileSetup!!.put(k, mutableListOf()) == null) { "scenario '$name': setup names `$k` twice" }
-                    if (v.isNotBlank()) fileSetup!![k]!! += v.trim()
+                    if (v.isNotBlank()) fileSetup[k]!! += v.trim()
                     listKey = k.takeIf { v.isBlank() }
                     continue
                 }

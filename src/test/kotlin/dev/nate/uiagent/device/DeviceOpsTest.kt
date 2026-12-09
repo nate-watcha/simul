@@ -45,8 +45,8 @@ class DeviceOpsTest {
         val log = "I/ActivityTaskManager(  672): Displayed com.frograms.wplay/.activity.SchemeActivity for user 0: +2s364ms\n" +
             "I/ActivityTaskManager(  672): Fully drawn com.frograms.wplay.dev/.MainNavActivity: +1s1ms\n" +
             "I/ActivityTaskManager(  672): Fully drawn com.frograms.wplay/.MainNavActivity: +3s812ms\n"
-        assertEquals("+3s812ms", AdbOps.fullyDrawn(log, "com.frograms.wplay"))
-        assertNull(AdbOps.fullyDrawn(log.lines().first { ".dev/" in it }, "com.frograms.wplay"), "a package that merely extends ours is not ours")
+        assertEquals(listOf("+3s812ms"), AdbOps.fullyDrawnAll(log, "com.frograms.wplay"))
+        assertTrue(AdbOps.fullyDrawnAll(log.lines().first { ".dev/" in it }, "com.frograms.wplay").isEmpty(), "a package that merely extends ours is not ours")
     }
 
     @Test

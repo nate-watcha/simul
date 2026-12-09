@@ -3,10 +3,8 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Point
-import dev.nate.uiagent.arr
 import dev.nate.uiagent.int
 import dev.nate.uiagent.json
-import dev.nate.uiagent.obj
 import dev.nate.uiagent.str
 import dev.nate.uiagent.strList
 import kotlinx.serialization.json.JsonArray

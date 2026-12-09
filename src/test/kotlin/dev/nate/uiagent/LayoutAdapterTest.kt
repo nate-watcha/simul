@@ -105,7 +105,7 @@ class LayoutAdapterTreeFormatTest {
 
     @Test
     fun `tree output keeps its nesting and is normalised to the flat-format vocabulary`() {
-        val roots = LayoutAdapter.parseRawLayout(tree)
+        val roots = LayoutAdapter.parse(tree).roots
         assertEquals(5, roots.size)
         val raw = roots.flatten()
         assertEquals(8, raw.size, "every nested node counts")
@@ -140,7 +140,7 @@ class LayoutAdapterTreeFormatTest {
 
     @Test
     fun `1_0_16406183 output with status lines and a trailing update notice parses like 1_0_16261425`() {
-        assertEquals(4, LayoutAdapter.parseRawLayout(v16406183).flatten().size)
+        assertEquals(4, LayoutAdapter.parse(v16406183).roots.flatten().size)
         val layout = LayoutAdapter.adapt(v16406183)
         assertEquals(listOf("구독", "개별 구매", "WX <절친클럽>"), layout.elements.map { it.label })
         assertTrue("clickable" in layout.elements.first { it.label == "개별 구매" }.interactions)
@@ -162,9 +162,9 @@ class LayoutAdapterTreeFormatTest {
 
     @Test
     fun `garbage and preamble-only output yield no elements`() {
-        assertTrue(LayoutAdapter.parseRawLayout("Installing layout instrumentation server...\n").isEmpty())
-        assertTrue(LayoutAdapter.parseRawLayout("").isEmpty())
-        assertTrue(LayoutAdapter.parseRawLayout("[{\"center\":\"[1,1]\"").isEmpty(), "truncated dump")
+        assertTrue(LayoutAdapter.parse("Installing layout instrumentation server...\n").roots.isEmpty())
+        assertTrue(LayoutAdapter.parse("").roots.isEmpty())
+        assertTrue(LayoutAdapter.parse("[{\"center\":\"[1,1]\"").roots.isEmpty(), "truncated dump")
     }
 }
 
@@ -340,7 +340,7 @@ class LayoutAdapterWindowFormatTest {
 
     @Test
     fun `1_0_16500706 window list parses to the application window's tree and drops the status bar`() {
-        val roots = LayoutAdapter.parseRawLayout(v16500706)
+        val roots = LayoutAdapter.parse(v16500706).roots
         assertEquals(3, roots.size, "the application window's content roots")
         assertEquals(6, roots.flatten().size)
         val layout = LayoutAdapter.adapt(v16500706)

@@ -45,8 +45,6 @@ data class LlmStats(
     }
 
     companion object {
-        val ZERO = LlmStats(0, 0, 0, 0, 0)
-
         /** Sum of the non-null stats, or null when nothing used the model. */
         fun sum(parts: Iterable<LlmStats?>): LlmStats? = parts.filterNotNull().takeIf { it.isNotEmpty() }?.reduce { a, b -> a + b }
 

@@ -6,11 +6,9 @@ import dev.nate.uiagent.device.DeviceSettings
 import dev.nate.uiagent.device.AdbOps
 import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.Point
-import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.depthsOf
 import dev.nate.uiagent.device.computeDiff
 import dev.nate.uiagent.device.elementJson
-import dev.nate.uiagent.device.handleOf
 import dev.nate.uiagent.ProcessError
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.agent.ScenarioSession
@@ -244,7 +242,7 @@ class ScenarioRunner(
     ): ScenarioRunResult {
         val t0 = System.currentTimeMillis()
         val cost0 = controller.meter.cost
-        var setupMs = 0L
+        var setupMs: Long
         picks = ValuePicks(scenario.values, log, chooseValue)
 
         // A broken setup (bad deeplink, adb hiccup) fails THIS scenario — it must never kill
@@ -695,7 +693,7 @@ class ScenarioRunner(
             val screen = after.mapIndexed { i, e ->
                 "%3d %s %s%s".format(i + 1, if (e.id in added) "+" else if (e.id in changed) "~" else " ", "  ".repeat(depths[i]), elementJson(e))
             }.joinToString("\n")
-            toAsk = WhyAsk(text, reason ?: "", screen, after, before, ev, scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" })
+            toAsk = WhyAsk(text, reason, screen, after, before, ev, scrolled = recorder.actions.any { it.tool == "scroll" || it.tool == "scrollToFind" })
         }
         return StepReport(n, text, status, "llm", recorder.actions.toList(), if (told) ev.appeared else emptyList(),
             reason, 0, recorder.screenshots.toList(), stateEvidence = if (told) ev.states else emptyList(), llm = verdict.llm,
@@ -832,8 +830,8 @@ class ScenarioRunner(
         // report's picture of the step, and the recording has the motion
         val marker = StepRecorder(n)
         listener.delegate = marker
-        var text = written
-        var ts = recorded
+        val text: String
+        val ts: TraceStep
         // Single-dump observations for the whole replay attempt: the Replayer retries every
         // failure after a stabilized re-observation, so the verdict stays deterministic while
         // the happy path halves its `android layout` calls.

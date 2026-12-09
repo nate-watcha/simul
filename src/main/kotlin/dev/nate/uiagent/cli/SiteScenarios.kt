@@ -131,7 +131,7 @@ internal fun SiteKit.scenarioLine(sb: StringBuilder, row: Site.Row, u: String, p
 }
 
 /** The scenario confirms one thing: it is a line, not a group of checks. */
-internal fun SiteKit.single(row: Site.Row) = row.checks.let { it.size == 1 && it[0].title == null }
+internal fun single(row: Site.Row) = row.checks.let { it.size == 1 && it[0].title == null }
 
 /**
  * What the runs [g] of one file were run on, under its sentence: `주인: 구름 · WATCHA` — a name of the mode's

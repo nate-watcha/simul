@@ -98,7 +98,7 @@ internal fun runOverDevices(
     val broken = ConcurrentHashMap<String, String>()
     val print = Any()
 
-    class Device(val ops: DeviceOps) : PoolWorker {
+    class Device(ops: DeviceOps) : PoolWorker {
         override val name = ops.serial ?: "device"
         /** The lines of the scenario this device is running; null between scenarios. */
         @Volatile var lines: MutableList<String>? = null
@@ -228,7 +228,7 @@ private class WorkQueue(first: List<List<Int>>, then: List<List<Int>>) {
 
     /** The next piece of work; null when there is none left for anyone. */
     fun take(): Taken? = synchronized(lock) {
-        var taken: Taken? = null
+        val taken: Taken?
         while (true) {
             val piece = first.removeFirstOrNull()
             if (piece != null) { firstRunning++; taken = Taken(piece, isFirst = true); break }

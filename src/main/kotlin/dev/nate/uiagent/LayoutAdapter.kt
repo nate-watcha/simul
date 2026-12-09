@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.abs
 
 /**
- * Converts the `android layout` output (flat list or tree — see [parseRawLayout]) into the
+ * Converts the `android layout` output (flat list or tree — see [parse]) into the
  * logical element tree the model sees: tree in → logical tree out. Labels are attached to
  * their interactive owner structurally first (a tappable row absorbs its single text child),
  * geometrically as a fallback (the legacy flat format has no structure), and interactives
@@ -53,12 +53,10 @@ object LayoutAdapter {
      * lands on stdout) is ignored.
      * Everything is normalised to the old vocabulary so traces and evidence stay valid.
      */
-    fun parseRawLayout(rawJson: String): List<RawNode> = parse(rawJson).roots
-
     /** Raw node trees plus the packages their full resource-ids belong to ([LogicalLayout.packages]). */
     class Parsed(val roots: List<RawNode>, val packages: Set<String>)
 
-    private fun parse(rawJson: String): Parsed {
+    internal fun parse(rawJson: String): Parsed {
         val none = Parsed(emptyList(), emptySet())
         // skip any non-JSON preamble / postamble the CLI prints on stdout
         val start = rawJson.indexOf('[').takeIf { it >= 0 } ?: return none

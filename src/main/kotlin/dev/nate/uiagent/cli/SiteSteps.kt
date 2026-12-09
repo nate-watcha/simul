@@ -166,7 +166,7 @@ internal class StepCards(private val host: Map<Int, Int>, val underLaunch: Set<I
  * before it. Ahead of any row it goes under the launch's ([launchRow]: the page draws one, and only a scenario
  * without sections starts there), else it is a row itself and the ones after it go under it.
  */
-internal fun SiteKit.cardsOf(r: ResultJson.Result, launchRow: Boolean = r.setupEvents.isNotEmpty()): StepCards {
+internal fun cardsOf(r: ResultJson.Result, launchRow: Boolean = r.setupEvents.isNotEmpty()): StepCards {
     val host = HashMap<Int, Int>()
     val under = LinkedHashSet<Int>()
     val scopes = if (r.sections.isEmpty()) listOf(r.steps) else r.sections.map { sec -> r.steps.filter { it.n in sec.from..sec.to } }

@@ -267,7 +267,7 @@ class Tui(private val project: SimulProject) {
         }
         if (intro != '['.code) return Ev.Esc
         val params = StringBuilder()
-        var final = -1
+        val final: Int
         while (true) {
             val x = reader.read(60L)
             if (x < 0) return Ev.None
@@ -285,7 +285,7 @@ class Tui(private val project: SimulProject) {
                 if (!p.startsWith("<")) return Ev.None
                 val n = p.drop(1).split(';').mapNotNull { it.toIntOrNull() }
                 if (n.size != 3) return Ev.None
-                val (cb, cx, cy) = n
+                val (cb, _, cy) = n
                 when {
                     cb and 64 != 0 -> Ev.Wheel(down = cb and 1 == 1)
                     final.toChar() == 'M' && cb and 3 == 0 -> Ev.Click(cy)

@@ -227,7 +227,7 @@ internal class SiteKit(val tx: ReportText, rows: List<Site.Row>) {
 
     // ------------------------------------------------------------------ page chrome
 
-    fun head(sb: StringBuilder, title: String, up: String) {
+    fun head(sb: StringBuilder, title: String) {
         sb.append("<!doctype html><html lang=\"${tx.code}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>").append(esc(title)).append("</title>")
         sb.append("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">")
         sb.append("<style>").append(SiteAssets.CSS).append("</style></head><body>")

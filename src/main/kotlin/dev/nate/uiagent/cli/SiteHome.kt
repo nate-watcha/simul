@@ -24,7 +24,7 @@ internal fun SiteKit.renderHome(run: Site.Run, rows: List<Site.Row>, opts: SiteP
     val (ok, total) = passedOn(all)
     val wall = run.summary?.durationMs ?: rows.sumOf { it.result.durationMs }
     val sb = StringBuilder()
-    head(sb, "$app ${run.date}", "")
+    head(sb, "$app ${run.date}")
     sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=apps><a class=on href=\"index.html\">${esc(app)}</a></nav></div></div><main>")
 
     // ---- the verdict

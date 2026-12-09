@@ -500,7 +500,7 @@ class DeviceController(
 
     fun waitForChange(): String = traced("waitForChange") {
         val before = grounding ?: return@traced fullLayout()
-        for (i in 1..maxSettlePolls) {
+        repeat(maxSettlePolls) {
             pause(settleIntervalMs)
             val now = dump()
             if (signature(now.elements) != signature(before.elements)) {

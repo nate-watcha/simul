@@ -24,7 +24,7 @@ internal fun SiteKit.renderScreen(run: Site.Run, screen: Site.Screen, out: File,
     val on = Site.rowsOf(screen.onPage)
     val pages = screens.associate { Mentions.norm(it.feature) to it.feature }
     val sb = StringBuilder()
-    head(sb, "${screen.name} · $app", u)
+    head(sb, "${screen.name} · $app")
     // the screens above it, each a link to where it is read
     val above = generateSequence(screen.parent) { it.parent }.toList().reversed()
         .joinToString("") { "<a href=\"${attr(u + screenHref(it.feature))}\">${esc(it.label)}</a><span>/</span>" }
@@ -232,7 +232,7 @@ private fun SiteKit.entryRows(sb: StringBuilder, screen: Site.Screen, row: Site.
     val here = Mentions.norm(screen.feature)
     val under = screen.subtree.flatMap { it.scenarios }
     val waiting = under.count { Site.waitsFor(it, here, row.mode) }
-    val from = under.count { it.result.setup?.via?.let(Mentions::norm) == here && (row.mode == null || it.result.setup?.mode == row.mode) } + waiting
+    val from = under.count { it.result.setup?.via?.let(Mentions::norm) == here && (row.mode == null || it.result.setup.mode == row.mode) } + waiting
     val note = if (from > 0) "<span class=st2>${tx.startHere(from)}</span>" else ""
     val why = if (status != "FAILED") "" else
         "<br><span class=reason>${esc(t.failedStepOf?.let { f -> "${noOf(t, f)}. ${f.text} · ${humanReason(f.reason)}" } ?: row.recordFailure ?: t.reason ?: "failed")}" +

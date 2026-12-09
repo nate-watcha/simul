@@ -6,7 +6,7 @@ package dev.nate.uiagent.cli
 /** Where a mode stands among its screen's: what its chip and the page's switch go by. */
 private fun modeAt(modes: List<String>, mode: String?): Int? = mode?.let { modes.indexOf(it) }?.takeIf { it >= 0 }
 /** ` data-m=1` on what is of one mode: the page's switch hides it in the others. */
-internal fun SiteKit.modeAttr(modes: List<String>, mode: String?) = modeAt(modes, mode)?.let { " data-m=$it" } ?: ""
+internal fun modeAttr(modes: List<String>, mode: String?) = modeAt(modes, mode)?.let { " data-m=$it" } ?: ""
 internal fun SiteKit.modeChip(modes: List<String>, mode: String?, text: String? = null) =
     modeAt(modes, mode)?.let { "<i class=\"mc m${it % 4}\">${esc(text ?: mode!!)}</i>" } ?: ""
 internal fun SiteKit.modesOf(row: Site.Row): List<String> = tree[Mentions.norm(row.result.feature)]?.modes.orEmpty()
