@@ -17,10 +17,9 @@ object LayoutAdapter {
     private const val SCROLLABLE = "scrollable"
     private const val CLICKABLE = "clickable"
 
-    fun adapt(rawJson: String): LogicalLayout {
-        val parsed = parse(rawJson)
-        return LogicalLayout(logicalTree(parsed.roots), packages = parsed.packages)
-    }
+    fun adapt(rawJson: String): LogicalLayout = logicalLayout(parse(rawJson))
+
+    internal fun logicalLayout(parsed: Parsed): LogicalLayout = LogicalLayout(logicalTree(parsed.roots), packages = parsed.packages)
 
     internal class Parsed(val roots: List<RawNode>, val packages: Set<String>)
 
@@ -79,9 +78,9 @@ object LayoutAdapter {
 
     private val PACKAGE_PREFIX = Regex("^[A-Za-z0-9_.]+:id/")
 
-    private fun shortResourceId(id: String): String = PACKAGE_PREFIX.replace(id, "")
+    internal fun shortResourceId(id: String): String = PACKAGE_PREFIX.replace(id, "")
 
-    private fun packageOf(id: String): String? = PACKAGE_PREFIX.find(id)?.value?.removeSuffix(":id/")
+    internal fun packageOf(id: String): String? = PACKAGE_PREFIX.find(id)?.value?.removeSuffix(":id/")
 
     private class Node(val raw: RawNode, var label: String?, val children: MutableList<Node>) {
         val isInteractive get() = raw.isInteractive

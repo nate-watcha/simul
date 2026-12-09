@@ -4,6 +4,7 @@ import dev.nate.uiagent.LayoutAdapter
 import dev.nate.uiagent.LogicalLayout
 import dev.nate.uiagent.ProcessFailure
 import dev.nate.uiagent.runProcess
+import java.io.IOException
 
 interface Device {
     fun observe(): LogicalLayout
@@ -30,16 +31,47 @@ class AdbDevice(
     private val retryDelayMs: Long = 1000L,
     private val onIdleRefused: (Long) -> Unit = {},
     private val serial: String? = null,
+    private val layoutServer: LayoutServer? = null,
     private val run: (List<String>) -> String = { runProcess(it) },
 ) : Device {
 
     private var idleWaitRefusedSinceLastGesture = false
+    private var serverReadsFailedInARow = 0
 
     override fun observe(): LogicalLayout = observe(skipIdleWait = idleWaitRefusedSinceLastGesture)
 
     override fun observeWithoutIdleWait(): LogicalLayout = observe(skipIdleWait = true)
 
-    private fun observe(skipIdleWait: Boolean): LogicalLayout {
+    private fun observe(skipIdleWait: Boolean): LogicalLayout =
+        layoutFromTheServerOnTheDevice(skipIdleWait) ?: layoutFromTheCli(skipIdleWait)
+
+    private fun layoutFromTheServerOnTheDevice(skipIdleWait: Boolean): LogicalLayout? {
+        val server = layoutServer?.takeIf { serverReadsFailedInARow < SERVER_READS_FAILED_UNTIL_LEFT_ALONE } ?: return null
+        val answer = try {
+            answerOf(server, skipIdleWait)
+        } catch (ex: IOException) {
+            null
+        }
+        serverReadsFailedInARow = if (answer == null) serverReadsFailedInARow + 1 else 0
+        return answer?.toLogicalLayout()?.takeIf { it.elements.isNotEmpty() }
+    }
+
+    private fun answerOf(server: LayoutServer, skipIdleWait: Boolean): ServerLayout? {
+        onCommand(serverCommand(skipIdleWait))
+        val startedAt = System.currentTimeMillis()
+        val answer = server.layout(waitForIdle = !skipIdleWait)
+        val idleWaitRefused = answer.status == ServerLayout.Status.NO_IDLE
+        if (!idleWaitRefused) return answer.takeIf { it.status == ServerLayout.Status.SUCCESS }
+        onIdleRefused(System.currentTimeMillis() - startedAt)
+        idleWaitRefusedSinceLastGesture = true
+        onCommand(serverCommand(skipIdleWait = true))
+        return server.layout(waitForIdle = false).takeIf { it.status == ServerLayout.Status.SUCCESS }
+    }
+
+    private fun serverCommand(skipIdleWait: Boolean): List<String> =
+        listOf(LAYOUT_SERVER_ON_DEVICE, "layout") + (if (skipIdleWait) listOf(NO_IDLE_FLAG) else emptyList())
+
+    private fun layoutFromTheCli(skipIdleWait: Boolean): LogicalLayout {
         val argv = androidCommand("layout") + (if (skipIdleWait) listOf(NO_IDLE_FLAG) else emptyList())
         var lastFailure: ProcessFailure? = null
         repeat(OBSERVE_ATTEMPTS) { attempt ->
@@ -111,6 +143,8 @@ class AdbDevice(
 
     private companion object {
         const val OBSERVE_ATTEMPTS = 5
+        const val SERVER_READS_FAILED_UNTIL_LEFT_ALONE = 3
+        const val LAYOUT_SERVER_ON_DEVICE = "layout-server"
         const val NO_IDLE_FLAG = "--no-idle"
         const val IDLE_WAIT_REFUSED_STDERR = "Could not obtain idle state"
         const val LAYOUT_SERVER_HOLDING_UI_AUTOMATION = "com.android.cli.interact.instrumentation"
