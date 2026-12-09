@@ -55,7 +55,8 @@ private fun SiteKit.verdictHeader(sb: StringBuilder, run: Site.Run, app: String,
 
     sb.append("<header class=\"gate ${tone.cls}\"><div class=kicker>${esc(app)}${build?.let { " ${esc(it)}" } ?: ""} · ${esc(run.date)} ${esc(hourMinute(startedAt))}</div>")
     sb.append("<div class=grow><h1>${capitalized(verdict)}</h1><div class=chips>")
-    if (failed > 0 && notRun > 0) sb.append(bigChip("setup", "${tx.notRun} $notRun"))
+    val notRunIsNotTheHeadline = failed > 0 || notRestored > 0
+    if (notRun > 0 && notRunIsNotTheHeadline) sb.append(bigChip("setup", "${tx.notRun} $notRun"))
     sb.append(bigChip("passed", "${tx.passed} ${home.passed.size}"))
     if (home.recordFailedCount > 0) sb.append(bigChip("failed", "${tx.recordFailed} ${home.recordFailedCount}"))
     if (notRestored > 0 && failed > 0) sb.append(bigChip("failed", "${tx.restoreFailed} $notRestored"))
@@ -175,9 +176,9 @@ private fun SiteKit.failureRow(sb: StringBuilder, row: Site.Row, frames: RecordF
         else -> sb.append(stoppedStep)
     }
     val ranAt = when {
-        rec != null -> "${tx.rec} ${esc(hourMinute(t.startedAt))} · ${esc(humanDuration(t.durationMs))}"
-        row.replayed || row.record == null -> "${esc(hourMinute(r.startedAt))} · ${esc(humanDuration(r.durationMs))}"
-        else -> "${tx.rec} ${esc(humanDuration(row.record.durationMs))}"
+        rec != null -> "${tx.rec} ${hourMinute(t.startedAt)} · ${humanDuration(t.durationMs)}"
+        row.replayed || row.record == null -> "${hourMinute(r.startedAt)} · ${humanDuration(r.durationMs)}"
+        else -> "${tx.rec} ${humanDuration(row.record.durationMs)}"
     }
     sb.append("</div><div class=side>${entryAddressCode(r)}<span>${esc(listOf(stateOf(r), ranAt).filter { it.isNotEmpty() }.joinToString(" · "))}</span>${avatar(r.owner)}<a class=more href=\"${attr(pageOf(r))}\">${tx.stepsVideo}</a></div></article>")
 }

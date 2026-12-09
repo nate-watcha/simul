@@ -126,6 +126,7 @@ class DeviceController(
 
     fun scrollToFind(scrollable: String, target: String, direction: String): String =
         traced("scrollToFind", "scrollable" to scrollable, "target" to target, "direction" to direction) {
+            invalidDirectionError(direction)?.let { return@traced it }
             fun matchesOnScreen(): List<LogicalElement>? = when (val r = resolve(target)) {
                 is Resolution.Match -> listOf(r.element)
                 is Resolution.Ambiguous -> r.candidates
@@ -346,8 +347,11 @@ class DeviceController(
         return app != null && packagesOnScreen.isNotEmpty() && app !in packagesOnScreen
     }
 
+    private fun invalidDirectionError(direction: String): String? =
+        if (direction in DIRECTIONS) null else "ERROR: invalid direction '$direction' (use up|down|left|right)."
+
     private fun scrollOnce(scrollable: String, direction: String): String? {
-        if (direction !in DIRECTIONS) return "ERROR: invalid direction '$direction' (use up|down|left|right)."
+        invalidDirectionError(direction)?.let { return it }
         return when (val r = resolveScrollable(scrollable)) {
             is Resolution.NotFound -> notFoundMsg(scrollable)
             is Resolution.Ambiguous -> ambiguousMsg(scrollable, r.candidates)

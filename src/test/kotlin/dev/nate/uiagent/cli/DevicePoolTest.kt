@@ -304,4 +304,37 @@ class DevicePoolTest {
             assertEquals("$device start ${scenario.name} replay", onThatDevice[recordingEnded + 1], "${fake.log}")
         }
     }
+
+    @Test
+    fun `a replay of a recording that did not pass fails the batch, skipped included - a replay asked for by itself fails it only when it failed`() {
+        val p = projectOfTwoScreensWithWaysIn()
+        val (md, scenario) = p.scenarioVariants().first()
+        val skipped = BatchResult(outcomeWithout(p, md, scenario, "SKIPPED", "no trace"), null)
+
+        assertTrue(!skipped.failsTheBatch)
+        assertTrue(skipped.asVerificationOfRecording().failsTheBatch, "the recording was not verified")
+        assertTrue(BatchResult(outcomeWithout(p, md, scenario, "FAILED", ""), null).failsTheBatch)
+        assertTrue(!BatchResult(outcomeWithout(p, md, scenario, "PASSED", ""), null).asVerificationOfRecording().failsTheBatch)
+    }
+
+    @Test
+    fun `over several devices the replay of a recording is marked as its verification`() {
+        val p = projectOfTwoScreensWithWaysIn()
+        val runs = withEntries(p, p.scenarioVariants(), RunMode.LLM)
+        val fake = RunsInsteadOfDevices(p)
+
+        val results = runOverDevices(p, runs, devices("emulator-5554", "emulator-5558"), RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {},
+            thenReplay = true, runOne = fake.runOne)
+
+        assertEquals(runs.flatMap { listOf(false, true) }, results.map { it.verifiesRecording })
+    }
+
+    @Test
+    fun `the last --mode decides - both followed by replay does not replay twice`() {
+        fun parsed(vararg args: String) = RunOptions().apply { parse(args.toList()) }
+
+        assertTrue(parsed("--mode", "both").let { it.mode == RunMode.LLM && it.replayAfterRecording })
+        assertTrue(parsed("--mode", "both", "--mode", "replay").let { it.mode == RunMode.REPLAY && !it.replayAfterRecording })
+        assertTrue(parsed("--mode", "replay", "--mode", "both").let { it.mode == RunMode.LLM && it.replayAfterRecording })
+    }
 }

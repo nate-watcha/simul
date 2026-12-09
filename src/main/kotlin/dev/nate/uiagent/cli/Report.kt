@@ -24,7 +24,7 @@ private enum class ReportFormat {
 
 private class ReportOptions {
     var format: ReportFormat? = null
-    var title = DEFAULT_TITLE
+    var title: String? = null
     var out: String? = null
     var runs: String? = null
     var check = false
@@ -78,7 +78,7 @@ internal fun reportCommand(args: List<String>, cwd: File): Int = exitCodeOf {
         if (!file.isFile) fail("summary not found: $path")
         runCatching { RunSummaryJson.read(file) }.getOrElse { fail("cannot parse $path: ${it.message}") }
     }
-    val report = PipelineReport.build(options.title, summaries, options.links)
+    val report = PipelineReport.build(options.title ?: DEFAULT_TITLE, summaries, options.links)
     val outFile = options.out?.let { resolvePath(cwd, it).absoluteFile }
     val text = when (options.format ?: ReportFormat.MD) {
         ReportFormat.MD -> renderMarkdown(report)
@@ -129,7 +129,7 @@ private fun runsReport(cwd: File, runsDir: File, options: ReportOptions): Int {
     if (!runsDir.isDirectory) fail("runs directory not found: $runsDir")
     if ((options.format ?: ReportFormat.HTML) != ReportFormat.HTML) fail("--runs produces the HTML report only (drop --format)")
     val outDir = options.out?.let { resolvePath(cwd, it).absoluteFile } ?: runsDir
-    val appName = options.title.takeIf { it != DEFAULT_TITLE }
+    val appName = options.title
     val built = SitePages.build(runsDir, outDir, SitePages.Options(appName = appName, text = SimulProject.find(cwd)?.config?.reportText ?: ReportText.En))
     System.err.println("report: ${built.index.relativeToOrSelf(cwd.absoluteFile).path} (${built.pages.size} pages) — ${built.counts()}")
     return if (options.check && built.failed > 0) EXIT_FAILED else EXIT_OK

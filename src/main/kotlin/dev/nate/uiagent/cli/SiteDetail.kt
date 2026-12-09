@@ -235,13 +235,15 @@ private fun tookSeconds(steps: List<ResultJson.Step>) = seconds(steps.sumOf { it
 private fun SiteKit.sectionsReadOnOwnPages(row: Site.Row, r: ResultJson.Result): Set<ResultJson.Section> =
     r.sections.filter { sec -> checkOfSection(row, r, sec)?.let { hasOwnPage(row, it) } == true }.toSet()
 
+private fun sectionIndex(r: ResultJson.Result, section: ResultJson.Section): Int = r.sections.indexOfFirst { it === section }
+
 private fun SiteKit.changeCheckLinks(sb: StringBuilder, row: Site.Row, r: ResultJson.Result, block: List<ResultJson.Section>) {
-    sb.append("<section class=\"blk chg ckb\" id=chk-${r.sections.indexOf(block[0])}><h3><span class=cgt>${tx.changes}</span><span class=hn>${block.size}${failedCount(block.count { it.status == "FAILED" })}</span><span class=ckh>${tx.seenElsewhere}</span></h3><div class=\"ways ckr\">")
+    sb.append("<section class=\"blk chg ckb\" id=chk-${sectionIndex(r, block[0])}><h3><span class=cgt>${tx.changes}</span><span class=hn>${block.size}${failedCount(block.count { it.status == "FAILED" })}</span><span class=ckh>${tx.seenElsewhere}</span></h3><div class=\"ways ckr\">")
     for (sec in block) {
         val check = checkOfSection(row, r, sec) ?: continue
         val (place, name) = placeAndNameOf(row, check)
         val took = if (sec.status == "SKIPPED") tx.notRun else tookSeconds(r.stepsOf(sec))
-        sb.append("<a class=\"ckw ${cls(sec.status)}\" href=\"${attr(pathToRoot(r.feature) + checkPageOf(r, r.sections.indexOf(sec)))}\">${icon(sec.status)}<span class=ckm><span class=ckp>${place?.let { "${esc(it)} › " } ?: ""}<b>${esc(name)}</b></span>")
+        sb.append("<a class=\"ckw ${cls(sec.status)}\" href=\"${attr(pathToRoot(r.feature) + checkPageOf(r, sectionIndex(r, sec)))}\">${icon(sec.status)}<span class=ckm><span class=ckp>${place?.let { "${esc(it)} › " } ?: ""}<b>${esc(name)}</b></span>")
         sb.append("<span class=cks>${esc(withoutMentionMarks(check.description))}${givenChips(check)}</span>")
         if (sec.status == "FAILED") whyNotPassed(row, check)?.let { sb.append("<span class=reason>${esc(it)}</span>") }
         sb.append("</span><span class=cgo>${esc(took)} →</span></a>")
@@ -314,7 +316,7 @@ private fun SiteKit.flowStrip(sb: StringBuilder, r: ResultJson.Result, row: Site
         }
         if (i > 0) sb.append("<i>→</i>")
         val took = if (sec.status == "SKIPPED") "" else "<span>${tookSeconds(r.stepsOf(sec))}</span>"
-        sb.append("<a class=\"${cls(sec.status)}${if (sec.preparation) " prep" else ""}\" href=\"#sec-$i\">${if (sec.preparation) "" else "<b>${++number}</b>"}${esc(sec.name)}$took</a>")
+        sb.append("<a class=\"${cls(sec.status)}${if (sec.preparation) " prep" else ""}\" href=\"#sec-$i\">${if (sec.preparation) "" else "<b>${++number}</b>"}${esc(sectionName(sec))}$took</a>")
     }
     if (playable) sb.append("<button type=button class=\"btn chain\">${tx.playThrough}</button>")
     sb.append("</nav>")
@@ -374,7 +376,7 @@ private fun SiteKit.sectionBlock(sb: StringBuilder, r: ResultJson.Result, sec: R
     }
     val preparationFoundNothingToDo = sec.preparation && sec.status == "PASSED" && actionCount == 0
     val isOpen = ran && !preparationFoundNothingToDo
-    val anchorAndScope = if (playback != null) " id=sec-${r.sections.indexOf(sec)} data-scope" else ""
+    val anchorAndScope = if (playback != null) " id=sec-${sectionIndex(r, sec)} data-scope" else ""
     sb.append("<details class=\"sec ${cls(sec.status)}${if (sec.preparation) " prep" else ""}\"$anchorAndScope${if (isOpen) " open" else ""}><summary>")
     sb.append("<span class=ord>$ordinal</span><span class=stitle>${esc(sectionName(sec))}</span>${chip(kind, label)}")
     sb.append("<span class=sinfo>$summary</span></summary><div class=sbody>")

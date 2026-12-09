@@ -94,7 +94,7 @@ internal fun runOverDevices(
                     return false
                 }
                 val replayWhatWasRecorded = thenReplay && result.outcome.passed
-                results[index] = if (replayWhatWasRecorded) listOf(result, runIn(RunMode.REPLAY)) else listOf(result)
+                results[index] = if (replayWhatWasRecorded) listOf(result, runIn(RunMode.REPLAY).asVerificationOfRecording()) else listOf(result)
                 return true
             } finally {
                 linesOfRunningScenario = null

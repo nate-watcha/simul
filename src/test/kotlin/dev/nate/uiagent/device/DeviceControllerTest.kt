@@ -249,6 +249,19 @@ class DeviceControllerTest {
         assertContains(result, "그린북")
     }
 
+    @Test
+    fun `scrollToFind refuses a direction it does not know before it looks or drags, even with the target in view`() {
+        val list = el("목록", resourceId = "recycler_view", interactions = listOf("focusable", "scrollable"),
+            center = Point(360, 639), bounds = Bounds(0, 160, 720, 1118))
+        val dev = settledOn(layout(list, el("그린북", interactions = listOf("clickable"), center = Point(360, 1000), parentId = 0)))
+        val c = observing(dev)
+
+        val result = c.scrollToFind("목록", "그린북", "Down")
+
+        assertEquals("ERROR: invalid direction 'Down' (use up|down|left|right).", result)
+        assertTrue(dev.gestures.isEmpty(), "nothing is dragged sideways: ${dev.gestures}")
+    }
+
     private val form = el(interactions = listOf("scrollable"), center = Point(360, 696), bounds = Bounds(0, 160, 720, 1232))
     private val headingCutByFormBottom = el("링크", kind = "label", center = Point(54, 1224), bounds = Bounds(30, 1217, 78, 1232), parentId = 0)
 

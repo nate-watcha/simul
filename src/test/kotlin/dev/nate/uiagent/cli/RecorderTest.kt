@@ -116,6 +116,19 @@ class RecorderTest {
     }
 
     @Test
+    fun `a state of a volatile element is no evidence, whether it is named by a label, an id or both`() {
+        val before = listOf(el("탭", id = 0))
+        val after = listOf(
+            el("탭", id = 0),
+            el("배너A", resourceId = "banner", state = listOf("selected"), id = 1, center = Point(1, 1)),
+            el("자막", state = listOf("checked"), id = 2, center = Point(2, 2)),
+            el("구독", resourceId = "subscribe", state = listOf("selected"), id = 3, center = Point(3, 3)),
+        )
+        val evidence = extractEvidence("Go on", before, after, volatileKeys = setOf("배너A|banner", "자막"))
+        assertEquals(listOf(StateEvidence("subscribe", "selected")), evidence.states)
+    }
+
+    @Test
     fun `a scroll step harvests no resourceIds — what scrolled into view depends on where the fling stopped`() {
         val before = listOf(el("탭", id = 0))
         val after = listOf(

@@ -66,6 +66,8 @@ internal class TurnLog(private val sink: (String) -> Unit) {
         completionTokens = 0
         peakPromptTokens = 0
         lastTurnTokens = null
+        lastLlmMs = 0
+        llmStartedAt = 0
     }
 
     fun llmStarted() {

@@ -5,8 +5,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -72,10 +70,10 @@ object LayoutAdapter {
 
     private fun JsonObject.isInvisibleInFullDump(): Boolean = this["hidden"].isTrue() || this["off-screen"].isTrue()
 
-    private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+    private fun JsonObject.string(key: String): String? = str(key)
 
     private fun JsonObject.lowercaseNames(key: String): List<String> =
-        this[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } ?: emptyList()
+        strList(key).map { it.lowercase() }
 
     private fun JsonElement?.isTrue(): Boolean = (this as? JsonPrimitive)?.contentOrNull == "true"
 

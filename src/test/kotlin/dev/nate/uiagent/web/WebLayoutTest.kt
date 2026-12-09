@@ -47,6 +47,7 @@ class WebLayoutTest {
     fun `malformed extract result parses to null`() {
         assertNull(WebLayout.parsePage("garbage"))
         assertNull(WebLayout.parsePage("""{"rs":"complete"}"""), "missing iw")
+        assertNull(WebLayout.parsePage("""{"rs":"complete","iw":{"px":360}}"""), "iw of the wrong shape")
     }
 
     @Test

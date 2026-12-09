@@ -41,6 +41,16 @@ class CdpClientParseTest {
     """.trimIndent()
 
     @Test
+    fun `a target whose fields are of the wrong shape is passed over, not thrown on`() {
+        val oddTargets = """[ {"id": "A1", "type": ["page"]}, {"id": {"n": 1}, "type": "page"}, {"id": "A2", "type": "page", "description": {"visible": true}} ]"""
+
+        val targets = CdpClient.parseTargets(oddTargets, localPort = 40123)
+
+        assertEquals(listOf("A2"), targets.map { it.id })
+        assertNull(targets.single().rect)
+    }
+
+    @Test
     fun `parses page targets with rect and visibility from description`() {
         val targets = CdpClient.parseTargets(pagesJson, localPort = 40123)
         assertEquals(1, targets.size, "the service_worker target is dropped")

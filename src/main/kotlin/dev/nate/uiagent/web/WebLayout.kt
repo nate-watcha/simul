@@ -4,14 +4,14 @@ import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Origin
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.bool
+import dev.nate.uiagent.int
 import dev.nate.uiagent.json
+import dev.nate.uiagent.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -167,37 +167,37 @@ object WebLayout {
 
     fun parsePage(value: String): WebPage? {
         val page = runCatching { json.parseToJsonElement(value) }.getOrNull() as? JsonObject ?: return null
-        val innerWidth = page["iw"]?.jsonPrimitive?.intOrNull ?: return null
+        val innerWidth = page.int("iw") ?: return null
         return WebPage(
             innerWidth,
             elements = (page["els"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::parseElement) } ?: emptyList(),
-            innerHeight = page["ih"]?.jsonPrimitive?.intOrNull ?: 0,
-            scrollY = page["sy"]?.jsonPrimitive?.intOrNull ?: 0,
-            scrollHeight = page["sh"]?.jsonPrimitive?.intOrNull ?: 0,
+            innerHeight = page.int("ih") ?: 0,
+            scrollY = page.int("sy") ?: 0,
+            scrollHeight = page.int("sh") ?: 0,
         )
     }
 
     private fun parseElement(element: JsonObject): WebElement? {
         val rect = (element["rect"] as? JsonObject)?.let(::parseRect) ?: return null
         val state = element["state"] as? JsonObject
-        fun isOn(flag: String) = state?.get(flag)?.jsonPrimitive?.booleanOrNull == true
+        fun isOn(flag: String) = state?.bool(flag) == true
         return WebElement(
-            label = element["label"]?.jsonPrimitive?.contentOrNull,
-            attrId = element["attrId"]?.jsonPrimitive?.contentOrNull,
-            tag = element["tag"]?.jsonPrimitive?.contentOrNull ?: "div",
-            type = element["type"]?.jsonPrimitive?.contentOrNull,
-            role = element["role"]?.jsonPrimitive?.contentOrNull,
+            label = element.str("label"),
+            attrId = element.str("attrId"),
+            tag = element.str("tag") ?: "div",
+            type = element.str("type"),
+            role = element.str("role"),
             rect = rect,
             checked = isOn("checked"),
             disabled = isOn("disabled"),
             focused = isOn("focused"),
             selected = isOn("selected"),
-            coveredByAnother = element["hidden"]?.jsonPrimitive?.booleanOrNull == true,
+            coveredByAnother = element.bool("hidden") == true,
         )
     }
 
     private fun parseRect(rect: JsonObject): WebRect? {
-        fun side(key: String) = rect[key]?.jsonPrimitive?.doubleOrNull
+        fun side(key: String) = (rect[key] as? JsonPrimitive)?.doubleOrNull
         return WebRect(side("x") ?: return null, side("y") ?: return null, side("width") ?: return null, side("height") ?: return null)
     }
 

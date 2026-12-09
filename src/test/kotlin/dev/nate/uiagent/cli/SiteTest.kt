@@ -199,6 +199,31 @@ class SiteTest {
     }
 
     @Test
+    fun `the first page counts what did not run beside any headline but its own`() {
+        val night = night("2026-12-10", startedAtMs = 1_796_100_000_000L, appVersion = "6.4.0")
+        night.write("인물상세", "_entry", "_entry", "", ResultJson.Setup("app://people/1", false, "member"), listOf(step(1, "이름이 보이는지 확인한다", found = listOf("person_name"))),
+            restore = RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name")))
+        scenario("2026-12-10", "auth", "login", null, StepStatus.FAILED, emptyList(), setupFailed = true)
+
+        SitePages.build(night.dir, night.dir)
+
+        val headline = File(night.dir, "index.html").readText().substringAfter("<header class=\"gate").substringBefore("</header>")
+        assertTrue("<h1>Not restored 1</h1>" in headline, headline)
+        assertTrue("<span class=\"chip big setup\">not run 1</span>" in headline, "nothing failed, and a scenario still did not run: $headline")
+    }
+
+    @Test
+    fun `what a passed step was held by is written as text, whatever characters it has`() {
+        val night = night("2026-12-11", startedAtMs = 1_796_200_000_000L, appVersion = "6.4.0")
+        night.write("검색", "결과", "결과", "", ResultJson.Setup("app://search", false, "member"), listOf(step(1, "결과가 보이는지 확인한다", found = listOf("<b>1 & 2</b>"))))
+
+        SitePages.build(night.dir, night.dir)
+
+        val steps = File(night.dir, "검색/결과.html").readText().substringAfter("<section class=steps").substringBefore("</section>")
+        assertTrue("+ &lt;b&gt;1 &amp; 2&lt;/b&gt; · " in steps && "<b>1 & 2</b>" !in steps, steps)
+    }
+
+    @Test
     fun `setup failure is SKIPPED_SETUP, not a failed scenario`() {
         scenario("2026-10-19", "auth", "login", null, StepStatus.FAILED, emptyList(), setupFailed = true)
         val r = readResult(File(runs, "2026-10-19/auth/login"))
@@ -428,6 +453,10 @@ class SiteTest {
         assertEquals(listOf(2, 3), row.checks[0].steps.map { it.n })
         val screen = Site.screens(listOf(row)).single()
         assertEquals("app://users/42" to mapOf("member" to 1), screen.entries.single().let { it.entry to it.states })
+
+        SitePages.build(File(runs, "2026-11-10"), File(runs, "2026-11-10"))
+        val flowInEnglish = File(runs, "2026-11-10/my-other/follow.html").readText().substringAfter("<nav class=flow").substringBefore("</nav>")
+        assertTrue(">Preparation<" in flowInEnglish && "준비" !in flowInEnglish, "the preparation has one name on a page, the page's own: $flowInEnglish")
 
         SitePages.build(File(runs, "2026-11-10"), File(runs, "2026-11-10"), KO)
         val home = File(runs, "2026-11-10/index.html").readText()

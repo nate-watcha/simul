@@ -1,17 +1,16 @@
 package dev.nate.uiagent.web
 
 import dev.nate.uiagent.Bounds
+import dev.nate.uiagent.bool
 import dev.nate.uiagent.device.adbCommand
+import dev.nate.uiagent.int
 import dev.nate.uiagent.json
 import dev.nate.uiagent.runProcess
+import dev.nate.uiagent.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.net.URI
@@ -139,7 +138,7 @@ open class CdpClient(private val serial: String? = null) : AutoCloseable {
             if (remaining <= 0) return timedOut
             val message = messages.poll(remaining, TimeUnit.MILLISECONDS) ?: return timedOut
             val parsed = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: continue
-            val isReplyToOurRequest = parsed["id"]?.jsonPrimitive?.intOrNull == EVAL_REQUEST_ID
+            val isReplyToOurRequest = parsed.int("id") == EVAL_REQUEST_ID
             if (isReplyToOurRequest) return parseEvalReply(parsed)
         }
     }
@@ -192,24 +191,24 @@ open class CdpClient(private val serial: String? = null) : AutoCloseable {
         }
 
         private fun pageTarget(entry: JsonObject, localPort: Int): Target? {
-            if (entry["type"]?.jsonPrimitive?.contentOrNull != "page") return null
-            val id = entry["id"]?.jsonPrimitive?.contentOrNull ?: return null
-            val webViewOnScreen = entry["description"]?.jsonPrimitive?.contentOrNull
+            if (entry.str("type") != "page") return null
+            val id = entry.str("id") ?: return null
+            val webViewOnScreen = entry.str("description")
                 ?.let { embeddedJson -> runCatching { json.parseToJsonElement(embeddedJson).jsonObject }.getOrNull() }
             return Target(
                 id = id,
                 webSocketUrl = "ws://localhost:$localPort/devtools/page/$id",
                 rect = webViewOnScreen?.let(::rectOf),
-                visible = webViewOnScreen?.get("visible")?.jsonPrimitive?.booleanOrNull,
-                attached = webViewOnScreen?.get("attached")?.jsonPrimitive?.booleanOrNull,
+                visible = webViewOnScreen?.bool("visible"),
+                attached = webViewOnScreen?.bool("attached"),
             )
         }
 
         private fun rectOf(webViewOnScreen: JsonObject): Bounds? {
-            val x = webViewOnScreen["screenX"]?.jsonPrimitive?.intOrNull
-            val y = webViewOnScreen["screenY"]?.jsonPrimitive?.intOrNull
-            val width = webViewOnScreen["width"]?.jsonPrimitive?.intOrNull
-            val height = webViewOnScreen["height"]?.jsonPrimitive?.intOrNull
+            val x = webViewOnScreen.int("screenX")
+            val y = webViewOnScreen.int("screenY")
+            val width = webViewOnScreen.int("width")
+            val height = webViewOnScreen.int("height")
             val known = x != null && y != null && width != null && height != null && width > 0 && height > 0
             return if (known) Bounds(x, y, x + width, y + height) else null
         }
@@ -218,13 +217,13 @@ open class CdpClient(private val serial: String? = null) : AutoCloseable {
             val result = reply["result"] as? JsonObject
                 ?: return Eval.Failed("malformed evaluate reply")
             (result["exceptionDetails"] as? JsonObject)?.let { thrown ->
-                val text = thrown["text"]?.jsonPrimitive?.contentOrNull ?: "JS exception"
+                val text = thrown.str("text") ?: "JS exception"
                 return Eval.Failed("evaluate threw: $text")
             }
             val returned = result["result"] as? JsonObject
                 ?: return Eval.Failed("malformed evaluate reply")
-            val value = returned["value"]?.jsonPrimitive?.contentOrNull
-                ?: return Eval.Failed("evaluate returned no value (type=${returned["type"]?.jsonPrimitive?.contentOrNull})")
+            val value = returned.str("value")
+                ?: return Eval.Failed("evaluate returned no value (type=${returned.str("type")})")
             return Eval.Ok(value)
         }
     }
