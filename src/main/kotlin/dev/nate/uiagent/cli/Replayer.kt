@@ -6,9 +6,10 @@ import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceController.Resolution
 import dev.nate.uiagent.device.syntheticHandle
 
+private const val MAX_DISTANCE_FROM_RECORDED_PX = 200
+
 class Replayer(
     private val controller: DeviceController,
-    private val coordTolerance: Int = 200,
     private val log: (String) -> Unit = {},
 ) {
 
@@ -133,7 +134,7 @@ class Replayer(
 
     private fun nearestWithinTolerance(candidates: List<LogicalElement>, recordedAt: Point): LogicalElement? =
         candidates.minByOrNull { it.center.dist2(recordedAt) }
-            ?.takeIf { it.center.dist2(recordedAt) <= coordTolerance * coordTolerance }
+            ?.takeIf { it.center.dist2(recordedAt) <= MAX_DISTANCE_FROM_RECORDED_PX * MAX_DISTANCE_FROM_RECORDED_PX }
 
     private fun groundNearestTo(recordedAt: Point): Grounded? =
         (controller.resolve(syntheticHandle(recordedAt)) as? Resolution.Match)

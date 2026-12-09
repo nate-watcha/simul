@@ -109,11 +109,9 @@ class ScenarioRunner(
     private val app: String?,
     private val locale: String? = null,
     private val network: Boolean? = null,
-    private val takeScreenshots: Boolean = true,
     private val stepFrames: Boolean = true,
     private val log: (String) -> Unit = {},
     private val onSetupDone: () -> Unit = {},
-    private val chooseValue: (List<String>) -> String = { it.random() },
     private val entries: (String) -> ScreenEntry? = { null },
     private val wayIn: Boolean = false,
 ) {
@@ -193,7 +191,7 @@ class ScenarioRunner(
         private val startedAtMs = System.currentTimeMillis()
         private val deviceCostAtStart = controller.meter.cost
         private var setupMs = 0L
-        private val picks = ValuePicks(scenario.values, log, chooseValue)
+        private val picks = ValuePicks(scenario.values, log)
         private var appLocale: String? = null
 
         private val sectioned = scenario.sections.isNotEmpty()
@@ -750,7 +748,6 @@ class ScenarioRunner(
     private fun nn(n: Int) = n.toString().padStart(2, '0')
 
     private fun shoot(name: String): String? {
-        if (!takeScreenshots) return null
         val file = if (name.startsWith("steps/")) "$name.png" else "screenshots/$name.png"
         return controller.meter.timed(controller.meter::shot) { if (ops.screenshot(File(reportDir, file))) file else null }
     }

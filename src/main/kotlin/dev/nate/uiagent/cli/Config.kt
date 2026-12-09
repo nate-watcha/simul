@@ -94,12 +94,12 @@ data class SimulConfig(
     fun accountLine(state: String): String? = states[state]?.let { "$state — $it" }
 
     companion object {
-        fun load(file: File, env: (String) -> String? = System::getenv): SimulConfig {
+        fun load(file: File): SimulConfig {
             val y = if (file.isFile) MiniYaml.parse(file.readText()) else emptyMap()
             return SimulConfig(
                 agentVersion = MiniYaml.string(y, "agentVersion"),
                 app = MiniYaml.string(y, "app"),
-                llm = LlmConfig.fromYaml(y, env),
+                llm = LlmConfig.fromYaml(y),
                 maxTurns = MiniYaml.string(y, "defaults", "maxTurns")?.toIntOrNull() ?: Defaults.MAX_TURNS,
                 scrollLimit = MiniYaml.string(y, "defaults", "scrollLimit")?.toIntOrNull() ?: Defaults.SCROLL_LIMIT,
                 display = DisplayProfile.fromConfig(

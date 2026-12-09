@@ -267,13 +267,13 @@ internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batc
     )
 }
 
-internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }, out: (String) -> Unit = ::println): File? {
+internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }): File? {
     RunSummaryJson.write(summary, File(dir, "run.json"))
     val recordingIsHalfOfAReport = mode == RunMode.LLM
     if (recordingIsHalfOfAReport) return null
     return runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
-        .onSuccess { out("report: ${shown(it.index)} — ${it.counts()}") }
-        .onFailure { out("warning: report not written: ${it.message}") }
+        .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
+        .onFailure { println("warning: report not written: ${it.message}") }
         .getOrNull()?.index
 }
 

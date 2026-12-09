@@ -12,7 +12,6 @@ fun fillValues(text: String, picked: Map<String, String>): String =
 class ValuePicks(
     private val candidatesByName: Map<String, List<String>>,
     private val log: (String) -> Unit = {},
-    private val choose: (List<String>) -> String = { it.random() },
 ) {
     private val picks = linkedMapOf<String, String>()
     private val templateOfFilled = mutableMapOf<String, String>()
@@ -41,7 +40,7 @@ class ValuePicks(
             if (name in picks) continue
             val candidates = candidatesByName[name] ?: continue
             val notOnScreen = candidates.filterNot { labelPresent(screen, it) }
-            val value = if (notOnScreen.isEmpty()) candidates.first() else choose(notOnScreen)
+            val value = if (notOnScreen.isEmpty()) candidates.first() else notOnScreen.random()
             picks[name] = value
             templateOfFilled.putIfAbsent(value, "$$name")
             val onScreen = candidates - notOnScreen.toSet()
