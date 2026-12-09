@@ -7,7 +7,16 @@ import dev.nate.uiagent.device.DisplayProfile
 import dev.nate.uiagent.device.SettingChange
 import java.io.File
 
-class BatchResult(val outcome: ScenarioOutcome, val result: ScenarioRunResult?, val deviceGone: Boolean = false)
+class BatchResult(
+    val outcome: ScenarioOutcome,
+    val result: ScenarioRunResult?,
+    val deviceGone: Boolean = false,
+    val verifiesRecording: Boolean = false,
+) {
+    val failsTheBatch: Boolean get() = outcome.failed || outcome.crashed || (verifiesRecording && !outcome.passed)
+
+    fun asVerificationOfRecording() = BatchResult(outcome, result, deviceGone, verifiesRecording = true)
+}
 
 internal fun needsNetwork(scenario: Scenario, config: SimulConfig): Boolean =
     (scenario.setup?.device?.network ?: config.device.network) != false

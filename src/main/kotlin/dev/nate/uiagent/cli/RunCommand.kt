@@ -14,7 +14,7 @@ import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
 import java.util.Date
 
-private class RunOptions {
+internal class RunOptions {
     var mode = RunMode.AUTO
     var replayAfterRecording = false
     var dryRun = false
@@ -34,15 +34,15 @@ private class RunOptions {
         val arguments = Arguments(args)
         while (true) {
             when (val arg = arguments.next() ?: break) {
-                "--mode" -> when (arguments.next()) {
-                    "replay" -> mode = RunMode.REPLAY
-                    "llm" -> mode = RunMode.LLM
-                    "both" -> {
-                        mode = RunMode.LLM
-                        replayAfterRecording = true
+                "--mode" -> {
+                    val named = arguments.next()
+                    mode = when (named) {
+                        "replay" -> RunMode.REPLAY
+                        "llm", "both" -> RunMode.LLM
+                        "auto" -> RunMode.AUTO
+                        else -> fail("invalid --mode (use replay|llm|both|auto)")
                     }
-                    "auto" -> mode = RunMode.AUTO
-                    else -> fail("invalid --mode (use replay|llm|both|auto)")
+                    replayAfterRecording = named == "both"
                 }
                 "--dry-run" -> dryRun = true
                 "--all" -> all = true
@@ -72,12 +72,7 @@ private class BatchTally {
         keep(batchResult)
         val outcome = batchResult.outcome
         if (!outcome.skipped) anyRan = true
-        if (outcome.failed || outcome.crashed) anyFailed = true
-    }
-
-    fun addReplayOfRecording(replay: BatchResult) {
-        keep(replay)
-        if (!replay.outcome.passed) anyFailed = true
+        if (batchResult.failsTheBatch) anyFailed = true
     }
 
     private fun keep(batchResult: BatchResult) {
@@ -138,7 +133,7 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
             val result = batch.run(md, scenario, mode, llm, options.video)
             tally.add(result)
             if (options.replayAfterRecording && result.outcome.passed) {
-                tally.addReplayOfRecording(batch.run(md, scenario, RunMode.REPLAY, llm, options.video))
+                tally.add(batch.run(md, scenario, RunMode.REPLAY, llm, options.video).asVerificationOfRecording())
             }
         }
     }

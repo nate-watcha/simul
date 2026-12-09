@@ -688,11 +688,12 @@ class ScenarioRunner(
 
     private fun answered(report: StepReport, question: WhyQuestion): StepReport {
         val lines = llm.point(question.step, question.reason, question.numberedScreen, question.screen.size) ?: return report
+        val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
         val points =
             if (question.scrolled) emptyList()
             else lines
                 .flatMap { replayEvidenceOf(question.screen[it - 1], question.screen, question.screenBefore, question.diffEvidence.turnedOff) }
-                .filterNot { it.ref in controller.volatileKeys }
+                .filterNot { it.ref in volatileRefs }
                 .distinctBy { it.ref to it.state }
         return report.copy(
             pointedLines = lines,

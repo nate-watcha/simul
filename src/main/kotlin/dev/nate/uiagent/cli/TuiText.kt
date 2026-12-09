@@ -70,7 +70,7 @@ internal object TuiText {
                 rows += margin + rest
                 return rows
             }
-            val fitting = fittingPrefixLength(rest, available)
+            val fitting = fittingPrefixLength(rest, available).coerceAtLeast(Character.charCount(rest.codePointAt(0)))
             val lastSpace = rest.lastIndexOf(' ', fitting - 1)
             val breakAtSpace = lastSpace > available / 3
             val cut = if (breakAtSpace) lastSpace else fitting

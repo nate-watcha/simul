@@ -2,6 +2,7 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.device.computeDiff
+import dev.nate.uiagent.device.diffKey
 
 private const val MAX_SCREEN_LABELS = 30
 private const val MAX_QUOTED_EVIDENCE = 3
@@ -63,6 +64,7 @@ fun extractEvidence(
     turnedOffByLastAction: List<StateEvidence> = emptyList(),
 ): Evidence {
     val quotedOnScreen = quotedLabels(stepText).filter { labelPresent(after, it) }
+    val volatileRefs = volatileRefsOn(before + after, volatileKeys)
 
     val gained = stableStatesOn(after) - stableStatesOn(before)
     val quotedStates = quotedOnScreen.flatMap { quoted -> after.filter { it.isNamed(quoted) }.flatMap(::stableStatesOf) }
@@ -77,7 +79,7 @@ fun extractEvidence(
     }
     val states = (gained + quotedStates + turnedOff + quotedStillOff)
         .distinct()
-        .filterNot { it.ref in volatileKeys }
+        .filterNot { it.ref in volatileRefs }
         .take(MAX_STATE_EVIDENCE)
 
     val newIds = if (scrolled) emptyList() else computeDiff(before, after, volatileKeys).added
@@ -90,10 +92,13 @@ fun extractEvidence(
         states = states,
         newIds = newIds,
         quoted = quoted,
-        quotedStates = (quotedStates + quotedStillOff).distinct().filterNot { it.ref in volatileKeys }.take(MAX_STATE_EVIDENCE),
-        turnedOff = turnedOff.filterNot { it.ref in volatileKeys },
+        quotedStates = (quotedStates + quotedStillOff).distinct().filterNot { it.ref in volatileRefs }.take(MAX_STATE_EVIDENCE),
+        turnedOff = turnedOff.filterNot { it.ref in volatileRefs },
     )
 }
+
+internal fun volatileRefsOn(screen: List<LogicalElement>, volatileKeys: Set<String>): Set<String> =
+    volatileKeys + screen.filter { diffKey(it) in volatileKeys }.flatMap { listOfNotNull(it.resourceId, it.label) }
 
 fun Evidence.orLeftBy(leftByAction: List<String>, screen: List<LogicalElement>, turnedOff: List<StateEvidence> = emptyList()): Evidence =
     if (appeared.isNotEmpty() || states.isNotEmpty()) this

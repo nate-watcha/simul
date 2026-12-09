@@ -42,4 +42,10 @@ class TuiTextTest {
         assertTrue(rows[2].contains("…"))
         assertTrue(!painted.endsWith("\r\n"), "the last row must not scroll the screen")
     }
+
+    @Test
+    fun `wrap ends on a column too narrow for a wide char - the char takes a row of its own`() {
+        assertEquals(listOf("가", "나", "a"), TuiText.wrap("가나a", cols = 1))
+        assertEquals(listOf("ab", "  가", "  나"), TuiText.wrap("ab가나", cols = 3, indent = 2))
+    }
 }
