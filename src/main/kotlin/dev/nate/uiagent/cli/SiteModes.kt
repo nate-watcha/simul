@@ -63,17 +63,22 @@ private fun SiteKit.modeDifferences(page: Site.Screen, toRoot: String): List<Mod
     return found
 }
 
+private fun checksOnlyIn(mode: String?, screen: Site.Screen): Int {
+    val scenarios = Site.specs(Site.rowsOf(screen.onPage).filterNot { it.isEntry })
+    val seenInMode = screen.onPage.sumOf { place -> place.seen.count { look -> look.mode?.takeIf { it in screen.modes } == mode } }
+    return scenarios.filter { it.mode == mode }.sumOf { it.own.size } + seenInMode
+}
+
+private fun checksSameInEveryMode(screen: Site.Screen): Int = checksOnlyIn(mode = null, screen)
+
 internal fun SiteKit.modeHead(sb: StringBuilder, screen: Site.Screen) {
     val modes = screen.modes
     val scenarioRuns = Site.rowsOf(screen.onPage).filterNot { it.isEntry }
-    val scenarios = Site.specs(scenarioRuns)
-    val seenByMode = screen.onPage.flatMap { it.seen }.groupingBy { l -> l.mode?.takeIf { it in modes } }.eachCount()
-    fun checksOf(mode: String?) = scenarios.filter { it.mode == mode }.sumOf { it.own.size } + (seenByMode[mode] ?: 0)
 
     sb.append("<div class=modeline><span>${tx.modesLine(modes.size)}</span><span class=seg role=group aria-label=\"${tx.mode}\"><button type=button data-set=all aria-pressed=true>${tx.all}</button>")
     modes.forEachIndexed { i, mode -> sb.append("<button type=button data-set=$i aria-pressed=false>${esc(mode)}</button>") }
-    sb.append("</span></div><div class=sums><span class=sum>${tx.commonToModes} <b>${checksOf(null)}</b></span>")
-    modes.forEachIndexed { i, mode -> sb.append("<span class=\"sum ${modeColourCls(i)}\">${tx.onlyIn(esc(mode))} <b>${checksOf(mode)}</b></span>") }
+    sb.append("</span></div><div class=sums><span class=sum>${tx.commonToModes} <b>${checksSameInEveryMode(screen)}</b></span>")
+    modes.forEachIndexed { i, mode -> sb.append("<span class=\"sum ${modeColourCls(i)}\">${tx.onlyIn(esc(mode))} <b>${checksOnlyIn(mode, screen)}</b></span>") }
     sb.append("</div><span class=legend>${tx.legendUnmarked}")
     sb.append(modes.joinToString("") { modeChip(modes, it) } + tx.legendMarked)
     val aFileRanInEachMode = scenarioRuns.any { it.ranIn != null }
@@ -88,8 +93,6 @@ internal fun SiteKit.modeDifferenceTable(sb: StringBuilder, screen: Site.Screen,
         sb.append("<section class=blk><h3>${tx.modeDiff}</h3><p class=dnote>${tx.noModeDiff}</p></section>")
         return
     }
-    val checksSameInEveryMode = Site.specs(Site.rowsOf(screen.onPage).filter { !it.isEntry && it.mode == null }).sumOf { it.own.size } +
-        screen.onPage.sumOf { s -> s.seen.count { it.mode == null || it.mode !in modes } }
     sb.append("<details class=mdf><summary><h3>${tx.modeDiff}</h3><span class=hn>${tx.nPlaces(differences.size)}</span></summary>")
     sb.append("<div class=dw><table class=diff><thead><tr><th>${tx.place}</th>${modes.joinToString("") { "<th>${modeChip(modes, it)}</th>" }}</tr></thead><tbody>")
     for (d in differences) {
@@ -97,5 +100,5 @@ internal fun SiteKit.modeDifferenceTable(sb: StringBuilder, screen: Site.Screen,
         modes.forEachIndexed { i, mode -> sb.append("<td class=\"dc dc$i\">${d.cellByMode[mode] ?: "<span class=no0>—</span>"}</td>") }
         sb.append("</tr>")
     }
-    sb.append("</tbody></table></div><p class=dnote>${tx.sameInModes(checksSameInEveryMode)}</p></details>")
+    sb.append("</tbody></table></div><p class=dnote>${tx.sameInModes(checksSameInEveryMode(screen))}</p></details>")
 }

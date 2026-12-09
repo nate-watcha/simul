@@ -75,7 +75,7 @@ private fun SiteKit.stepOutcome(r: ResultJson.Result, s: ResultJson.Step, intera
     val lastTarget = if (s.isRestoreCheck) "" else s.actions.lastOrNull()?.let { it.target ?: it.tool }?.let { "→ ${esc(it)} · " } ?: ""
     return when (s.status) {
         "PASSED" -> {
-            val evidence = s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") ?: tx.noEvidence
+            val evidence = s.found.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "+ ") { esc(it) } ?: tx.noEvidence
             val pointed = elementsModelPointedAt(s)
             val pointedChips = if (pointed.isEmpty()) "" else {
                 val boxes = evidenceBoxes(r, s)
