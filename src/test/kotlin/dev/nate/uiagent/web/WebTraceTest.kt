@@ -1,23 +1,22 @@
 package dev.nate.uiagent.web
 
-import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.LogicalLayout
 import dev.nate.uiagent.Origin
 import dev.nate.uiagent.Point
-import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.cli.Replayer
 import dev.nate.uiagent.cli.TraceAction
 import dev.nate.uiagent.cli.TraceJson
 import dev.nate.uiagent.cli.TraceStep
 import dev.nate.uiagent.cli.TraceTarget
+import dev.nate.uiagent.device.DeviceController
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** M3: trace origin field round-trip (backward compatible) and LLM-free web replay. */
 class WebTraceTest {
 
     @Test
@@ -42,7 +41,6 @@ class WebTraceTest {
         ).toString()
         assertFalse(rendered.contains("origin"), rendered)
 
-        // pre-v3 trace without the field
         val trace = TraceJson.parse(
             """{"scenario":"s","recordedWith":{"agentVersion":"v"},"steps":[
                  {"text":"t","actions":[{"tool":"tap","target":
@@ -52,7 +50,6 @@ class WebTraceTest {
         assertNull(trace.steps[0].actions[0].target?.origin)
     }
 
-    // ------------------------------------------------------------ web replay
 
     private fun webEl(id: Int, label: String, attrId: String? = null, y: Int = 300 * (id + 1)) =
         LogicalElement(id, label, attrId, listOf("clickable"), emptyList(), null,
@@ -67,7 +64,6 @@ class WebTraceTest {
         val c = DeviceController(StaticDevice(merged), settleIntervalMs = 0)
         c.fullLayout()
 
-        // grounding chain: attrId (resourceId slot) first, then label; evidence via labelPresent
         val step = TraceStep(
             text = "'베이직' 선택",
             actions = listOf(
@@ -79,5 +75,4 @@ class WebTraceTest {
         val result = Replayer(c).replayStep(step)
         assertNull(result.broken, "web replay should ground without LLM: ${result.broken}")
     }
-
 }

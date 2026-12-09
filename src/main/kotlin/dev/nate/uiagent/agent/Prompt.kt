@@ -1,21 +1,5 @@
 package dev.nate.uiagent.agent
 
-/**
- * The rules of a test step. An action is judged by what it is for: the command's own words when it says so
- * ("… to open the sort sheet"), otherwise what a user expects of the element — and only against the diff of that one
- * action.
- *
- * Until 2026-12-07 an action passed when "the diff shows it took effect", with "do not guess intent": any change was
- * a pass, so `"영화" 칩을 누른다` was held by "the chip is checked" and said nothing of what the tap was for. Letting the
- * model decide what the action is for changed no verdict and no tap on nowinandroid (13 scenarios) and on seven of
- * stone's nine about chips, filters and sort. It broke the two sort scenarios, the same way both times: `"최근에 담은
- * 순"을 누른다` opens a sheet, the model took it for "sort by 최근에 담은 순", and went on through the sheet to bring that
- * about — the next step's "확인" was gone. The step was the cause (the button is named by the current sort, the same
- * words as the option selected in the sheet; reworded to "… 눌러 정렬 시트를 연다" the runs were tap for tap those of the
- * old rules), but a sentence that only names a tap is what most steps are. So the rule that holds the freedom in is
- * the one about the diff: what the diff shows is all the command did, a step toward the expected result passes, and
- * the expectation is never something to act on.
- */
 val SYSTEM_PROMPT = """
 You are a UI test executor for Android apps. You control a device through tools.
 
@@ -64,19 +48,6 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 - For an action, write the reason as "expected: … / saw: …", under 25 words. Keep every other reason under 15 words. For FAILED, say what the screen showed instead.
 """.trimIndent()
 
-/**
- * The rules of the question a scenario's `setup: ensure` asks before its sections: does the state hold? The test
- * rules above would have the model act on a sentence that is not a command, and would call "it does not hold" a
- * failure of the app; here it is only the answer — the runner then does the scenario's `by` steps, as test steps,
- * and asks again.
- *
- * Until 2026-11-28 the model did the whole preparation from one sentence (`## 준비`: "상태에 checked가 있으면 눌러서
- * 취소한다. 상태가 비어 있으면 …"). On stone's CI that was read wrong one run in two — `checkable` taken for checked, an
- * event banner taken for "my comment" — and shorter sentences did not help what takes several steps: asked only for
- * the state it would not act, asked to delete it went through the wrong screen's menu. What it did every time was
- * say whether a state holds, and do one named action. So that is all it is asked: this, and the `by` steps.
- * Tried on the emulator on two of stone's scenarios, not on an eval set.
- */
 val PREPARATION_PROMPT = """
 You are looking at an Android app before a UI test starts. You are given tools, but here you only read the screen.
 
@@ -102,7 +73,6 @@ Say whether it holds on the current screen. Change nothing: no tap, no typing, n
 - Keep the reason under 15 words: what the screen shows.
 """.trimIndent()
 
-/** The session's system prompt: the rules ([PREPARATION_PROMPT] for the question a `setup: ensure` asks), then what the config says about the app and the account. */
 fun systemPrompt(appContext: String? = null, accountState: String? = null, preparation: Boolean = false): String = buildString {
     append(if (preparation) PREPARATION_PROMPT else SYSTEM_PROMPT)
     if (appContext != null) append("\n\nAPP UNDER TEST (background facts, not expected results):\n").append(appContext.trim())

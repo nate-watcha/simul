@@ -1,26 +1,21 @@
 package dev.nate.uiagent.agent
 
-import dev.nate.uiagent.layout
-import dev.nate.uiagent.el
-import dev.nate.uiagent.StaticDevice
 import com.sun.net.httpserver.HttpServer
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.el
+import dev.nate.uiagent.layout
 import java.net.InetSocketAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * End-to-end over the wire: a real Koog executor against a canned OpenAI-compatible server.
- * Pins what simul needs from every request regardless of how Koog assembles it.
- */
 class LlmWiringTest {
 
     private class Seen(var auth: String? = null, val bodies: MutableList<String> = mutableListOf())
 
-    /** Serves one reply per request: first a tap() call, then report(PASSED). */
-    private fun withServer(body: (url: String, seen: Seen) -> Unit) {
+    private fun withServerAnsweringTapThenReport(body: (url: String, seen: Seen) -> Unit) {
         val seen = Seen()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/chat/completions") { ex ->
@@ -46,7 +41,7 @@ class LlmWiringTest {
     }
 
     @Test
-    fun `requests carry simul's pinned params, the eval-validated tools and the full conversation`() = withServer { url, seen ->
+    fun `requests carry simul's pinned params, the eval-validated tools and the full conversation`() = withServerAnsweringTapThenReport { url, seen ->
         val v = run(url, apiKey = "sk-123")
         assertTrue(v.passed, v.reason)
         assertEquals("Bearer sk-123", seen.auth)
@@ -61,7 +56,6 @@ class LlmWiringTest {
         assertTrue(""""role":"system"""" in first && SYSTEM_PROMPT.lineSequence().first() in first)
         assertTrue("COMMAND: Tap" in first)
 
-        // second request = first request's messages + the assistant's tool call + its result (append-only)
         val second = seen.bodies[1]
         assertTrue(""""tool_calls":[{"id":"c1"""" in second, second.take(600))
         assertTrue(""""role":"tool"""" in second && """"tool_call_id":"c1"""" in second, second.take(600))
@@ -70,7 +64,7 @@ class LlmWiringTest {
     }
 
     @Test
-    fun `no api key - nothing secret goes out (local llama-server)`() = withServer { url, seen ->
+    fun `no api key - nothing secret goes out (local llama-server)`() = withServerAnsweringTapThenReport { url, seen ->
         run(url, apiKey = null)
         assertTrue(seen.auth == null || seen.auth == "Bearer " || seen.auth == "Bearer", "got ${seen.auth}")
     }

@@ -37,8 +37,7 @@ class LlmStatsTest {
         assertTrue(lines[0].startsWith("turn 1: llm ") && "[9.1k→45 tok]" in lines[0] && "tap(웹툰)" in lines[0], lines[0])
 
         log.reset()
-        assertEquals(LlmStats.ZERO, log.stats)
-        // an endpoint without usage: calls and time still count, tokens stay zero
+        assertEquals(LlmStats(0, 0, 0, 0, 0), log.stats)
         log.llmStarted(); log.llmCompleted(0, null); log.flush()
         assertEquals(1, log.stats.calls)
         assertEquals(0, log.stats.promptTokens)

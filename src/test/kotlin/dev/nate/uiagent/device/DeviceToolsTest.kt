@@ -2,6 +2,7 @@ package dev.nate.uiagent.device
 
 import dev.nate.uiagent.ProcessFailure
 import dev.nate.uiagent.ProcessTimeout
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -13,7 +14,7 @@ class DeviceToolsTest {
         val asked = mutableListOf<List<String>>()
         val said = AndroidCli.missing { argv ->
             asked += argv
-            throw java.io.IOException("Cannot run program \"android\": error=2, No such file or directory")
+            throw IOException("Cannot run program \"android\": error=2, No such file or directory")
         }
         assertEquals(listOf(listOf("android", "--version")), asked)
         assertNotNull(said)
@@ -26,7 +27,7 @@ class DeviceToolsTest {
         val asked = mutableListOf<List<String>>()
         val said = Adb.missing { argv ->
             asked += argv
-            throw java.io.IOException("Cannot run program \"adb\": error=2, No such file or directory")
+            throw IOException("Cannot run program \"adb\": error=2, No such file or directory")
         }
         assertEquals(listOf(listOf("adb", "version")), asked)
         assertNotNull(said)

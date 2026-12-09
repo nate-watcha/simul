@@ -15,28 +15,33 @@ class StatusTest {
         return SimulProject(root)
     }
 
-    private fun scenario(p: SimulProject, rel: String, name: String, setup: String = "  launch: true") {
-        val f = File(p.scenariosDir, rel)
-        f.parentFile.mkdirs()
-        f.writeText("---\nname: $name\ntags: [t1]\nsetup:\n$setup\n---\n1. Tap the \"a\" button\n2. Verify \"b\" is shown\n")
+    private fun scenario(p: SimulProject, rel: String, name: String, setup: String = "  launch: true"): File {
+        val md = File(p.scenariosDir, rel)
+        md.parentFile.mkdirs()
+        md.writeText("---\nname: $name\ntags: [t1]\nsetup:\n$setup\n---\n1. Tap the \"a\" button\n2. Verify \"b\" is shown\n")
+        return md
+    }
+
+    private fun trace(p: SimulProject, md: File, modifiedAfterScenarioMs: Long? = null) {
+        val trace = p.traceFileFor(md).apply { parentFile.mkdirs() }
+        trace.writeText("{}")
+        if (modifiedAfterScenarioMs != null) trace.setLastModified(md.lastModified() + modifiedAfterScenarioMs)
     }
 
     private fun report(p: SimulProject, name: String, stamp: String, status: String, mode: String = "replay") {
-        val d = File(p.reportsDir, "$name-$stamp"); d.mkdirs()
-        File(d, "result.json").writeText("""{"scenario":"$name","status":"$status","mode":"$mode","duration_ms":1234,"steps":[]}""")
+        val dir = File(p.reportsDir, "$name-$stamp")
+        dir.mkdirs()
+        File(dir, "result.json").writeText("""{"scenario":"$name","status":"$status","mode":"$mode","duration_ms":1234,"steps":[]}""")
     }
 
     @Test
     fun `joins scenario, trace freshness, precondition and latest run`() {
         val p = project()
-        scenario(p, "guest/a.md", "guest-a")
+        val guest = scenario(p, "guest/a.md", "guest-a")
         scenario(p, "member/b.md", "member-b", setup = "  appState: member-basic\n  launch: true")
-        // trace for a: fresh; for b: none
-        val aMd = File(p.scenariosDir, "guest/a.md")
-        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
-        p.traceFileFor(aMd).setLastModified(aMd.lastModified() + 10_000)
+        trace(p, guest, modifiedAfterScenarioMs = 10_000)
         report(p, "guest-a", "20260101-010101", "FAILED")
-        report(p, "guest-a", "20260102-010101", "PASSED")   // newer wins
+        report(p, "guest-a", "20260102-010101", "PASSED")
         File(p.statesDir, "member-basic.tar").apply { parentFile.mkdirs(); writeText("x") }
 
         val r = collectStatus(p)
@@ -57,11 +62,9 @@ class StatusTest {
     @Test
     fun `stale trace and prefix-named scenarios do not cross-match reports`() {
         val p = project()
-        scenario(p, "guest/a.md", "coupon")
+        val coupon = scenario(p, "guest/a.md", "coupon")
         scenario(p, "guest/b.md", "coupon-extra")
-        val aMd = File(p.scenariosDir, "guest/a.md")
-        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
-        p.traceFileFor(aMd).setLastModified(aMd.lastModified() - 100_000) // older than md
+        trace(p, coupon, modifiedAfterScenarioMs = -100_000)
         report(p, "coupon-extra", "20260101-010101", "PASSED")
 
         val r = collectStatus(p)
@@ -73,18 +76,15 @@ class StatusTest {
     @Test
     fun `a trace whose scenario moved without it is named, and the scenario shows none`() {
         val p = project()
-        scenario(p, "guest/a.md", "guest-a")
-        val aMd = File(p.scenariosDir, "guest/a.md")
-        p.traceFileFor(aMd).apply { parentFile.mkdirs() }.writeText("{}")
+        val md = scenario(p, "guest/a.md", "guest-a")
+        trace(p, md)
         assertEquals(emptyList(), collectStatus(p).strayTraces)
 
-        // the scenario is renamed; its trace, in the other tree, is not
-        aMd.renameTo(File(p.scenariosDir, "guest/renamed.md"))
+        md.renameTo(File(p.scenariosDir, "guest/renamed.md"))
         val r = collectStatus(p)
         assertEquals(TraceState.NONE, r.scenarios.single().trace)
         assertEquals(listOf("app/src/simulTest/traces/guest/a.trace.json"), r.strayTraces)
         val text = renderStatus(r, color = false)
         assertEquals(true, "traces with no scenario at their path" in text && "  app/src/simulTest/traces/guest/a.trace.json" in text, text)
     }
-
 }

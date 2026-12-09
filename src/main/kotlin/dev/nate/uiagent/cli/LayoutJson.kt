@@ -2,16 +2,16 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
+import dev.nate.uiagent.Origin
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.arr
 import dev.nate.uiagent.int
 import dev.nate.uiagent.json
-import dev.nate.uiagent.obj
 import dev.nate.uiagent.str
 import dev.nate.uiagent.strList
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -19,16 +19,20 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.security.MessageDigest
 
-/**
- * `layout/NN.json` — the layout tree as it stood when step NN finished, one element per line
- * (pre-order, `id` == index, `parentId` links the tree). This is what the report compares day
- * to day: a screen "changed" when its resourceId set changes or an element moved, never when
- * its text did. Coordinates are kept here on purpose — this file is for the report, not the
- * model.
- */
+internal fun jsonStrings(values: Collection<String>): JsonArray = JsonArray(values.map(::JsonPrimitive))
+
+internal fun jsonInts(vararg values: Int): JsonArray = JsonArray(values.map(::JsonPrimitive))
+
+internal fun Bounds.cornersJson(): JsonArray = jsonInts(x0, y0, x1, y1)
+
+internal fun JsonObject.ints(key: String): List<Int>? =
+    arr(key)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
+
+internal fun JsonObject.bounds(key: String): Bounds? =
+    ints(key)?.takeIf { it.size == 4 }?.let { (x0, y0, x1, y1) -> Bounds(x0, y0, x1, y1) }
+
 object LayoutJson {
 
-    /** One element as the report reads it back. */
     data class Node(
         val id: Int,
         val parentId: Int?,
@@ -46,57 +50,49 @@ object LayoutJson {
         file.writeText(elements.joinToString(",\n", prefix = "[\n", postfix = "\n]\n") { "  " + elementLine(it) })
     }
 
-    /** The in-memory form of what [write] stores, for comparing a live layout without a file. */
-    fun nodes(elements: List<LogicalElement>): List<Node> =
-        elements.map { Node(it.id, it.parentId, it.resourceId, it.label, it.bounds, it.center, it.state, it.interactions, it.kind) }
-
     private fun elementLine(e: LogicalElement): String = buildJsonObject {
         put("id", e.id)
         e.parentId?.let { put("parentId", it) }
         e.resourceId?.let { put("resourceId", it) }
         e.label?.let { put("label", it) }
-        e.bounds?.let { b -> put("bounds", buildJsonArray { add(JsonPrimitive(b.x0)); add(JsonPrimitive(b.y0)); add(JsonPrimitive(b.x1)); add(JsonPrimitive(b.y1)) }) }
-        put("center", buildJsonArray { add(JsonPrimitive(e.center.x)); add(JsonPrimitive(e.center.y)) })
-        if (e.state.isNotEmpty()) put("state", buildJsonArray { e.state.forEach { add(JsonPrimitive(it)) } })
-        if (e.interactions.isNotEmpty()) put("interactions", buildJsonArray { e.interactions.forEach { add(JsonPrimitive(it)) } })
+        e.bounds?.let { put("bounds", it.cornersJson()) }
+        put("center", jsonInts(e.center.x, e.center.y))
+        if (e.state.isNotEmpty()) put("state", jsonStrings(e.state))
+        if (e.interactions.isNotEmpty()) put("interactions", jsonStrings(e.interactions))
         e.kind?.let { put("kind", it) }
-        if (e.origin == dev.nate.uiagent.Origin.WEB) put("origin", "web")
+        if (e.origin == Origin.WEB) put("origin", "web")
     }.toString()
 
     fun read(file: File): List<Node>? = runCatching {
-        json.parseToJsonElement(file.readText()).jsonArray.map { el ->
-            val o = el.jsonObject
-            fun ints(key: String): List<Int>? = (o[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
-            val b = ints("bounds")?.takeIf { it.size == 4 }
-            val c = ints("center")?.takeIf { it.size == 2 } ?: listOf(0, 0)
-            Node(
-                id = o.int("id") ?: 0,
-                parentId = o.int("parentId"),
-                resourceId = o.str("resourceId"),
-                label = o.str("label"),
-                bounds = b?.let { Bounds(it[0], it[1], it[2], it[3]) },
-                center = Point(c[0], c[1]),
-                state = o.strList("state"),
-                interactions = o.strList("interactions"),
-                kind = o.str("kind"),
-            )
-        }
+        json.parseToJsonElement(file.readText()).jsonArray.map { readNode(it.jsonObject) }
     }.getOrNull()
 
-    /**
-     * A short, stable fingerprint of a run's screens: the resourceIds and bounds of every
-     * step's layout, in order. Text and content are left out, so the hash names a screen
-     * *structure* — the thing an "intended change" acknowledgement refers to.
-     */
+    private fun readNode(o: JsonObject): Node {
+        val center = o.ints("center")?.takeIf { it.size == 2 } ?: listOf(0, 0)
+        return Node(
+            id = o.int("id") ?: 0,
+            parentId = o.int("parentId"),
+            resourceId = o.str("resourceId"),
+            label = o.str("label"),
+            bounds = o.bounds("bounds"),
+            center = Point(center[0], center[1]),
+            state = o.strList("state"),
+            interactions = o.strList("interactions"),
+            kind = o.str("kind"),
+        )
+    }
+
     fun hash(stepLayouts: List<List<Node>>): String {
-        val md = MessageDigest.getInstance("SHA-1")
+        val digest = MessageDigest.getInstance("SHA-1")
         for (nodes in stepLayouts) {
-            for (n in nodes) {
-                val b = n.bounds
-                md.update("${n.resourceId ?: ""}@${b?.x0 ?: n.center.x},${b?.y0 ?: n.center.y},${b?.x1 ?: ""},${b?.y1 ?: ""}\n".toByteArray())
-            }
-            md.update("--\n".toByteArray())
+            for (node in nodes) digest.update(structureLine(node).toByteArray())
+            digest.update("--\n".toByteArray())
         }
-        return md.digest().joinToString("") { "%02x".format(it) }.take(12)
+        return digest.digest().joinToString("") { "%02x".format(it) }.take(12)
+    }
+
+    private fun structureLine(node: Node): String {
+        val b = node.bounds
+        return "${node.resourceId ?: ""}@${b?.x0 ?: node.center.x},${b?.y0 ?: node.center.y},${b?.x1 ?: ""},${b?.y1 ?: ""}\n"
     }
 }

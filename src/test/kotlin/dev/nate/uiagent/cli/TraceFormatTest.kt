@@ -7,6 +7,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private fun traceOf(vararg steps: TraceStep) = TraceFile("s", "v", null, steps.toList())
+
+private fun roundTrip(trace: TraceFile): TraceFile = TraceJson.parse(TraceJson.render(trace))
+
 class TraceFormatTest {
 
     private val sample = TraceFile(
@@ -31,7 +35,7 @@ class TraceFormatTest {
 
     @Test
     fun `round-trips through json`() {
-        assertEquals(sample, TraceJson.parse(TraceJson.render(sample)))
+        assertEquals(sample, roundTrip(sample))
     }
 
     @Test
@@ -48,30 +52,29 @@ class TraceFormatTest {
 
     @Test
     fun `rendering is deterministic and diff-friendly`() {
-        val a = TraceJson.render(sample)
-        val b = TraceJson.render(sample)
-        assertEquals(a, b)
-        assertTrue(a.endsWith("\n"))
-        assertTrue("  \"scenario\"" in a, "2-space indent expected")
-        // fixed key order: scenario < recordedWith < steps; text < actions < evidence
-        assertTrue(a.indexOf("\"scenario\"") < a.indexOf("\"recordedWith\""))
-        assertTrue(a.indexOf("\"recordedWith\"") < a.indexOf("\"steps\""))
-        assertTrue(a.indexOf("\"text\"") < a.indexOf("\"actions\""))
+        val rendered = TraceJson.render(sample)
+        assertEquals(rendered, TraceJson.render(sample))
+        assertTrue(rendered.endsWith("\n"))
+        assertTrue("  \"scenario\"" in rendered, "2-space indent expected")
+        fun comesBefore(key: String, laterKey: String) = rendered.indexOf("\"$key\"") < rendered.indexOf("\"$laterKey\"")
+        assertTrue(comesBefore("scenario", "recordedWith"))
+        assertTrue(comesBefore("recordedWith", "steps"))
+        assertTrue(comesBefore("text", "actions"))
     }
 
     @Test
     fun `no volatile values in the trace`() {
-        val a = TraceJson.render(sample)
+        val rendered = TraceJson.render(sample)
         for (banned in listOf("durationMs", "\"ts\"", "timestamp", "startedAt")) {
-            assertFalse(banned in a, "volatile field '$banned' must not be in the trace")
+            assertFalse(banned in rendered, "volatile field '$banned' must not be in the trace")
         }
     }
 
     @Test
     fun `null resourceId and lastCoords are serialized explicitly`() {
-        val a = TraceJson.render(sample)
-        assertTrue("\"resourceId\": null" in a)
-        assertTrue("\"lastCoords\": [" in a)
+        val rendered = TraceJson.render(sample)
+        assertTrue("\"resourceId\": null" in rendered)
+        assertTrue("\"lastCoords\": [" in rendered)
     }
 }
 
@@ -102,46 +105,42 @@ class TraceAndroidCliStampTest {
 
     @Test
     fun `state evidence round-trips through trace json and stays optional`() {
-        val step = TraceStep("t", emptyList(), listOf("구독"),
-            stateEvidence = listOf(StateEvidence("구독", "selected")))
-        val t = TraceFile("s", "v", null, listOf(step))
-        val parsed = TraceJson.parse(TraceJson.render(t))
-        assertEquals(listOf(StateEvidence("구독", "selected")), parsed.steps[0].stateEvidence)
-        assertTrue("\"off\"" !in TraceJson.render(t), "a state that is on is written as it was")
+        val turnedOn = StateEvidence("구독", "selected")
+        val turnedOff = StateEvidence("textLike", "selected", on = false)
+        val step = TraceStep("t", emptyList(), listOf("구독"), stateEvidence = listOf(turnedOn))
+        assertEquals(listOf(turnedOn), roundTrip(traceOf(step)).steps[0].stateEvidence)
+        assertTrue("\"off\"" !in TraceJson.render(traceOf(step)), "a state that is on is written as it was")
 
-        // states turned off are a list of their own, so a runner from before them does not read them as on
-        val both = listOf(StateEvidence("구독", "selected"), StateEvidence("textLike", "selected", on = false))
-        val off = TraceJson.render(TraceFile("s", "v", null, listOf(step.copy(stateEvidence = both))))
-        assertTrue("textLike" !in off.substringAfter("\"states\"").substringBefore("\"off\"") && "textLike" in off.substringAfter("\"off\""), off)
-        assertEquals(both, TraceJson.parse(off).steps[0].stateEvidence)
-        assertEquals(both.drop(1), TraceJson.parse(TraceJson.render(TraceFile("s", "v", null, listOf(step.copy(stateEvidence = both.drop(1)))))).steps[0].stateEvidence)
+        val onAndOff = TraceJson.render(traceOf(step.copy(stateEvidence = listOf(turnedOn, turnedOff))))
+        val statesList = onAndOff.substringAfter("\"states\"").substringBefore("\"off\"")
+        val offList = onAndOff.substringAfter("\"off\"")
+        assertTrue("textLike" !in statesList && "textLike" in offList, onAndOff)
+        assertEquals(listOf(turnedOn, turnedOff), TraceJson.parse(onAndOff).steps[0].stateEvidence)
+        assertEquals(listOf(turnedOff), roundTrip(traceOf(step.copy(stateEvidence = listOf(turnedOff)))).steps[0].stateEvidence)
 
-        // steps without state evidence emit no "states" field; old traces parse to empty
-        val plain = TraceJson.render(TraceFile("s", "v", null, listOf(TraceStep("t", emptyList(), listOf("a")))))
-        assertEquals(false, plain.contains("states"))
-        val legacy = TraceJson.parse(
+        val withoutStateEvidence = TraceJson.render(traceOf(TraceStep("t", emptyList(), listOf("a"))))
+        assertEquals(false, withoutStateEvidence.contains("states"))
+        val traceWithoutStatesKey = TraceJson.parse(
             """{"scenario":"s","recordedWith":{"agentVersion":"v"},"steps":[
                  {"text":"t","actions":[],"evidence":{"appeared":["a"]}}]}"""
         )
-        assertEquals(emptyList(), legacy.steps[0].stateEvidence)
+        assertEquals(emptyList(), traceWithoutStatesKey.steps[0].stateEvidence)
     }
 
     @Test
     fun `trace display stamp round-trips and stays optional`() {
         val stamped = TraceFile("s", "0.2.0", "1.0", emptyList(), display = "720x1280@320")
-        val parsed = TraceJson.parse(TraceJson.render(stamped))
-        assertEquals("720x1280@320", parsed.display)
+        assertEquals("720x1280@320", roundTrip(stamped).display)
 
-        // pre-display traces keep parsing, and rendering without a stamp emits no field
-        val legacy = TraceJson.parse("""{"scenario":"s","recordedWith":{"agentVersion":"v"},"steps":[]}""")
-        assertNull(legacy.display)
-        assertEquals(false, TraceJson.render(TraceFile("s", "v", null, emptyList())).contains("display"))
+        val traceWithoutDisplayKey = TraceJson.parse("""{"scenario":"s","recordedWith":{"agentVersion":"v"},"steps":[]}""")
+        assertNull(traceWithoutDisplayKey.display)
+        assertEquals(false, TraceJson.render(traceOf()).contains("display"))
     }
 
     @Test
     fun `a step's section round-trips and stays optional`() {
-        val t = TraceFile("s", "v", null, listOf(TraceStep("t", emptyList(), listOf("a"), section = "팔로우 취소")))
-        assertEquals("팔로우 취소", TraceJson.parse(TraceJson.render(t)).steps.single().section)
-        assertEquals(false, TraceJson.render(TraceFile("s", "v", null, listOf(TraceStep("t", emptyList(), listOf("a"))))).contains("section"))
+        val inSection = traceOf(TraceStep("t", emptyList(), listOf("a"), section = "팔로우 취소"))
+        assertEquals("팔로우 취소", roundTrip(inSection).steps.single().section)
+        assertEquals(false, TraceJson.render(traceOf(TraceStep("t", emptyList(), listOf("a")))).contains("section"))
     }
 }

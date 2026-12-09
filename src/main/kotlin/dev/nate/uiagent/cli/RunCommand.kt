@@ -11,35 +11,12 @@ import dev.nate.uiagent.secs
 import dev.nate.uiagent.web.DeviceStack
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.ZonedDateTime
 import java.util.Date
 
-/**
- * `simul run <scenario.md>... | --tag <tag> | --state <name> | --all [--mode replay|llm|both|auto]
- *            [--dry-run] [--url U] [--video] [--runs <dir>] [--summary <file.json> [--label <phase>]]`
- *
- * CI invariant: CI only replays. The default mode is auto — replay when a trace exists, SKIP with
- * a warning when it doesn't; the LLM interprets full scenarios only under an explicit `--mode llm`.
- *
- * `--mode both` is the authoring loop: record with the LLM and, when the recording passed, replay
- * that trace on the spot — scenario by scenario, no video, no HTML. A trace the model could record
- * but the replayer cannot follow then shows up at the scenario it belongs to, while it is being
- * written, instead of after the whole set is recorded (stone 2026-11-05: 39 scenarios recorded,
- * then 45 minutes on three that would not replay). `simul report <scenario.md>` is the same pair
- * with the screen recording and the pages — the thing to show a person, not the loop.
- *
- * With several devices attached the run goes over all of them at once ([Devices], [runOverDevices]) — there is
- * no option for it: the emulators that are up and the physical devices marked for simul, with the app under test
- * installed, are the ones it uses, and `ANDROID_SERIAL` names one as it always did.
- *
- * `--runs <dir>` lays the run out the way the report reads it (docs/ci.md): one
- * directory per scenario and state, `<dir>/<feature>/<name>.<state>/`, each with its
- * result.json, steps/, layout/, logcat.txt and replay.mp4, plus `<dir>/run.json` for the batch and
- * the HTML report of the run: `<dir>/index.html` + a page per scenario ([SitePages]).
- * Without it every run gets a stamped directory under `.simul/reports/` as before.
- */
-
-internal fun runCommand(args: List<String>, cwd: File): Int {
+private class RunOptions {
     var mode = RunMode.AUTO
+    var replayAfterRecording = false
     var dryRun = false
     var all = false
     var urlOverride: String? = null
@@ -48,185 +25,230 @@ internal fun runCommand(args: List<String>, cwd: File): Int {
     var runsPath: String? = null
     var label: String? = null
     var video = false
-    var thenReplay = false
     val tags = mutableListOf<String>()
     val paths = mutableListOf<String>()
 
-    var i = 0
-    while (i < args.size) {
-        when (val a = args[i]) {
-            "--mode" -> mode = when (args.getOrNull(++i)) {
-                "replay" -> RunMode.REPLAY
-                "llm" -> RunMode.LLM
-                "both" -> RunMode.LLM.also { thenReplay = true }
-                "auto" -> RunMode.AUTO
-                else -> return err("invalid --mode (use replay|llm|both|auto)")
+    val writesSummary get() = summaryPath != null || runsPath != null
+
+    fun parse(args: List<String>) {
+        val arguments = Arguments(args)
+        while (true) {
+            when (val arg = arguments.next() ?: break) {
+                "--mode" -> when (arguments.next()) {
+                    "replay" -> mode = RunMode.REPLAY
+                    "llm" -> mode = RunMode.LLM
+                    "both" -> {
+                        mode = RunMode.LLM
+                        replayAfterRecording = true
+                    }
+                    "auto" -> mode = RunMode.AUTO
+                    else -> fail("invalid --mode (use replay|llm|both|auto)")
+                }
+                "--dry-run" -> dryRun = true
+                "--all" -> all = true
+                "--tag" -> tags += arguments.valueOf(arg)
+                "--state" -> stateFilter = arguments.valueOf(arg)
+                "--url" -> urlOverride = arguments.valueOf(arg)
+                "--summary" -> summaryPath = arguments.valueOf(arg, needs = "a file path")
+                "--runs" -> runsPath = arguments.valueOf(arg, needs = "a directory")
+                "--label" -> label = arguments.valueOf(arg)
+                "--video" -> video = true
+                else -> if (arg.startsWith("--")) fail("unknown option $arg") else paths += arg
             }
-            "--dry-run" -> dryRun = true
-            "--all" -> all = true
-            "--tag" -> tags += args.getOrNull(++i) ?: return err("--tag needs a value")
-            "--state" -> stateFilter = args.getOrNull(++i) ?: return err("--state needs a value")
-            "--url" -> urlOverride = args.getOrNull(++i) ?: return err("--url needs a value")
-            "--summary" -> summaryPath = args.getOrNull(++i) ?: return err("--summary needs a file path")
-            "--runs" -> runsPath = args.getOrNull(++i) ?: return err("--runs needs a directory")
-            "--label" -> label = args.getOrNull(++i) ?: return err("--label needs a value")
-            "--video" -> video = true
-            else -> if (a.startsWith("--")) return err("unknown option $a") else paths += a
         }
-        i++
+        if (replayAfterRecording && writesSummary) fail("--mode both takes no --summary/--runs")
+    }
+}
+
+private class BatchTally {
+    val outcomes = mutableListOf<ScenarioOutcome>()
+    val results = mutableListOf<ScenarioRunResult>()
+    var anyRan = false
+        private set
+    var anyFailed = false
+        private set
+
+    fun add(batchResult: BatchResult) {
+        keep(batchResult)
+        val outcome = batchResult.outcome
+        if (!outcome.skipped) anyRan = true
+        if (outcome.failed || outcome.crashed) anyFailed = true
     }
 
-    // one summary / one runs directory holds one phase; the nightly records and replays as two runs
-    if (thenReplay && (summaryPath != null || runsPath != null)) return err("--mode both takes no --summary/--runs")
+    fun addReplayOfRecording(replay: BatchResult) {
+        keep(replay)
+        if (!replay.outcome.passed) anyFailed = true
+    }
+
+    private fun keep(batchResult: BatchResult) {
+        outcomes += batchResult.outcome
+        batchResult.result?.let { results += it }
+    }
+}
+
+internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
+    val options = RunOptions().apply { parse(args) }
+    val mode = options.mode
 
     val project = SimulProject.find(cwd)
-        ?: return err("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
+        ?: fail("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
     project.strayTracesNote()?.let { println("note: $it") }
 
-    // A `states:` scenario is several runs — one variant per state, each with its own trace.
-    val targets: List<Pair<File, Scenario>> = when {
-        paths.isNotEmpty() -> paths.flatMap { p ->
-            // a path as written, or from the scenarios' tree (`screen/name.md`) — and for a trace under a traces/, where the traces are
-            val file = resolvePath(cwd, p).takeIf { it.isFile } ?: project.fileAt(p).takeIf { it.isFile }
-                ?: p.takeIf { it.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::traceAt)
-                ?: return err("scenario not found: $p")
-            // a committed trace names one run: its scenario in the state it was recorded in
-            val ofTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
-            val md = ofTrace?.first ?: file
-            if (!md.isFile) return err("$p: no scenario beside this trace (${md.name})")
-            val loaded = try { project.load(md) } catch (e: IllegalArgumentException) {
-                return err("${md.relativeToOrSelf(cwd)}: ${e.message}")
-            }
-            // a check another scenario hands over to is run inside that scenario's run: asked for, those scenarios are what runs
-            if (loaded.handedBy.isNotEmpty()) return@flatMap loaded.handedBy.map { project.fileAt(it) }.flatMap { host ->
-                try { project.load(host).variants().map { host to it } } catch (e: IllegalArgumentException) { return err("${host.relativeToOrSelf(cwd)}: ${e.message}") }
-            }
-            val variants = loaded.variants()
-            val named = if (ofTrace == null) variants else variants.filter { it.run == ofTrace.second }
-                .ifEmpty { return err("$p: ${md.name} has no such run (its traces: ${variants.joinToString { project.traceFileFor(md, it).name }})") }
-            named.filter { stateFilter == null || it.precondition == stateFilter }.map { md to it }
-        }.distinctBy { (md, sc) -> md.absolutePath to sc.name }
-        all || tags.isNotEmpty() || stateFilter != null -> {
-            var broken = false
-            val found = project.scenarioVariants { md, why ->
-                System.err.println("error: ${project.relOf(md)}: $why"); broken = true
-            }
-            if (broken) return 2
-            found.filter { (_, sc) ->
-                (tags.isEmpty() || sc.tags.any { it in tags }) &&
-                    (stateFilter == null || sc.precondition == stateFilter)
-            }
-        }
-        else -> return err("nothing to run: give a scenario path, --tag <tag>, or --all")
+    val targets = when {
+        options.paths.isNotEmpty() -> options.paths.flatMap { scenariosAt(project, cwd, it, options.stateFilter) }
+            .distinctBy { (md, scenario) -> md.absolutePath to scenario.name }
+        options.all || options.tags.isNotEmpty() || options.stateFilter != null ->
+            scenariosSelectedBy(options, project) ?: return EXIT_ERROR
+        else -> fail("nothing to run: give a scenario path, --tag <tag>, or --all")
     }
-    if (targets.isEmpty()) return err("no scenarios matched")
+    if (targets.isEmpty()) fail("no scenarios matched")
     val runs = withEntries(project, targets, mode)
+    if (options.dryRun) {
+        runs.forEach { (md, scenario) -> printPlan(project, md, scenario, mode) }
+        return EXIT_OK
+    }
 
-    val llm = project.config.llm.let { if (urlOverride != null) it.copy(url = urlOverride) else it }
-    // The key is only needed when the LLM actually runs; replay must work without the secret.
-    if (mode != RunMode.REPLAY && !dryRun) llm.keyProblem()?.let { return err(it) }
-    // at the terminal a model that is not there is said once, before the device is touched; a pipeline's recording goes on and reports it
-    if (mode == RunMode.LLM && !dryRun && summaryPath == null && runsPath == null) llm.unreachable()?.let { return err(it) }
-    // what a run cannot do without is said once too, and in a pipeline as well: `adb` and `android` on this machine (here),
-    // the app on the device (below). Only when something is about to run — a run that skips every scenario for want of a
-    // trace needs no device at all
-    val touchesDevice = !dryRun && (mode == RunMode.LLM || runs.any { (md, sc) -> project.traceFileFor(md, sc).isFile })
-    if (touchesDevice) DeviceTools.missing()?.let { return err(it) }
-    val runsDir = runsPath?.let { resolvePath(cwd, it).absoluteFile }
-    var anyFailed = false
-    var anyRan = false
-    val outcomes = mutableListOf<ScenarioOutcome>()
-    val results = mutableListOf<ScenarioRunResult>()
+    val llm = options.urlOverride?.let { project.config.llm.copy(url = it) } ?: project.config.llm
+    if (mode != RunMode.REPLAY) llm.keyProblem()?.let { fail(it) }
+    val atTheTerminal = !options.writesSummary
+    if (mode == RunMode.LLM && atTheTerminal) llm.unreachable()?.let { fail(it) }
+    val touchesDevice = mode == RunMode.LLM || runs.any { (md, scenario) -> project.traceFileFor(md, scenario).isFile }
+    if (touchesDevice) DeviceTools.missing()?.let { fail(it) }
+    val runsDir = options.runsPath?.let { resolvePath(cwd, it).absoluteFile }
     val batchStart = System.currentTimeMillis()
 
-    // the devices attached are the devices it runs on — a recording too: every way in is recorded before the
-    // scenarios that start from one, and that order holds over the devices (runOverDevices)
-    val serials = if (dryRun) Devices.ADB_PICKS else try { Devices.forRun(project.config.app) } catch (e: IllegalStateException) { return err(e.message ?: "no device") }
+    val serials = try {
+        Devices.forRun(project.config.app)
+    } catch (e: IllegalStateException) {
+        fail(e.message ?: "no device")
+    }
     val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }
-    val ops = devices.first()
-    // over several devices the ones without the app are left out (Devices.forRun); the one device there is has to have it
-    if (touchesDevice && devices.size == 1) project.config.app?.let { app -> ops.notInstalled(app)?.let { return err(it) } }
-    if (devices.size > 1) {
+    val onlyDevice = devices.singleOrNull()
+    if (touchesDevice && onlyDevice != null) project.config.app?.let { app -> onlyDevice.notInstalled(app)?.let { fail(it) } }
+
+    val tally = BatchTally()
+    if (onlyDevice == null) {
         println("devices: ${devices.size} — ${serials.joinToString(", ")}")
-        for (r in runOverDevices(project, runs, devices, mode, llm, video, runsDir, thenReplay = thenReplay)) {
-            outcomes += r.outcome
-            r.result?.let { results += it }
-            if (r.outcome.status != "SKIPPED") anyRan = true
-            if (r.outcome.status == "FAILED" || r.outcome.status == "CRASH") anyFailed = true
-        }
-    } else BatchSession(project, ops, ::println, runsDir).use { batch ->
-        if (!dryRun) batch.pin()
+        runOverDevices(project, runs, devices, mode, llm, options.video, runsDir, thenReplay = options.replayAfterRecording)
+            .forEach(tally::add)
+    } else BatchSession(project, onlyDevice, ::println, runsDir).use { batch ->
+        batch.pin()
         for ((md, scenario) in runs) {
-            if (dryRun) {
-                val trace = project.traceFileFor(md, scenario)
-                val planned = if (mode == RunMode.AUTO) (if (trace.isFile) "replay" else "skip (no trace)") else mode.name.lowercase()
-                println("${scenario.name} (${scenarioPath(project, md, scenario)})")
-                println("  mode: $planned  trace: ${project.traceState(md, scenario).name.lowercase()}  tags: ${scenario.tags}" +
-                    (scenario.state?.let { "  state: $it" } ?: "") + (if (scenario.data.isEmpty()) "" else "  with: " + scenario.data.entries.joinToString(", ") { (k, v) -> "$k=$v" }))
-                scenario.via?.let { println("  starts from the way in to '$it' (${project.entryOf(it)?.file ?: SimulProject.ENTRY_FILE})") }
-                scenario.steps.forEachIndexed { idx, s ->
-                    scenario.sections.firstOrNull { it.first == idx }?.let { sec ->
-                        println((if (sec.preparation) "  setup — asked of the model in every mode; `by` is done only when the state does not hold"
-                                 else sec.from?.let { "  then the check ${it.removeSuffix(".md")}" + sec.given.entries.joinToString(", ", " (", ")") { (k, v) -> "$k: $v" }.takeIf { sec.given.isNotEmpty() }.orEmpty() } ?: "  ## ${sec.title}") +
-                            (sec.open?.let { o ->
-                                " — starts" + (o.appState?.let { " as '$it'" } ?: "") +
-                                    (if (o.elsewhere) " at ${o.deeplink ?: "the way in to '${o.screen}'"}" else "")
-                            } ?: ""))
-                    }
-                    // the state it starts from is not a step of the test: said as it is written
-                    if (scenario.ensure != null && idx == 0) {
-                        println("  ${idx + 1}. ensure: $s")
-                        scenario.ensure.by.forEach { println("     by: $it") }
-                    } else println("  ${idx + 1}. $s")
-                }
-                continue
-            }
-            val r = batch.run(md, scenario, mode, llm, video)
-            outcomes += r.outcome
-            r.result?.let { results += it }
-            if (r.outcome.status != "SKIPPED") anyRan = true
-            if (r.outcome.status == "FAILED" || r.outcome.status == "CRASH") anyFailed = true
-            if (thenReplay && r.outcome.passed) {
-                val replay = batch.run(md, scenario, RunMode.REPLAY, llm, video)
-                val replayed = replay.outcome
-                outcomes += replayed
-                replay.result?.let { results += it }
-                if (!replayed.passed) anyFailed = true
+            val result = batch.run(md, scenario, mode, llm, options.video)
+            tally.add(result)
+            if (options.replayAfterRecording && result.outcome.passed) {
+                tally.addReplayOfRecording(batch.run(md, scenario, RunMode.REPLAY, llm, options.video))
             }
         }
     }
 
-    if (!anyRan && !dryRun) println("warning: no scenario was executed (all skipped)")
-    if (outcomes.size > 1) recap(outcomes).forEach(::println)
-    // where the batch's time went, summed over its scenarios — the line to read before any single run's
-    if (results.size > 1) println(
-        if (devices.size == 1) timeLine(System.currentTimeMillis() - batchStart, results, ::humanDuration)
-        // the parts are summed over the devices, so they are shares of the devices' time, not of the clock's
-        else "wall ${humanDuration(System.currentTimeMillis() - batchStart)} on ${devices.size} devices — device " +
-            timeLine(results.sumOf { it.wallMs }, results, ::humanDuration)
-    )
-    if (!dryRun && (summaryPath != null || runsDir != null)) {
-        val summary = summaryOf(project, label ?: mode.name.lowercase(), mode, batchStart, outcomes, devices)
-        // steps the model could not judge from the screen fail no scenario, and are not left to be read as passed either
-        val unverifiable = outcomes.sumOf { it.unverifiableSteps }
-        val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
-            (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") + ")"
-        fun shown(f: File) = f.relativeToOrSelf(cwd).path.let { if (it.startsWith("..")) f.absolutePath else it }
-        summaryPath?.let { p ->
-            val file = resolvePath(cwd, p)
-            RunSummaryJson.write(summary, file)
-            println("summary: ${shown(file)} $passedLine")
-        }
-        runsDir?.let { dir ->
-            println("runs: ${shown(dir)} $passedLine")
-            writeRuns(project, dir, summary, mode, ::shown)
-        }
+    if (!tally.anyRan) println("warning: no scenario was executed (all skipped)")
+    if (tally.outcomes.size > 1) recap(tally.outcomes).forEach(::println)
+    if (tally.results.size > 1) println(batchTimeLine(System.currentTimeMillis() - batchStart, tally.results, devices.size))
+    if (options.writesSummary) {
+        val summary = summaryOf(project, options.label ?: mode.name.lowercase(), mode, batchStart, tally.outcomes, devices)
+        writeSummary(summary, project, cwd, mode, options.summaryPath, runsDir)
     }
-    return if (anyFailed) 1 else 0
+    if (tally.anyFailed) EXIT_FAILED else EXIT_OK
 }
 
-/** The summary of a batch that started at [batchStart] and has just ended: its [outcomes], and what it ran on. */
+private fun scenariosAt(project: SimulProject, cwd: File, path: String, stateFilter: String?): List<Pair<File, Scenario>> {
+    val file = resolvePath(cwd, path).takeIf { it.isFile }
+        ?: project.fileAt(path).takeIf { it.isFile }
+        ?: path.takeIf { it.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::traceAt)
+        ?: fail("scenario not found: $path")
+    val runOfTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
+    val md = runOfTrace?.first ?: file
+    if (!md.isFile) fail("$path: no scenario beside this trace (${md.name})")
+    val scenario = readingScenario(md, cwd) { project.load(md) }
+    if (scenario.handedBy.isNotEmpty()) {
+        return scenario.handedBy.map(project::fileAt).flatMap { host ->
+            readingScenario(host, cwd) { project.load(host).variants().map { host to it } }
+        }
+    }
+    val variants = scenario.variants()
+    val asked = if (runOfTrace == null) variants else variants.filter { it.run == runOfTrace.second }.ifEmpty {
+        fail("$path: ${md.name} has no such run (its traces: ${variants.joinToString { project.traceFileFor(md, it).name }})")
+    }
+    return asked.filter { stateFilter == null || it.precondition == stateFilter }.map { md to it }
+}
+
+private inline fun <T> readingScenario(md: File, cwd: File, read: () -> T): T = try {
+    read()
+} catch (e: IllegalArgumentException) {
+    fail("${md.relativeToOrSelf(cwd)}: ${e.message}")
+}
+
+private fun scenariosSelectedBy(options: RunOptions, project: SimulProject): List<Pair<File, Scenario>>? {
+    var someScenarioIsBroken = false
+    val all = project.scenarioVariants { md, why ->
+        System.err.println("error: ${project.relOf(md)}: $why")
+        someScenarioIsBroken = true
+    }
+    if (someScenarioIsBroken) return null
+    return all.filter { (_, scenario) ->
+        (options.tags.isEmpty() || scenario.tags.any { it in options.tags }) &&
+            (options.stateFilter == null || scenario.precondition == options.stateFilter)
+    }
+}
+
+private fun printPlan(project: SimulProject, md: File, scenario: Scenario, mode: RunMode) {
+    val trace = project.traceFileFor(md, scenario)
+    val planned = if (mode == RunMode.AUTO) (if (trace.isFile) "replay" else "skip (no trace)") else mode.name.lowercase()
+    println("${scenario.name} (${scenarioPath(project, md, scenario)})")
+    println("  mode: $planned  trace: ${project.traceState(md, scenario).name.lowercase()}  tags: ${scenario.tags}" +
+        (scenario.state?.let { "  state: $it" } ?: "") +
+        (if (scenario.modeValues.isEmpty()) "" else "  with: " + scenario.modeValues.entries.joinToString(", ") { (name, value) -> "$name=$value" }))
+    scenario.entryKey?.let { println("  starts from the way in to '$it' (${project.entryOf(it)?.file ?: SimulProject.ENTRY_FILE})") }
+    scenario.steps.forEachIndexed { index, step ->
+        scenario.sections.firstOrNull { it.first == index }?.let { println(sectionHeading(it) + sectionStart(it.open)) }
+        if (scenario.ensure != null && index == 0) {
+            println("  1. ensure: $step")
+            scenario.ensure.by.forEach { println("     by: $it") }
+        } else {
+            println("  ${index + 1}. $step")
+        }
+    }
+}
+
+private fun sectionHeading(section: Scenario.Section): String = when {
+    section.preparation -> "  setup — asked of the model in every mode; `by` is done only when the state does not hold"
+    section.checkFile != null -> "  then the check ${section.checkFile.removeSuffix(".md")}" +
+        if (section.given.isEmpty()) "" else section.given.entries.joinToString(", ", " (", ")") { (name, value) -> "$name: $value" }
+    else -> "  ## ${section.title}"
+}
+
+private fun sectionStart(open: Scenario.Open?): String {
+    if (open == null) return ""
+    val account = open.appState?.let { " as '$it'" } ?: ""
+    val place = if (open.elsewhere) " at ${open.deeplink ?: "the way in to '${open.entry}'"}" else ""
+    return " — starts$account$place"
+}
+
+private fun batchTimeLine(wallMs: Long, results: List<ScenarioRunResult>, deviceCount: Int): String {
+    if (deviceCount == 1) return timeLine(wallMs, results, ::humanDuration)
+    val timeOnDevicesMs = results.sumOf { it.wallMs }
+    return "wall ${humanDuration(wallMs)} on $deviceCount devices — device " + timeLine(timeOnDevicesMs, results, ::humanDuration)
+}
+
+private fun writeSummary(summary: RunSummary, project: SimulProject, cwd: File, mode: RunMode, summaryPath: String?, runsDir: File?) {
+    val outcomes = summary.scenarios
+    val unverifiable = outcomes.sumOf { it.unverifiableSteps }
+    val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
+        (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") + ")"
+    fun shown(file: File) = file.relativeToOrSelf(cwd).path.let { if (it.startsWith("..")) file.absolutePath else it }
+    summaryPath?.let { path ->
+        val file = resolvePath(cwd, path)
+        RunSummaryJson.write(summary, file)
+        println("summary: ${shown(file)} $passedLine")
+    }
+    runsDir?.let { dir ->
+        println("runs: ${shown(dir)} $passedLine")
+        writeRuns(project, dir, summary, mode, ::shown)
+    }
+}
+
 internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batchStart: Long, outcomes: List<ScenarioOutcome>, devices: List<DeviceOps>): RunSummary {
     val ended = System.currentTimeMillis()
     val ops = devices.first()
@@ -245,43 +267,28 @@ internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batc
     )
 }
 
-/**
- * What a run leaves in its `--runs` directory besides each scenario's own: `run.json`, and — unless it was a
- * recording, which is half of a report (`simul report` lays it under <stamp>/record/; the replay that follows builds
- * the pages for both) — the HTML report. The report's `index.html`, or null when it was not written.
- */
-internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }, out: (String) -> Unit = ::println): File? {
+internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }): File? {
     RunSummaryJson.write(summary, File(dir, "run.json"))
-    if (mode == RunMode.LLM) return null
+    val recordingIsHalfOfAReport = mode == RunMode.LLM
+    if (recordingIsHalfOfAReport) return null
     return runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
-        .onSuccess { out("report: ${shown(it.index)} — ${it.counts()}") }
-        .onFailure { out("warning: report not written: ${it.message}") }
+        .onSuccess { println("report: ${shown(it.index)} — ${it.counts()}") }
+        .onFailure { println("warning: report not written: ${it.message}") }
         .getOrNull()?.index
 }
 
-/**
- * [targets] with the ways in they need. A scenario that starts from its screen's way in — or a section of it
- * that starts at another screen's — plays that `_entry.md` from its trace; when the entry is not among the
- * targets and a recording finds its trace missing or older than the file, the entry is recorded first.
- * Every entry, added or asked for, runs ahead of the scenarios that start from it.
- */
 internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenario>>, mode: RunMode): List<Pair<File, Scenario>> {
     val asked = targets.map { it.first.absoluteFile }.toSet()
-    val needed = targets.flatMap { (_, sc) -> listOfNotNull(sc.via) + sc.sections.mapNotNull { it.open?.screen } }.distinct()
-    val added = if (mode != RunMode.LLM) emptyList() else needed.mapNotNull { screen ->
-        val md = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
-        md.takeIf { it.absoluteFile !in asked && TraceState.of(it, project.traceFileFor(it)) != TraceState.OK }
-            ?.let { it to project.load(it) }
+    val screensEntered = targets.flatMap { (_, scenario) -> listOfNotNull(scenario.entryKey) + scenario.sections.mapNotNull { it.open?.entry } }.distinct()
+    val entriesToRecordFirst = if (mode != RunMode.LLM) emptyList() else screensEntered.mapNotNull { screen ->
+        val entry = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
+        val needsRecording = entry.absoluteFile !in asked && TraceState.of(entry, project.traceFileFor(entry)) != TraceState.OK
+        if (needsRecording) entry to project.load(entry) else null
     }
-    return (added + targets).sortedBy { (md, _) -> !SimulProject.isEntry(md) }
+    return (entriesToRecordFirst + targets).sortedBy { (md, _) -> !SimulProject.isEntry(md) }
 }
 
-/**
- * The closing lines of a run of several scenarios: the count, then every scenario that did not pass
- * with the step it stopped at, why, and where its report is — what one otherwise digs out of each
- * result.json after the live log has scrolled away.
- */
-internal fun recap(outcomes: List<ScenarioOutcome>): List<String> = buildList {
+private fun recap(outcomes: List<ScenarioOutcome>): List<String> = buildList {
     add("")
     add("── ${outcomes.count { it.passed }}/${outcomes.size} passed ──")
     for (o in outcomes.filterNot { it.passed }) {
@@ -292,23 +299,16 @@ internal fun recap(outcomes: List<ScenarioOutcome>): List<String> = buildList {
     }
 }
 
-/**
- * Where a stretch of wall time went, each part with its share:
- * `time 106.0s = setup 7% 7.6s · llm 26% 27.5s · observe 39% 41.0s/38 dumps (idle wait refused 2× 6.1s,
- * 1 settle ran out) · waits 6% 6.2s · gestures 2% 2.1s/9 · screenshots 12% 12.3s/24 · wrap-up 2% 2.1s · other 7% 7.2s`.
- * `wrap-up` is what follows a scenario's last step (stopping the recording, the logcat dump,
- * result.json, the trace); `other` is the rest of [wallMs] — the runner's own work between the
- * measured parts and, for a batch, whatever ran between scenarios.
- */
 internal fun timeLine(wallMs: Long, runs: List<ScenarioRunResult>, time: (Long) -> String = ::secs): String {
     val share = { ms: Long -> if (wallMs > 0) "${ms * 100 / wallMs}% " else "" }
     fun part(name: String, ms: Long) = if (ms > 0) "$name ${share(ms)}${time(ms)}" else null
     val setup = runs.sumOf { it.setupMs }
     val llm = runs.sumOf { it.llm?.durationMs ?: 0 }
-    val device = runs.fold(DeviceCost()) { sum, r -> sum + r.device }
+    val device = runs.fold(DeviceCost()) { sum, run -> sum + run.deviceCost }
     val wrapUp = runs.sumOf { (it.wallMs - it.durationMs).coerceAtLeast(0) }
+    val unaccounted = wallMs - setup - llm - device.totalMs - wrapUp
     val parts = listOfNotNull(part("setup", setup), part("llm", llm)) + device.parts(time, share) +
-        listOfNotNull(part("wrap-up", wrapUp), part("other", wallMs - setup - llm - device.totalMs - wrapUp))
+        listOfNotNull(part("wrap-up", wrapUp), part("other", unaccounted))
     return "time ${time(wallMs)} = ${parts.joinToString(" · ")}"
 }
 
@@ -321,146 +321,132 @@ internal fun executeScenario(
     llm: LlmConfig,
     traceFile: File,
     ops: DeviceOps,
-    log: (String) -> Unit = ::println,
-    video: Boolean = false,
-    runsDir: File? = null,
+    log: (String) -> Unit,
+    video: Boolean,
+    runsDir: File?,
 ): ScenarioRunResult {
-    val t0 = System.currentTimeMillis()
+    val startedAt = System.currentTimeMillis()
+    val config = project.config
     val reportDir = if (runsDir != null) ReportDirs.inRuns(runsDir, project, md, scenario)
                     else ReportDirs.create(project.reportsDir, scenario.name)
 
-    val jsonl = Trace(File(reportDir, "agent.jsonl"))
     val listener = SwitchableListener()
     var recording: ScreenRecorder.Recording? = null
     var recorderProblem: String? = null
-    val result = DeviceStack(project.config.app, jsonl, project.config.scrollLimit, listener, serial = ops.serial).use { stack ->
-        // turn lines nest under the runner's step line in the live log
-        // replay never builds a client — the key stays optional for CI that only replays
-        val executor = SessionStepExecutor(stack.controller, { llm.client() }, llm.llmModel(), project.config.maxTurns,
-            log = { log("    $it") }, appContext = project.config.context, accountState = project.config.accountState(scenario), accountLine = project.config::accountLine,
+    val result = DeviceStack(config.app, Trace(File(reportDir, "agent.jsonl")), config.scrollLimit, listener, serial = ops.serial).use { stack ->
+        val executor = SessionStepExecutor(stack.controller, { llm.client() }, llm.llmModel(), config.maxTurns,
+            log = { log("    $it") }, appContext = config.context, accountState = config.accountState(scenario), accountLine = config::accountLine,
             problem = { llm.keyProblem() })
-        // The screen recording starts when setup is done (state restored, app cold-started) and
-        // spans the steps — the journey itself, not the pm clear and the splash. It stops in
-        // `finally`: a crashed run must not leave screenrecord running on the device for the
-        // rest of its time limit. A recorded replay keeps only the failed step's screencap.
         val recorder = if (video) ScreenRecorder(serial = ops.serial) else null
-        // steps are logged live by the runner — a scenario can run for minutes
-        val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, project.config.app,
-            locale = project.config.device.locale, network = project.config.device.network, stepFrames = !(video && mode == RunMode.REPLAY), log = log, onSetupDone = { recorder?.start() },
-            entries = project::entryOf, wayIn = SimulProject.isEntry(md) && project.config.processDeath)
+        val videoStandsInForStepFrames = video && mode == RunMode.REPLAY
+        val checksRestoreAfterProcessDeath = SimulProject.isEntry(md) && config.processDeath
+        val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, config.app,
+            locale = config.device.locale, network = config.device.network, stepFrames = !videoStandsInForStepFrames, log = log, onSetupDone = { recorder?.start() },
+            entries = project::entryOf, checksRestoreAfterKill = checksRestoreAfterProcessDeath)
 
         log("── ${scenario.name} [${mode.name.lowercase()}]${ops.serial?.let { " on $it" } ?: ""} ${"─".repeat(30)}")
         try {
             runner.run(scenario, trace, mode)
         } finally {
-            recorder?.let { recording = it.stop(File(reportDir, "replay.mp4")); recorderProblem = it.problem }
+            recorder?.let {
+                recording = it.stop(File(reportDir, "replay.mp4"))
+                recorderProblem = it.problem
+            }
         }
     }
 
     log("${result.status}: ${scenario.name}  (${result.durationMs}ms, report: ${reportDir.path})")
-    // what the recording cost: model time vs. the scenario's wall time, and the tokens it took
     result.llm?.let { log("  ${it.summary(totalMs = result.durationMs)}") }
 
-    fun rel(f: File) = f.relativeToOrSelf(project.appRoot).path
-    val videoInfo = recording?.let { rec -> rec.file?.let { VideoInfo(it, rec.startedAtMs, rec.durationMs) } }
+    val playableVideo = recording?.let { rec -> rec.file?.let { VideoInfo(it, rec.startedAtMs, rec.durationMs) } }
     if (video) {
         recorderProblem?.let { log("  video: $it") }
-        recording?.files?.forEach { log("  video: ${rel(it)}") }
+        recording?.files?.forEach { log("  video: ${it.relativeToOrSelf(project.appRoot).path}") }
     }
 
-    val full = result.copy(reportDir = reportDir, video = videoInfo)
-    val relPath = project.relOf(md)
-    ResultJson.write(full, mode.name.lowercase(), ResultJson.Meta(
-        feature = areaOf(relPath),
-        name = md.nameWithoutExtension,
-        state = scenario.run,
-        file = relPath,
-        source = project.sourceOf(md),
-        sources = scenario.sections.mapNotNull { it.from }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
-        // one of a file's runs in each mode is called as the file is: the mode is not part of what it confirms
-        title = scenario.title ?: if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name,
-        owner = scenario.owner,
-        description = ModeData.plain(fillValues(scenario.description, result.values), scenario.data.keys),
-        mentions = scenario.mentions,
-        screens = project.layoutsFor(project.screenOf(md)),
-        traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
-        env = ResultJson.Env(ops.appVersionName(project.config.app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
-        traceOs = traceOs(traceFile),
-        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.via?.let(Modes::screenOf), scenario.via?.let(Modes::modeOf)) },
-        screenMode = scenario.mode,
-        modeData = scenario.data,
-        perMode = scenario.perMode,
-    ), reportDir)
+    val reported = result.copy(reportDir = reportDir, video = playableVideo)
+    ResultJson.write(reported, mode.name.lowercase(), resultMeta(project, md, scenario, reported, traceFile, ops), reportDir)
 
     result.updatedTrace?.let { updated ->
         val kept = project.keepTrace(md, scenario, updated)
         if (mode == RunMode.REPLAY) {
-            // coordinate-fallback rewrite: leave a copy beside the report too; never auto-commit
             TraceJson.write(updated, File(reportDir, "trace.updated.json"))
             log("  trace updated (lastCoords) — review the diff of ${kept.path}")
         } else {
             log("  trace recorded: ${kept.path}")
         }
     }
-    val timed = full.copy(wallMs = System.currentTimeMillis() - t0)
+    val timed = reported.copy(wallMs = System.currentTimeMillis() - startedAt)
     log("  ${timeLine(timed.wallMs, listOf(timed))}")
     return timed
 }
 
-/**
- * `YYYY-MM-DD` the trace was last recorded: the date of its last commit when the file is
- * clean in git, else its modification date (a fresh, uncommitted recording). Null without a
- * trace. The report uses it to tell "acknowledged but not yet re-recorded".
- */
-/** The OS the committed trace says it was recorded on ("API 37"); null without a trace or for one that does not say. */
-fun traceOs(traceFile: File): String? = if (!traceFile.isFile) null else runCatching { TraceJson.read(traceFile).os }.getOrNull()
-
-fun traceRecordedAt(traceFile: File, appRoot: File): String? {
-    if (!traceFile.isFile) return null
-    val mtime = SimpleDateFormat("yyyy-MM-dd").format(Date(traceFile.lastModified()))
-    val git = runCatching {
-        val dirty = runProcess(listOf("git", "-C", appRoot.path, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
-        if (dirty) null
-        else runProcess(listOf("git", "-C", appRoot.path, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
-    }.getOrNull()
-    return git ?: mtime
+private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, result: ScenarioRunResult, traceFile: File, ops: DeviceOps): ResultJson.Meta {
+    val relPath = project.relOf(md)
+    val nameWithoutItsMode = if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name
+    val app = project.config.app
+    return ResultJson.Meta(
+        feature = areaOf(relPath),
+        name = md.nameWithoutExtension,
+        state = scenario.run,
+        file = relPath,
+        source = project.sourceOf(md),
+        sources = scenario.sections.mapNotNull { it.checkFile }.distinct().associateWith { project.sourceOf(project.fileAt(it)) },
+        title = scenario.title ?: nameWithoutItsMode,
+        owner = scenario.owner,
+        description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
+        mentions = scenario.mentions,
+        screens = project.layoutsFor(project.screenOf(md)),
+        traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
+        env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
+        traceOs = traceOs(traceFile),
+        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
+        screenMode = scenario.mode,
+        modeData = scenario.modeValues,
+        perMode = scenario.perMode,
+    )
 }
 
-/** Where one run's result.json / steps / layout / logcat go. */
+private fun traceOs(traceFile: File): String? =
+    if (traceFile.isFile) runCatching { TraceJson.read(traceFile).os }.getOrNull() else null
+
+private fun traceRecordedAt(traceFile: File, appRoot: File): String? {
+    if (!traceFile.isFile) return null
+    val modifiedOn = SimpleDateFormat("yyyy-MM-dd").format(Date(traceFile.lastModified()))
+    val lastCommittedOn = runCatching {
+        val hasUncommittedChanges = runProcess(listOf("git", "-C", appRoot.path, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
+        if (hasUncommittedChanges) null
+        else runProcess(listOf("git", "-C", appRoot.path, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
+    }.getOrNull()
+    return lastCommittedOn ?: modifiedOn
+}
+
 object ReportDirs {
     private const val STAMP = "yyyyMMdd-HHmmss"
 
-    /** Ad-hoc runs: `<reports>/<scenario>-yyyyMMdd-HHmmss`, a fresh directory per run. */
     fun create(reportsDir: File, scenario: String): File =
         File(reportsDir, "$scenario-${SimpleDateFormat(STAMP).format(Date())}").also { it.mkdirs() }
 
-    /**
-     * A nightly run laid out for the report: `<runs>/<feature>/<name>.<state>/` (`<name>/` for a
-     * stateless scenario; root-level scenarios sit directly under `<runs>`). Rerunning into the
-     * same runs dir replaces the scenario's directory, so no stale step of an earlier run survives.
-     */
     fun inRuns(runsDir: File, project: SimulProject, md: File, scenario: Scenario): File {
         val relPath = project.relOf(md)
-        val key = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
-        val dir = File(runsDir, listOf(areaOf(relPath), key).filter { it.isNotEmpty() }.joinToString("/"))
+        val runName = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
+        val dir = File(runsDir, listOf(areaOf(relPath), runName).filter { it.isNotEmpty() }.joinToString("/"))
         if (dir.isDirectory) dir.deleteRecursively()
         dir.mkdirs()
         return dir
     }
 
-    /** The newest report dir of [scenario] — exact-stamp match, so a scenario whose name prefixes another's never steals its reports. */
     fun latest(reportsDir: File, scenario: String): File? {
-        val stamp = Regex("^${Regex.escape(scenario)}-\\d{8}-\\d{6}$")
-        return reportsDir.listFiles { f -> f.isDirectory && stamp.matches(f.name) }?.maxByOrNull { it.name }
+        val stampedDirOfScenario = Regex("^${Regex.escape(scenario)}-\\d{8}-\\d{6}$")
+        return reportsDir.listFiles { f -> f.isDirectory && stampedDirOfScenario.matches(f.name) }?.maxByOrNull { it.name }
     }
 }
 
-/** Persist a harness crash so "it died" is never the only record. Returns the log file. */
 fun writeCrashLog(reportsDir: File, name: String, t: Throwable): File {
     reportsDir.mkdirs()
     val file = File(reportsDir, "$name-crash-${System.currentTimeMillis()}.log")
     file.writeText(buildString {
-        appendLine("crash while running '$name' at ${java.time.ZonedDateTime.now()}")
+        appendLine("crash while running '$name' at ${ZonedDateTime.now()}")
         appendLine(t.stackTraceToString())
     })
     return file

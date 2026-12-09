@@ -14,7 +14,7 @@ internal class ScrollToFindTool(ctx: ToolContext) : DeviceTool<ScrollToFindTool.
     )
     override fun encode(args: Args) =
         json("scrollable" to args.scrollable, "target" to args.target, "direction" to args.direction)
-    override fun primaryArg(args: Args) = args.target
+    override fun loggedArg(args: Args) = args.target
     override fun run(args: Args) = controller.scrollToFind(args.scrollable, args.target, args.direction)
 
     companion object {
