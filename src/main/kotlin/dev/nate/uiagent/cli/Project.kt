@@ -31,16 +31,14 @@ fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT):
  * is in — the trees are read as one.
  *
  * Before December 2026 the scenarios were under `.simul/scenarios/` and their traces under `.simul/traces/` (or beside
- * them). Those are still read, as one more tree: a project laid out that way runs as it did.
+ * them). Those are not read any more: a project that still has scenarios there is told to move them ([OldPlace]).
  */
 class SimulProject(val appRoot: File) {
     val dir = File(appRoot, ".simul")
-    val scenariosDir = File(dir, "scenarios")
 
     /**
-     * The trees the scenarios are in: `.simul/scenarios/`, and the `src/simulTest/` of every module under the app's
-     * root — found by itself (hidden directories and `build` are not looked into, nor is a `src` past its
-     * `simulTest`). A screen — a directory at the top of a tree, with everything under it — is in one tree: the same
+     * The trees the scenarios are in: the `src/simulTest/` of every module under the app's root — found by itself
+     * (hidden directories and `build` are not looked into, nor is a `src` past its `simulTest`). A screen — a directory at the top of a tree, with everything under it — is in one tree: the same
      * name at the top of two is refused ([Misplaced]), since a part of a screen starts from the way in above it and
      * that is looked for in its own tree.
      */
@@ -50,11 +48,17 @@ class SimulProject(val appRoot: File) {
     private val tops: Map<String, File> get() = trees.second
 
     private val trees: Pair<List<File>, Map<String, File>> by lazy {
-        val found = listOf(scenariosDir) + moduleRoots()
+        // where scenarios were until 2026-12: a project that still has them there would otherwise find nothing, in silence
+        File(dir, "scenarios").takeIf { old -> old.walkTopDown().any { it.isFile && it.extension == "md" } }?.let { old ->
+            throw OldPlace("${old.relativeTo(appRoot).path}/ still holds scenarios, and scenarios are not read from there any more — " +
+                "move each screen to the module that has its code, `<module>/src/$MODULE_DIR/<screen>/` (the app module for what no one module owns), " +
+                "and its traces to `<module>/src/$MODULE_DIR/$MODULE_TRACES/<screen>/`")
+        }
+        val found = moduleRoots()
         val at = LinkedHashMap<String, File>()
         for (root in found) for (f in root.listFiles { f -> f.isDirectory || f.extension == "md" }.orEmpty().sortedBy { it.name }) {
             // a module's `traces/` is where its traces are, never a screen
-            if (f.isDirectory && f.absoluteFile == moduleTraces(root)?.absoluteFile) continue
+            if (f.isDirectory && f.absoluteFile == moduleTraces(root).absoluteFile) continue
             // a directory with no scenario under it is no screen: what a move leaves behind (git keeps a directory that still
             // holds an ignored file, a file manager its own) must not stand in the way of the tree the screen went to
             if (f.isDirectory && f.walkTopDown().none { it.isFile && it.extension == "md" }) continue
@@ -65,7 +69,10 @@ class SimulProject(val appRoot: File) {
     }
 
     /** The scenario trees cannot be read as one ([roots]). */
-    class Misplaced(message: String) : IllegalArgumentException(message)
+    open class Misplaced(message: String) : IllegalArgumentException(message)
+
+    /** There are scenarios where they were before they went to the modules, under `.simul/scenarios/` ([roots]). */
+    class OldPlace(message: String) : Misplaced(message)
 
     private fun moduleRoots(): List<File> {
         val found = mutableListOf<File>()
@@ -80,36 +87,36 @@ class SimulProject(val appRoot: File) {
         return found
     }
 
-    /** The directory the traces of the scenarios in [root] are under, when [root] is a module's tree: its own `traces/`. */
-    private fun moduleTraces(root: File): File? =
-        File(root, MODULE_TRACES).takeUnless { root.absoluteFile == scenariosDir.absoluteFile }
+    /** The directory the traces of the scenarios in [root], a module's tree, are under: its own `traces/`. */
+    private fun moduleTraces(root: File): File = File(root, MODULE_TRACES)
 
-    /** The tree [file] is in ([roots]); `.simul/scenarios/` for a file in none. */
-    private fun rootOf(file: File): File = roots.firstOrNull { pathUnder(it, file) != null } ?: scenariosDir
+    /** The tree [file] is in ([roots]); the app's root for a file in none. */
+    private fun rootOf(file: File): File = roots.firstOrNull { pathUnder(it, file) != null } ?: appRoot
 
     /**
      * [file]'s path from the tree it is in (`프로필/홈/헤더.md`) — what a scenario is called everywhere: in a run's
      * arguments, a summary, a result, a hand-over, and under `traces/`.
      */
     fun relOf(file: File): String =
-        roots.firstNotNullOfOrNull { pathUnder(it, file) } ?: file.absoluteFile.relativeToOrSelf(scenariosDir.absoluteFile).path
+        roots.firstNotNullOfOrNull { pathUnder(it, file) } ?: sourceOf(file)
 
-    /** [relOf] inverted: the file of that path, in the tree that has it; under `.simul/scenarios/` when none has. */
-    fun fileAt(rel: String): File = roots.map { File(it, rel) }.firstOrNull { it.exists() } ?: File(scenariosDir, rel)
+    /**
+     * [relOf] inverted: the file of that path, in the tree that has it. When none has, where it would be: in the tree
+     * that has its screen, else the first tree, else the app module's.
+     */
+    fun fileAt(rel: String): File = roots.map { File(it, rel) }.firstOrNull { it.exists() }
+        ?: File(tops[Mentions.norm(rel.substringBefore('/'))]?.parentFile ?: roots.firstOrNull() ?: File(appRoot, "app/src/$MODULE_DIR"), rel)
 
     /** [file] as it is found from the app's root (`feature/my/src/simulTest/프로필/홈/헤더.md`) — where to open it. */
     fun sourceOf(file: File): String = file.absoluteFile.relativeToOrSelf(appRoot.absoluteFile).invariantSeparatorsPath
-    /** The committed traces, apart from the scenarios: `traces/<screen>/<name>.trace.json` for `scenarios/<screen>/<name>.md`. */
-    val tracesDir = File(dir, "traces")
-
-    /** Every directory traces are committed under: `.simul/traces/`, and the `traces/` of each module's tree. */
-    private val traceDirs: List<File> get() = listOf(tracesDir) + roots.mapNotNull(::moduleTraces)
+    /** Every directory traces are committed under: the `traces/` of each module's tree. */
+    private val traceDirs: List<File> get() = roots.map(::moduleTraces)
 
     /** The trace at [rel] under a directory of traces (`프로필/홈/헤더.trace.json`), where it is; null when no such file is. */
     fun traceAt(rel: String): File? = traceDirs.map { File(it, rel) }.firstOrNull { it.isFile }
 
-    /** A trace as a command names it: from `.simul/` when it is under it (`traces/…`), else from the app's root. */
-    fun traceShown(trace: File): String = pathUnder(dir, trace) ?: sourceOf(trace)
+    /** A trace as a command names it: from the app's root (`feature/my/src/simulTest/traces/…`). */
+    fun traceShown(trace: File): String = sourceOf(trace)
     val reportsDir = File(dir, "reports")
     /** App-data snapshots for `setup.appState` (created by `simul state save <name>`). */
     val statesDir = File(dir, "states")
@@ -118,7 +125,7 @@ class SimulProject(val appRoot: File) {
     /** All scenario markdown files, sorted for stable ordering — a screen's way in (`_entry.md`, or one per mode) ahead of the scenarios that start from it. */
     fun scenarios(): List<File> =
         roots.flatMap { root ->
-            val traces = moduleTraces(root)?.absoluteFile
+            val traces = moduleTraces(root).absoluteFile
             root.walkTopDown().onEnter { it.absoluteFile != traces }.filter { it.isFile && it.extension == "md" && it.name != ScreenMd.FILE }
         }
             .sortedWith(compareBy({ relOf(it.parentFile) }, { !isEntry(it) }, { it.name }))
@@ -479,67 +486,32 @@ class SimulProject(val appRoot: File) {
      * `<name>@<mode>.trace.json`. A file of one mode carries the mode in its own name, and so does its trace:
      * `헤더@타인.trace.json`.
      *
-     * The `traces/` is that of the tree the scenario is in: `.simul/traces/` for `.simul/scenarios/`, and for a
-     * module's `src/simulTest/<screen>/<name>.md` the module's own `src/simulTest/traces/<screen>/<name>.trace.json`.
-     *
-     * A trace that is where traces were before is read from there — under `.simul/traces/` for a scenario of a
-     * module, and (until 2026-12) next to its scenario: this is the trace of [md]'s [run] where it is, and where a
-     * recording puts it ([traceTargetFor]) when there is none.
+     * The `traces/` is that of the module the scenario is in: for `src/simulTest/<screen>/<name>.md` the module's own
+     * `src/simulTest/traces/<screen>/<name>.trace.json` — where a recording writes it ([traceTargetFor]) and the one
+     * place it is read from. A file in no tree has its trace next to it.
      */
-    fun traceFileFor(md: File, run: String? = null): File =
-        tracePlaces(md, run).firstOrNull { it.isFile } ?: traceTargetFor(md, run)
+    fun traceFileFor(md: File, run: String? = null): File = traceTargetFor(md, run)
 
     fun traceFileFor(md: File, scenario: Scenario): File = traceFileFor(md, scenario.run)
 
-    /**
-     * Where a recording of [md]'s [run] writes its trace: under `traces/` — except in a project that has not moved
-     * its traces ([tracesBeside]), where it stays next to the scenario as every other trace of the project does.
-     */
+    /** Where a recording of [md]'s [run] writes its trace: at [md]'s path under the `traces/` of its module; next to a file in no tree. */
     fun traceTargetFor(md: File, run: String? = null): File {
-        val places = tracePlaces(md, run)
-        // only `.simul/scenarios/` ever had traces beside its scenarios: a module's tree holds what people wrote
-        return if (tracesBeside && pathUnder(scenariosDir, md) != null) places.last() else places.first()
+        val name = md.nameWithoutExtension + (run?.let { "@$it" } ?: "") + TRACE_SUFFIX
+        val root = roots.firstOrNull { pathUnder(it, md.absoluteFile.parentFile) != null } ?: return File(md.parentFile, name)
+        return File(File(moduleTraces(root), pathUnder(root, md.absoluteFile.parentFile)!!), name)
     }
 
-    /**
-     * [trace] kept as the trace of [md]'s run of [scenario]: written where a recording writes ([traceTargetFor]),
-     * and the one left where traces were before — under `.simul/traces/` for a module's scenario, next to the
-     * scenario — is taken away: a run has one trace.
-     */
+    /** [trace] kept as the trace of [md]'s run of [scenario], where a recording writes ([traceTargetFor]). */
     fun keepTrace(md: File, scenario: Scenario, trace: TraceFile): File {
         val to = traceTargetFor(md, scenario.run)
         to.parentFile.mkdirs()
         TraceJson.write(trace, to)
-        tracePlaces(md, scenario.run).filter { it.absoluteFile != to.absoluteFile }.forEach { it.delete() }
         return to
-    }
-
-    /**
-     * The places the trace of [md]'s [run] can be, the one a recording writes first: under the `traces/` of its
-     * tree, under `.simul/traces/` (where a module's were until they went to the module), and next to the scenario
-     * — that alone for a file in no tree.
-     */
-    private fun tracePlaces(md: File, run: String?): List<File> {
-        val name = md.nameWithoutExtension + (run?.let { "@$it" } ?: "") + TRACE_SUFFIX
-        val beside = File(md.parentFile, name)
-        val root = roots.firstOrNull { pathUnder(it, md.absoluteFile.parentFile) != null } ?: return listOf(beside)
-        val rel = pathUnder(root, md.absoluteFile.parentFile)!!
-        return listOfNotNull(moduleTraces(root)?.let { File(File(it, rel), name) }, File(File(tracesDir, rel), name), beside)
     }
 
     /** [file]'s path under [base] ("" for [base] itself); null when it is not under it. */
     private fun pathUnder(base: File, file: File): String? =
         file.absoluteFile.relativeToOrNull(base.absoluteFile)?.invariantSeparatorsPath?.takeUnless { it == ".." || it.startsWith("../") }
-
-    /**
-     * The project keeps its traces next to its scenarios, as every project did until 2026-12: it has no `traces/`
-     * and has a trace beside a scenario. There a recording writes where the others are, so what the project's
-     * pipeline commits (the traces under `scenarios/`) stays whole until the project moves them — all at once, with
-     * `git mv`. Asked once: a run does not change which of the two a project is.
-     */
-    private val tracesBeside: Boolean by lazy {
-        !tracesDir.isDirectory && scenariosDir.walkTopDown().any { it.isFile && it.name.endsWith(TRACE_SUFFIX) }
-    }
 
     /** Whether the trace of [scenario] is there and newer than what it plays: its file, and the files of the checks it hands over to. */
     fun traceState(md: File, scenario: Scenario): TraceState {
@@ -552,25 +524,19 @@ class SimulProject(val appRoot: File) {
 
     /**
      * [traceFileFor] inverted: the scenario file a trace is the trace of — at the trace's path in the tree its
-     * `traces/` is of (any tree, for `.simul/traces/`), or next to a trace that is still beside its scenario — and
-     * the run of it — a state, a mode — it is the trace of (null = the file's one run).
+     * `traces/` is of, or next to a trace that is in no tree's `traces/` — and the run of it — a state, a mode — it
+     * is the trace of (null = the file's one run).
      */
     fun scenarioOfTrace(trace: File): Pair<File, String?> {
         val base = trace.name.removeSuffix(TRACE_SUFFIX)
         val at = trace.absoluteFile.parentFile
-        val under = pathUnder(tracesDir, at)
         // a module's traces are of the scenarios in that module's tree: a screen that went elsewhere left them behind
-        val inModule = if (under != null) null else roots.firstNotNullOfOrNull { root -> moduleTraces(root)?.let { pathUnder(it, at) }?.let { root to it } }
+        val inModule = roots.firstNotNullOfOrNull { root -> pathUnder(moduleTraces(root), at)?.let { root to it } }
         // the directory is found by name in one Unicode form, as a screen is: the two trees are named by different hands
         fun down(from: File, rel: String) = rel.split('/').filter { it.isNotEmpty() }.fold(from.absoluteFile) { dir, name ->
             dir.listFiles { f -> f.isDirectory && Mentions.norm(f.name) == Mentions.norm(name) }?.firstOrNull() ?: File(dir, name)
         }
-        val dirs = when {
-            inModule != null -> listOf(down(inModule.first, inModule.second))
-            under == null -> listOf(at)
-            under.isEmpty() -> roots.map { it.absoluteFile }
-            else -> listOf(dirOf(under)?.absoluteFile ?: File(scenariosDir.absoluteFile, under))
-        }
+        val dirs = listOf(if (inModule != null) down(inModule.first, inModule.second) else at)
         // `헤더@타인` is the file of a mode; a state comes after the file's name, whatever is in it
         dirs.firstNotNullOfOrNull { File(it, "$base.md").takeIf(File::isFile) }?.let { return it to null }
         val stem = base.substringBeforeLast('@') + ".md"

@@ -10,8 +10,8 @@ class BatchTest {
 
     private fun project(): SimulProject {
         val root = tempDir()
-        File(root, ".simul/scenarios").mkdirs()
-        File(root, ".simul/config.yaml").writeText(
+        File(root, "app/src/simulTest").mkdirs()
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText(
             """
             app: com.example.app
             llm:
@@ -23,7 +23,7 @@ class BatchTest {
                 secure.autofill_service: null
             """.trimIndent()
         )
-        File(root, ".simul/scenarios/home.md").writeText("---\nname: home\nsetup:\n  launch: true\n---\n1. \"홈\" 탭을 누른다\n")
+        File(root, "app/src/simulTest/home.md").writeText("---\nname: home\nsetup:\n  launch: true\n---\n1. \"홈\" 탭을 누른다\n")
         return SimulProject.find(root)!!
     }
 

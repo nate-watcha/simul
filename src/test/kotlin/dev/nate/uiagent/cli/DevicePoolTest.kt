@@ -188,7 +188,7 @@ class DevicePoolTest {
             "app: com.example.app\nllm:\n  url: http://localhost:8080\ndisplay:\n  sizeClass: small\n"
         )
         for (name in listOf("홈/a", "홈/b", "검색/c")) {
-            File(root, ".simul/scenarios/$name.md").apply { parentFile.mkdirs() }
+            File(root, "app/src/simulTest/$name.md").apply { parentFile.mkdirs() }
                 .writeText("---\nname: ${name.substringAfter('/')}\nsetup:\n  launch: true\n---\n1. \"홈\" 탭을 누른다\n")
         }
         return SimulProject.find(root)!!
@@ -250,7 +250,7 @@ class DevicePoolTest {
         val root = tempDir()
         File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.example.app\nllm:\n  url: http://localhost:8080\n")
         fun md(path: String, front: String, step: String) =
-            File(root, ".simul/scenarios/$path.md").apply { parentFile.mkdirs() }.writeText("---\n$front---\n1. $step\n")
+            File(root, "app/src/simulTest/$path.md").apply { parentFile.mkdirs() }.writeText("---\n$front---\n1. $step\n")
         md("홈/_entry", "setup:\n  launch: true\n", "\"홈\"이 보이는지 확인한다")
         md("검색/_entry", "setup:\n  deeplink: app://search\n", "\"검색\"이 보이는지 확인한다")
         for (name in listOf("홈/a", "홈/b", "검색/c")) md(name, "name: ${name.substringAfter('/')}\n", "\"열기\"를 누른다")

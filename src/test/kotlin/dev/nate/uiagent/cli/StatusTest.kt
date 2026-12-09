@@ -10,8 +10,8 @@ class StatusTest {
 
     private fun project(): SimulProject {
         val root = tempDir()
-        File(root, ".simul/scenarios/guest").mkdirs()
-        File(root, ".simul/config.yaml").writeText("app: com.x\n")
+        File(root, "app/src/simulTest/guest").mkdirs()
+        File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.x\n")
         return SimulProject(root)
     }
 
@@ -82,9 +82,9 @@ class StatusTest {
         aMd.renameTo(File(p.scenariosDir, "guest/renamed.md"))
         val r = collectStatus(p)
         assertEquals(TraceState.NONE, r.scenarios.single().trace)
-        assertEquals(listOf("traces/guest/a.trace.json"), r.strayTraces)
+        assertEquals(listOf("app/src/simulTest/traces/guest/a.trace.json"), r.strayTraces)
         val text = renderStatus(r, color = false)
-        assertEquals(true, "traces with no scenario at their path" in text && "  traces/guest/a.trace.json" in text, text)
+        assertEquals(true, "traces with no scenario at their path" in text && "  app/src/simulTest/traces/guest/a.trace.json" in text, text)
     }
 
 }

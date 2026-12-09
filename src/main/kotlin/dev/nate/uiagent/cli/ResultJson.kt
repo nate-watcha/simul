@@ -61,12 +61,12 @@ object ResultJson {
 
     /** What the runner does not know about the scenario: where it lives and who owns it. */
     data class Meta(
-        /** Scenario directory relative to `.simul/scenarios/` ("" at the root). */
+        /** Scenario directory as its path from the screen's name ("" at the root of a tree). */
         val feature: String,
         /** Markdown file stem — the scenario's identity across runs (`billing/coupon.md` → `coupon`). */
         val name: String,
         val state: String?,
-        /** `billing/coupon.md`: the file's path from the scenario tree it is in — `.simul/scenarios/`, or a module's `src/simulTest/`. */
+        /** `billing/coupon.md`: the file's path from the scenario tree it is in — a module's `src/simulTest/`. */
         val file: String,
         val title: String,
         val owner: String?,

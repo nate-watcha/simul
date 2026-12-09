@@ -115,18 +115,22 @@ If the repository's `.gitignore` has a bare `traces/` line for something else, i
 `git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it.
 
 Until December 2026 the scenarios were under `.simul/scenarios/`, with each trace next to its scenario or under
-`.simul/traces/`. A project laid out that way keeps working as it is: simul reads those too, as part of the same
-tree. To move, give each screen to the module that has its code, in one commit:
+`.simul/traces/`. Those places are not read any more: while `.simul/scenarios/` still holds a scenario, simul stops
+and says so, and a trace anywhere but its module's `traces/` is not found. To move, give each screen to the module
+that has its code — the app module for what no one module owns — in one commit:
 
 ```bash
 m=feature/profile s=Profile                                   # the module, the screen
 mkdir -p "$m/src/simulTest/traces"
 git mv ".simul/scenarios/$s" "$m/src/simulTest/$s"
 [ -d ".simul/traces/$s" ] && git mv ".simul/traces/$s" "$m/src/simulTest/traces/$s"
+# traces that sat next to their scenarios came along with the screen: put them under traces/, at the same paths
+(cd "$m/src/simulTest" && find "$s" -name '*.trace.json' | while IFS= read -r f; do mkdir -p "traces/$(dirname "$f")"; git mv "$f" "traces/$f"; done)
 ```
 
-A trace that came along beside its scenario, or that a branch cut before the move brings in at an old place, is
-read where it is, and the next recording of that scenario puts it under the module's `traces/`.
+`simul list` afterwards shows every scenario with its trace, and names the traces left with no scenario at their
+path. A workflow that named `.simul/scenarios/` or `.simul/traces/` — to commit the recordings, to pick the traces a
+branch changed — names `'*.trace.json'` instead.
 
 ## As a JUnit engine
 
