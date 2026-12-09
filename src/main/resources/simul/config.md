@@ -69,4 +69,7 @@ device:
 `context` and `states` hold **facts only.** Written as an expectation, like "tapping Play must bring up the subscription screen", the model
 starts out taking that for normal and passes even when the app is wrong. An expectation is written as a scenario's check step.
 
+`processDeath: false` turns off the check that a screen comes back after the app is killed in the background. It is on by default and runs
+when a screen's `_entry.md` is replayed.
+
 `agentVersion`, `app` and `llm` are left as `simul init` made them.

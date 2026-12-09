@@ -14,6 +14,9 @@ internal fun initCommand(args: List<String>, cwd: File): Int = exitCodeOf {
     val scaffold = listOf(
         File(cwd, ".simul/config.yaml") to config,
         File(cwd, "$SKILL_DIR/SKILL.md") to packagedResource("SKILL.md"),
+        File(cwd, "$SKILL_DIR/references/writing.md") to packagedResource("writing.md"),
+        File(cwd, "$SKILL_DIR/references/screens.md") to packagedResource("screens.md"),
+        File(cwd, "$SKILL_DIR/references/replay.md") to packagedResource("replay.md"),
         File(cwd, "$SKILL_DIR/references/setup.md") to packagedResource("setup.md"),
         File(cwd, "$SKILL_DIR/references/config.md") to packagedResource("config.md"),
     )
