@@ -122,4 +122,32 @@ class AdbDeviceTest {
         val device = adbDevice { "" }
         assertTrue(device.observe().elements.isEmpty())
     }
+
+    private val graphicsInfo = """
+        ** Graphics info for pid 10931 [com.example.app] **
+
+        Stats since: 1015919736607ns
+        Total frames rendered: 829
+        Janky frames: 72 (8.69%)
+
+        Window: com.example.app/com.example.app.MainActivity
+        Total frames rendered: 31
+    """.trimIndent()
+
+    @Test
+    fun `the frames the app has drawn are the process's total in gfxinfo, asked without a line in the trace`() {
+        val asked = mutableListOf<List<String>>()
+        val device = AdbDevice(onCommand = calls::add, serial = "emulator-5554", app = "com.example.app", run = { argv -> asked += argv; graphicsInfo })
+
+        assertEquals(829L, device.framesDrawnByTheApp())
+        assertEquals(listOf(listOf("adb", "-s", "emulator-5554", "shell", "dumpsys", "gfxinfo", "com.example.app")), asked)
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun `the frames drawn are unknown without an app, when the app is not running, or when adb fails`() {
+        assertEquals(null, AdbDevice(run = { graphicsInfo }).framesDrawnByTheApp())
+        assertEquals(null, AdbDevice(app = "com.example.app", run = { "No process found for: com.example.app" }).framesDrawnByTheApp())
+        assertEquals(null, AdbDevice(app = "com.example.app", run = { argv -> throw failure(argv, "device offline") }).framesDrawnByTheApp())
+    }
 }

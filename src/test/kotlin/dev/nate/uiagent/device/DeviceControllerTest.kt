@@ -609,4 +609,105 @@ class DeviceControllerTest {
         assertContains(result, "+ {\"label\":\"라\"")
         assertContains(result, "- {\"label\":\"가\"")
     }
+
+    private val calm = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)))
+    private val opened = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)), el("평가하기"))
+
+    private fun drawing(vararg screens: LogicalLayout, frames: List<Long>) =
+        FakeDevice(*screens).also { it.framesAtEachAsk = ArrayDeque(frames) }
+
+    @Test
+    fun `a screen where nothing is drawn before and during a dump is settled with that one dump`() {
+        val c = observing(drawing(calm, frames = listOf(10)))
+
+        assertEquals(1, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `the dump waits for the app to stop drawing`() {
+        val drawsForThreePollsThenStops = listOf(10L, 14, 19, 23)
+        val dev = drawing(calm, frames = drawsForThreePollsThenStops)
+        val c = observing(dev)
+
+        assertEquals(1, c.meter.cost.dumps)
+        assertEquals(1, dev.observeCount)
+    }
+
+    @Test
+    fun `a dump the app drew during is taken again`() {
+        val stillFor400ms = listOf(10L, 10, 10, 10, 10)
+        val drewDuringTheDump = listOf(15L)
+        val stillAgain = listOf(15L, 15, 15, 15, 15, 15)
+        val c = observing(drawing(calm, opened, frames = stillFor400ms + drewDuringTheDump + stillAgain))
+
+        assertEquals(2, c.meter.cost.dumps)
+        assertContains(c.layoutTool(), "평가하기")
+    }
+
+    @Test
+    fun `an app that never stops drawing is settled the old way - two dumps alike`() {
+        val c = observing(drawing(calm, frames = (1L..200L).toList()))
+
+        assertEquals(2, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `a screen that drew with nobody touching it is settled by two dumps alike after the next action`() {
+        val stillThroughTheFirstDump = listOf(10L, 10, 10, 10, 10, 10)
+        val drewWhileTheModelThought = listOf(31L)
+        val dev = drawing(calm, opened, opened, frames = stillThroughTheFirstDump + drewWhileTheModelThought)
+        val c = observing(dev)
+        assertEquals(1, c.meter.cost.dumps)
+
+        c.tap("평가")
+
+        assertEquals(3, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `a still screen stays on one dump an action`() {
+        val dev = drawing(calm, opened, frames = listOf(10L))
+        val c = observing(dev)
+
+        val result = c.tap("평가")
+
+        assertEquals(2, c.meter.cost.dumps)
+        assertContains(result, "+ {\"label\":\"평가하기\"")
+    }
+
+    @Test
+    fun `frames of the app say nothing of another package's window - two dumps alike`() {
+        val playSheet = LogicalLayout(listOf(el("Subscribe", interactions = listOf("clickable"))), packages = setOf("com.android.vending"))
+        val dev = FakeDevice(playSheet).also { it.framesAtEachAsk = ArrayDeque(listOf(10L)) }
+        val c = observing(dev, app = "com.frograms.wplay")
+
+        assertEquals(2, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `a WebView draws its page elsewhere - two dumps alike`() {
+        val webViewNotInspectable = LogicalLayout(calm.elements, webNote = "WebView present but not inspectable")
+        val c = observing(FakeDevice(webViewNotInspectable).also { it.framesAtEachAsk = ArrayDeque(listOf(10L)) })
+
+        assertEquals(2, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `dumps the app kept drawing during count toward the two alike`() {
+        val drawingThroughEveryDump = (0 until 3).flatMap { attempt -> List(5) { 10L + attempt } + listOf(11L + attempt) }
+        val c = observing(drawing(calm, frames = drawingThroughEveryDump))
+
+        assertEquals(4, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `replay asks for no frame counts`() {
+        val dev = drawing(calm, frames = listOf(10L))
+        val c = DeviceController(dev, settleIntervalMs = 0).also { it.replaying = true }
+
+        c.fullLayout()
+        c.tap("평가")
+
+        assertEquals(listOf(10L), dev.framesAtEachAsk?.toList())
+    }
 }

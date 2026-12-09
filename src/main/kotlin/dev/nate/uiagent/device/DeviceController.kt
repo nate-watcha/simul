@@ -21,6 +21,9 @@ class DeviceController(
 ) {
     private var grounding: LogicalLayout? = null
     private val rolling = Rolling()
+    private var framesWhenLastSettled: Long? = null
+    private var checkedForDrawingSinceLastSettle = false
+    private var screenDrewWithNobodyTouchingIt = false
     private var groundedByThisTool: Grounded? = null
     private var unverifiableSentBack = false
 
@@ -221,21 +224,82 @@ class DeviceController(
 
     private fun pause(ms: Long) = meter.timed(meter::waited) { device.sleep(ms) }
 
-    private fun gesture(act: () -> Unit) = meter.timed(meter::gesture, act)
+    private fun gesture(act: () -> Unit) {
+        noteWhetherTheScreenDrewWithNobodyTouchingIt()
+        meter.timed(meter::gesture, act)
+    }
+
+    private fun framesDrawn(): Long? = meter.timed(meter::waited) { device.framesDrawnByTheApp() }
+
+    private fun noteWhetherTheScreenDrewWithNobodyTouchingIt() {
+        if (replaying || checkedForDrawingSinceLastSettle) return
+        checkedForDrawingSinceLastSettle = true
+        val whenSettled = framesWhenLastSettled ?: return
+        screenDrewWithNobodyTouchingIt = framesDrawn() != whenSettled
+    }
 
     private fun swipe(stroke: Stroke, durationMs: Int) =
         gesture { device.swipe(stroke.x1, stroke.y1, stroke.x2, stroke.y2, durationMs) }
 
     private fun observeSettled(): LogicalLayout {
-        val layout = if (replaying) dump(skipIdleWait = true) else dumpUntilTwoAlike()
+        val layout = if (replaying) dump(skipIdleWait = true) else dumpSettled()
         grounding = layout
         return layout
     }
 
-    private fun dumpUntilTwoAlike(): LogicalLayout {
+    private fun dumpSettled(): LogicalLayout {
+        val aScreenThatDrawsByItselfIsNeverStill = screenDrewWithNobodyTouchingIt
+        var lastDumpNotSettledOn: LogicalLayout? = null
+        val layout = (if (aScreenThatDrawsByItselfIsNeverStill) null else dumpTakenWhileNothingWasDrawn { lastDumpNotSettledOn = it })
+            ?: dumpUntilTwoAlike(firstDump = lastDumpNotSettledOn).also { framesWhenLastSettled = framesDrawn() }
+        checkedForDrawingSinceLastSettle = false
+        screenDrewWithNobodyTouchingIt = false
+        return layout
+    }
+
+    private fun dumpTakenWhileNothingWasDrawn(notSettledOn: (LogicalLayout) -> Unit): LogicalLayout? {
+        val startedAt = System.currentTimeMillis()
+        repeat(DUMPS_TRIED_WHILE_NOTHING_IS_DRAWN) { attempt ->
+            val framesWhenStill = framesOnceNothingIsDrawn() ?: return null
+            val layout = dump(skipIdleWait = true)
+            val drawnDuringTheDump = framesDrawn() != framesWhenStill
+            if (!drawnDuringTheDump && framesTellOfEverythingOn(layout)) {
+                framesWhenLastSettled = framesWhenStill
+                traceSettle(dumps = attempt + 1, startedAt, settled = true, by = "frames")
+                return layout
+            }
+            notSettledOn(layout)
+            if (!drawnDuringTheDump) return null
+        }
+        return null
+    }
+
+    private fun framesOnceNothingIsDrawn(): Long? {
+        var frames = framesDrawn() ?: return null
+        var stillForMs = 0L
+        var waitedMs = 0L
+        while (stillForMs < STILL_FOR_MS) {
+            if (waitedMs >= WAIT_FOR_STILLNESS_MS) return null
+            pause(FRAME_POLL_MS)
+            waitedMs += FRAME_POLL_MS
+            val now = framesDrawn() ?: return null
+            if (now == frames) stillForMs += FRAME_POLL_MS else {
+                frames = now
+                stillForMs = 0
+            }
+        }
+        return frames
+    }
+
+    private fun framesTellOfEverythingOn(layout: LogicalLayout): Boolean {
+        val aWebViewDrawsItsPageElsewhere = layout.hasWeb || layout.webNote != null
+        return !aWebViewDrawsItsPageElsewhere && !isAnotherPackages(layout)
+    }
+
+    private fun dumpUntilTwoAlike(firstDump: LogicalLayout? = null): LogicalLayout {
         val startedAt = System.currentTimeMillis()
         val turnsThisSettle = mutableMapOf<Rolling.ScrollArea, Int>()
-        var previous = dump()
+        var previous = firstDump ?: dump()
         repeat(maxSettlePolls) { poll ->
             pause(settleIntervalMs)
             val next = dump()
@@ -268,10 +332,11 @@ class DeviceController(
     private fun diffApartFromWhatRolls(before: LogicalLayout, after: LogicalLayout): LayoutDiff =
         rolling.withoutWhatRolls(computeDiff(before.elements, after.elements, volatileKeys), before.elements, after.elements)
 
-    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean) = trace.event("settle") {
+    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean, by: String = "dumps") = trace.event("settle") {
         it["dumps"] = dumps.toString()
         it["ms"] = (System.currentTimeMillis() - startedAt).toString()
         it["settled"] = settled.toString()
+        it["by"] = by
     }
 
     private fun settleAndDiff(action: String): String {
@@ -354,10 +419,10 @@ class DeviceController(
         }
     }
 
-    private fun screenIsAnotherPackages(): Boolean {
-        val packagesOnScreen = grounding?.packages.orEmpty()
-        return app != null && packagesOnScreen.isNotEmpty() && app !in packagesOnScreen
-    }
+    private fun screenIsAnotherPackages(): Boolean = grounding?.let(::isAnotherPackages) == true
+
+    private fun isAnotherPackages(layout: LogicalLayout): Boolean =
+        app != null && layout.packages.isNotEmpty() && app !in layout.packages
 
     private fun invalidDirectionError(direction: String): String? =
         if (direction in DIRECTIONS) null else "ERROR: invalid direction '$direction' (use up|down|left|right)."
@@ -465,6 +530,10 @@ class DeviceController(
 
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private const val TURNS_IN_ONE_SETTLE_UNTIL_ROLLING = 2
+        private const val FRAME_POLL_MS = 100L
+        private const val STILL_FOR_MS = 400L
+        private const val WAIT_FOR_STILLNESS_MS = 3000L
+        private const val DUMPS_TRIED_WHILE_NOTHING_IS_DRAWN = 3
         private const val STALE_HANDLE_RADIUS_PX = 50
         private const val AFTER_FOCUS_TAP_MS = 300L
         private const val CENTRE_DRAGS = 2

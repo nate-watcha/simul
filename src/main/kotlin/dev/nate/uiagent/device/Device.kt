@@ -18,6 +18,8 @@ interface Device {
     fun sleep(ms: Long)
 
     fun releaseAutomation() {}
+
+    fun framesDrawnByTheApp(): Long? = null
 }
 
 fun adbCommand(adbBin: String, serial: String?, vararg args: String): List<String> =
@@ -30,6 +32,7 @@ class AdbDevice(
     private val retryDelayMs: Long = 1000L,
     private val onIdleRefused: (Long) -> Unit = {},
     private val serial: String? = null,
+    private val app: String? = null,
     private val run: (List<String>) -> String = { runProcess(it) },
 ) : Device {
 
@@ -91,6 +94,16 @@ class AdbDevice(
 
     override fun sleep(ms: Long) = Thread.sleep(ms)
 
+    override fun framesDrawnByTheApp(): Long? {
+        val pkg = app ?: return null
+        val graphicsInfo = try {
+            run(adbCommand(adbBin, serial, "shell", "dumpsys", "gfxinfo", pkg))
+        } catch (ex: ProcessFailure) {
+            return null
+        }
+        return TOTAL_FRAMES_OF_THE_PROCESS.find(graphicsInfo)?.groupValues?.get(1)?.toLongOrNull()
+    }
+
     private fun input(vararg args: String) {
         idleWaitRefusedSinceLastGesture = false
         shell("input", *args)
@@ -115,5 +128,6 @@ class AdbDevice(
         const val IDLE_WAIT_REFUSED_STDERR = "Could not obtain idle state"
         const val LAYOUT_SERVER_HOLDING_UI_AUTOMATION = "com.android.cli.interact.instrumentation"
         const val OPTIONAL_PACKAGE_PREFIX = "(?:[A-Za-z0-9_.]+:id\\/)?"
+        val TOTAL_FRAMES_OF_THE_PROCESS = Regex("Total frames rendered: (\\d+)")
     }
 }

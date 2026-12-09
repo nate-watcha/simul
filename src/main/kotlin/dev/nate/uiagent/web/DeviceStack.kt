@@ -25,6 +25,7 @@ class DeviceStack(
                 onCommand = { argv -> trace.event("exec") { it["argv"] = argv.joinToString(" ") } },
                 onIdleRefused = meter::idleRefused,
                 serial = serial,
+                app = app,
             ),
             cdp,
             app,

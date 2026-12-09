@@ -43,6 +43,15 @@ internal class FakeDevice(vararg initial: LogicalLayout) : Device {
     override fun keyBack() { gestures += "back" }
     override fun sleep(ms: Long) {}
     override fun releaseAutomation() { gestures += "release" }
+
+    var framesAtEachAsk: ArrayDeque<Long>? = null
+    private var framesLastTold = 0L
+
+    override fun framesDrawnByTheApp(): Long? {
+        val upcomingCounts = framesAtEachAsk ?: return null
+        if (upcomingCounts.isNotEmpty()) framesLastTold = upcomingCounts.removeFirst()
+        return framesLastTold
+    }
 }
 
 internal class StaticDevice(var layout: LogicalLayout) : Device {
