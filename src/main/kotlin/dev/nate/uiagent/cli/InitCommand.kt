@@ -2,40 +2,22 @@ package dev.nate.uiagent.cli
 
 import java.io.File
 
-/**
- * `simul init [--app <package>]` — scaffold the `.simul/` convention in a target app repo: the
- * config template and the Claude Code skill (SKILL.md — the scenario-authoring
- * guide — plus `references/setup.md` (preconditions and entry) and `references/config.md` (what
- * config.yaml holds for every scenario)) so agent sessions in that repo write scenarios by the book.
- * Never overwrites existing files — rerunning after a simul upgrade refreshes only what is
- * missing (delete a doc to refresh it).
- */
-internal fun initCommand(args: List<String>, cwd: File): Int {
-    var app: String? = null
-    var i = 0
-    while (i < args.size) {
-        when (val a = args[i]) {
-            "--app" -> app = args.getOrNull(++i) ?: return err("--app needs a value")
-            else -> return err("unknown option $a")
-        }
-        i++
-    }
+private const val APP_PLACEHOLDER = "app: your.app.package   # TODO: set the application id under test"
+private const val SKILL_DIR = ".claude/skills/simul-scenarios"
 
-    fun resource(name: String): String =
-        object {}.javaClass.getResourceAsStream("/simul/$name")?.bufferedReader()?.readText()
-            ?: throw IllegalStateException("packaging error: /simul/$name missing")
-
-    val config = resource("config.yaml")
+internal fun initCommand(args: List<String>, cwd: File): Int = exitCodeOf {
+    val app = appOption(args)
+    val config = packagedResource("config.yaml")
         .replace("__AGENT_VERSION__", AGENT_VERSION)
-        .let { if (app != null) it.replace("app: your.app.package   # TODO: set the application id under test", "app: $app") else it }
+        .let { if (app != null) it.replace(APP_PLACEHOLDER, "app: $app") else it }
 
-    val files = listOf(
+    val scaffold = listOf(
         File(cwd, ".simul/config.yaml") to config,
-        File(cwd, ".claude/skills/simul-scenarios/SKILL.md") to resource("SKILL.md"),
-        File(cwd, ".claude/skills/simul-scenarios/references/setup.md") to resource("setup.md"),
-        File(cwd, ".claude/skills/simul-scenarios/references/config.md") to resource("config.md"),
+        File(cwd, "$SKILL_DIR/SKILL.md") to packagedResource("SKILL.md"),
+        File(cwd, "$SKILL_DIR/references/setup.md") to packagedResource("setup.md"),
+        File(cwd, "$SKILL_DIR/references/config.md") to packagedResource("config.md"),
     )
-    for ((file, content) in files) {
+    for ((file, content) in scaffold) {
         if (file.exists()) {
             println("kept    ${file.relativeTo(cwd)}")
         } else {
@@ -57,5 +39,21 @@ internal fun initCommand(args: List<String>, cwd: File): Int {
           5. simul report                               every scenario: record → replay → .simul/reports/<stamp>/index.html
         """.trimIndent()
     )
-    return 0
+    0
 }
+
+private fun appOption(args: List<String>): String? {
+    var app: String? = null
+    val arguments = Arguments(args)
+    while (true) {
+        when (val option = arguments.next() ?: break) {
+            "--app" -> app = arguments.valueOf(option)
+            else -> fail("unknown option $option")
+        }
+    }
+    return app
+}
+
+private fun packagedResource(name: String): String =
+    object {}.javaClass.getResourceAsStream("/simul/$name")?.bufferedReader()?.readText()
+        ?: throw IllegalStateException("packaging error: /simul/$name missing")

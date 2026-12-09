@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** The Firebase Analytics lines as the Play services process logs them (kloud dev, SDK 183005, 2026-10-29 실측). */
 class AnalyticsEventsTest {
 
     private val view = "         1793237858.113  1566 25221 V FA-SVC  : Logging event: origin=app,name=w_view,params=Bundle[{w_event_id=530, w_path=/notification, ga_event_origin(_o)=app, ga_screen_class(_sc)=MainNavActivity, ga_screen_id(_si)=6163959274523659770, w_notification_unseen=0, w_referrer=/browse}]"
@@ -38,8 +37,9 @@ class AnalyticsEventsTest {
     @Test
     fun `events fall on the step that was running - before the first step is the setup's, after the last start the last step's`() {
         val events = listOf(view, cells, focus).map { AnalyticsEvents.parseLine(it)!! }
-        // step 1 began after the first event, step 2 between the second and the third
-        val buckets = AnalyticsEvents.bucket(events, listOf(1 to 1793237858200L, 2 to 1793237860000L))
+        val stepOneBeganAfterTheView = 1 to 1793237858200L
+        val stepTwoBeganBeforeTheFocus = 2 to 1793237860000L
+        val buckets = AnalyticsEvents.bucket(events, listOf(stepOneBeganAfterTheView, stepTwoBeganBeforeTheFocus))
         assertEquals(listOf("w_view"), buckets[0]?.map { it.name })
         assertEquals(listOf("w_exposed_cells"), buckets[1]?.map { it.name })
         assertEquals(listOf("w_focus"), buckets[2]?.map { it.name })

@@ -9,6 +9,7 @@ import dev.nate.uiagent.cli.TuiText.green
 import dev.nate.uiagent.cli.TuiText.pad
 import dev.nate.uiagent.cli.TuiText.plain
 import dev.nate.uiagent.cli.TuiText.red
+import dev.nate.uiagent.cli.TuiText.reverseVideo
 import dev.nate.uiagent.cli.TuiText.yellow
 import dev.nate.uiagent.device.AdbOps
 import dev.nate.uiagent.device.DeviceController
@@ -18,108 +19,116 @@ import dev.nate.uiagent.runProcess
 import dev.nate.uiagent.secs
 import dev.nate.uiagent.web.DeviceStack
 import org.jline.reader.LineReaderBuilder
+import org.jline.terminal.Attributes
 import org.jline.terminal.Terminal
 import org.jline.terminal.TerminalBuilder
 import org.jline.utils.InfoCmp
 import org.jline.utils.NonBlockingReader
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
-
-/**
- * Full-screen interactive mode: `simul` with no args on a TTY. A shell over the exact same
- * code paths as the subcommands — the scenario list is [collectStatus], running delegates to
- * [executeScenario] (so display forcing, live step logs, reports all behave identically), and the
- * ad-hoc REPL drives one persistent [ScenarioSession] as an authoring workbench.
- *
- * Rendering: every screen is a [TuiText.Frame] of exactly terminal-height rows, painted in
- * place (no clear-screen, no flicker) and never wider than the terminal (no accidental alt-screen
- * scroll). Input: keys plus SGR mouse reporting, so the wheel scrolls both the scenario list and
- * the run log; the list follows the terminal size on resize.
- */
 class Tui(private val project: SimulProject) {
 
     private val terminal: Terminal = TerminalBuilder.builder().system(true).build()
     private val reader: NonBlockingReader get() = terminal.reader()
-    private var cooked: org.jline.terminal.Attributes? = null
+    private var cookedAttributes: Attributes? = null
     private var selected = 0
     private var status = collectStatus(project)
-    /** Scenarios in feature(dir) order — what `selected` indexes. */
     private var items: List<ScenarioStatus> = status.scenarios
     private var message: String? = null
+    private var scrollTop = 0
+    private var listHeight = 10
+
+    private val lastItem get() = items.lastIndex.coerceAtLeast(0)
 
     fun run(): Int {
-        val saved = terminal.enterRawMode()
-        cooked = saved
-        enterAlt()
+        val cooked = terminal.enterRawMode()
+        cookedAttributes = cooked
+        enterAltScreen()
         try {
-            var lastSize = 0 to 0
+            var paintedSize = NOT_PAINTED
             while (true) {
                 val size = terminal.width to terminal.height
-                // a Tick only repaints when the terminal was resized
-                if (size != lastSize) { render(); lastSize = size }
-                // No action may kill the shell: record any escaped Throwable and return home.
+                if (size != paintedSize) {
+                    render()
+                    paintedSize = size
+                }
                 try {
-                    val ev = readEvent(300)
-                    if (ev == Ev.Tick) continue
-                    lastSize = 0 to 0 // force a repaint after any real event
-                    when (ev) {
-                        Ev.Up -> selected = (selected - 1).coerceAtLeast(0)
-                        Ev.Down -> selected = (selected + 1).coerceAtMost(items.lastIndex.coerceAtLeast(0))
-                        Ev.PgUp -> selected = (selected - listH).coerceAtLeast(0)
-                        Ev.PgDn -> selected = (selected + listH).coerceAtMost(items.lastIndex.coerceAtLeast(0))
-                        Ev.Home -> selected = 0
-                        Ev.End -> selected = items.lastIndex.coerceAtLeast(0)
-                        is Ev.Wheel -> wheelList(ev.down)
-                        is Ev.Click -> clickList(ev.row)
-                        Ev.Enter -> runSelected("replay")
-                        Ev.Quit -> return 0
-                        is Ev.Char -> when (ev.c) {
-                            'q' -> return 0
-                            'j' -> selected = (selected + 1).coerceAtMost(items.lastIndex.coerceAtLeast(0))
-                            'k' -> selected = (selected - 1).coerceAtLeast(0)
-                            'r' -> runSelected("llm")
-                            'v' -> runSelected("video")
-                            'x' -> runGroup()
-                            'a' -> adhocRepl()
-                            's' -> saveState()
-                            'o' -> openReport()
-                            'g' -> refresh()
-                            else -> {}
-                        }
-                        else -> {}
-                    }
+                    val event = readEvent(LIST_TICK_MS)
+                    if (event == Ev.Tick) continue
+                    paintedSize = NOT_PAINTED
+                    val quit = handle(event)
+                    if (quit) return EXIT_OK
                 } catch (t: Throwable) {
-                    val log = runCatching { writeCrashLog(project.reportsDir, "tui", t) }.getOrNull()
+                    val crashLog = runCatching { writeCrashLog(project.reportsDir, "tui", t) }.getOrNull()
                     message = red("crash: ${t.javaClass.simpleName}: ${(t.message ?: "").take(60)}") +
-                        (log?.let { dim("  → ${it.name}") } ?: "")
+                        (crashLog?.let { dim("  → ${it.name}") } ?: "")
                 }
             }
         } finally {
-            exitAlt()
-            terminal.attributes = saved
+            exitAltScreen()
+            terminal.attributes = cooked
             terminal.flush()
         }
     }
 
-    // ---------------------------------------------------------------- list screen
+    private fun handle(event: Ev): Boolean {
+        when (event) {
+            Ev.Up -> moveSelection(-1)
+            Ev.Down -> moveSelection(+1)
+            Ev.PgUp -> moveSelection(-listHeight)
+            Ev.PgDn -> moveSelection(+listHeight)
+            Ev.Home -> selected = 0
+            Ev.End -> selected = lastItem
+            is Ev.Wheel -> wheelList(event.down)
+            is Ev.Click -> clickList(event.row)
+            Ev.Enter -> runSelected(RunMode.REPLAY)
+            Ev.Quit -> return true
+            is Ev.Char -> when (event.c) {
+                'q' -> return true
+                'j' -> moveSelection(+1)
+                'k' -> moveSelection(-1)
+                'r' -> runSelected(RunMode.LLM)
+                'v' -> runSelected(RunMode.REPLAY, video = true)
+                'x' -> runGroup()
+                'a' -> adhocRepl()
+                's' -> saveState()
+                'o' -> openReport()
+                'g' -> refresh()
+                else -> {}
+            }
+            else -> {}
+        }
+        return false
+    }
 
-    /** Visual rows of the list: feature(dir) headers interleaved with scenario items. */
-    private class Row(val header: String?, val item: Int)
+    private fun moveSelection(by: Int) {
+        selected = (selected + by).coerceIn(0, lastItem)
+    }
+
+    private sealed interface Row {
+        class AreaHeader(val area: String) : Row
+        class Item(val index: Int) : Row
+    }
+
+    private fun areaLabel(s: ScenarioStatus) = areaOf(s.relPath).ifEmpty { "(root)" }
 
     private fun rows(): List<Row> = buildList {
-        var lastGroup: String? = null
+        var lastArea: String? = null
         items.forEachIndexed { i, s ->
-            val g = areaOf(s.relPath).ifEmpty { "(root)" }
-            if (g != lastGroup) { add(Row(g, -1)); lastGroup = g }
-            add(Row(null, i))
+            val area = areaLabel(s)
+            if (area != lastArea) {
+                add(Row.AreaHeader(area))
+                lastArea = area
+            }
+            add(Row.Item(i))
         }
     }
 
-    /** First visible row of the scenario list — kept in sync so the selection stays on screen. */
-    private var scrollTop = 0
-    /** Viewport height and first terminal row (1-based) of the list, as last rendered. */
-    private var listH = 10
-    private var listRow0 = 4
+    private fun rowOfSelected(rows: List<Row>) = rows.indexOfFirst { it is Row.Item && it.index == selected }
 
     private fun width() = terminal.width.takeIf { it > 20 } ?: 100
     private fun height() = terminal.height.takeIf { it > 8 } ?: 40
@@ -127,75 +136,83 @@ class Tui(private val project: SimulProject) {
     private fun render() {
         val w = width()
         val f = TuiText.Frame(w, height())
-        val cfg = project.config
-        val left = bold(" simul") + dim(" · ") + bold(project.appRoot.name)
-        val facts = listOf(
-            "app: ${cfg.app ?: "?"}", "display: ${cfg.display?.let { "on" } ?: "off"}",
-            "llm: ${cfg.llm.url.removePrefix("http://").removePrefix("https://")}${if (cfg.llm.apiKey != null) " (key)" else ""}",
-        )
-        // narrow terminals drop the rightmost facts rather than clipping the title
-        val right = (facts.size downTo 1).asSequence().map { n -> dim(facts.take(n).joinToString("  ·  ") + " ") }
-            .first { TuiText.width(it) + TuiText.width(left) + 2 <= w || it == dim(facts[0] + " ") }
-        f.split(left, right)
+        renderTitle(f, w)
         f.rule()
-
-        val rows = rows()
-        // chrome below the list: rule + detail + states + (message) + rule + footer
-        val below = 5 + (if (message != null) 1 else 0)
-        // name column: as wide as the longest name, but the fixed columns (steps/trace/run/state
-        // chip + scrollbar ≈ 56) always keep their place — the detail line shows the full path
-        val chipW = (items.maxOfOrNull { TuiText.width(it.precondition?.let { p -> "[$p]" } ?: "[state?]") } ?: 8)
-        val nameW = (items.maxOfOrNull { TuiText.width(name(it)) } ?: 8).coerceIn(8, (w - 42 - chipW).coerceAtLeast(8))
-        f.line(dim("    " + pad("SCENARIO", nameW) + "  " + pad("STEPS", 6) + pad("TRACE", 9) + pad("LAST RUN", 19) + "STATE"))
-        listRow0 = 4
-        listH = f.remaining(after = below)
-        if (items.isEmpty()) {
-            f.line(dim("  no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)"))
-            repeat(listH - 1) { f.line() }
-        } else {
-            // follow the selection: clamp scrollTop (over rows) so the selected row is visible
-            val selRow = rows.indexOfFirst { it.item == selected }
-            if (selRow < scrollTop) scrollTop = selRow
-            if (selRow >= scrollTop + listH) scrollTop = selRow - listH + 1
-            scrollTop = scrollTop.coerceIn(0, (rows.size - listH).coerceAtLeast(0))
-            val bar = TuiText.scrollbar(rows.size, scrollTop, listH)
-            for (r in 0 until listH) {
-                val row = rows.getOrNull(scrollTop + r)
-                if (row == null) { f.line(pad("", w - 1) + bar[r]); continue }
-                if (row.header != null) {
-                    val n = items.count { areaOf(it.relPath).ifEmpty { "(root)" } == row.header }
-                    f.line(pad(" " + bold("◆ ${row.header}") + dim(" ($n)"), w - 1) + bar[r])
-                    continue
-                }
-                val s = items[row.item]
-                val trace = when (s.trace) {
-                    TraceState.OK -> green("● ok")
-                    TraceState.STALE -> yellow("● stale")
-                    TraceState.NONE -> dim("○ none")
-                }
-                val run = s.lastRun?.let {
-                    (if (it.passed) green("✓ PASSED") else red("✗ FAILED")) + dim(" " + ago(System.currentTimeMillis() - it.at))
-                } ?: dim("never run")
-                val chip = s.precondition?.let { dim("[$it]") } ?: yellow("[state?]")
-                val line = "    " + pad(name(s), nameW) + "  " + pad("${s.steps}", 6) + pad(trace, 9) + pad(run, 19) + chip
-                if (row.item == selected) f.line("\u001B[7m" + pad("  ▸ " + plain(line).drop(4), w - 1) + "\u001B[27m" + bar[r])
-                else f.line(pad(line, w - 1) + bar[r])
-            }
-        }
+        renderList(f, w)
         f.rule()
         f.line(detailLine())
         f.line(dim(" states: ") + if (status.states.isEmpty()) dim("(none)")
                else status.states.joinToString("  ") { "${it.name} " + dim("(${it.sizeBytes / 1024 / 1024}MB)") })
         message?.let { f.line(" $it") }
         f.rule()
-        val full = keys(
+        val allKeys = keys(
             "↑↓" to "move", "⏎" to "replay", "v" to "replay+video", "r" to "record", "x" to "run group", "a" to "ad-hoc",
             "s" to "save state", "o" to "report", "g" to "refresh", "q" to "quit",
         )
-        f.line(if (TuiText.width(full) <= w) full else keys(
+        f.line(if (TuiText.width(allKeys) <= w) allKeys else keys(
             "⏎" to "replay", "v" to "video", "r" to "rec", "x" to "group", "a" to "adhoc", "s" to "state", "o" to "report", "g" to "refresh", "q" to "quit",
         ))
         paint(f)
+    }
+
+    private fun renderTitle(f: TuiText.Frame, w: Int) {
+        val config = project.config
+        val title = bold(" simul") + dim(" · ") + bold(project.appRoot.name)
+        val facts = listOf(
+            "app: ${config.app ?: "?"}", "display: ${config.display?.let { "on" } ?: "off"}",
+            "llm: ${config.llm.url.removePrefix("http://").removePrefix("https://")}${if (config.llm.apiKey != null) " (key)" else ""}",
+        )
+        val firstFactAlone = dim(facts[0] + " ")
+        val leadingFactsThatFit = (facts.size downTo 1).asSequence().map { n -> dim(facts.take(n).joinToString("  ·  ") + " ") }
+            .first { TuiText.width(it) + TuiText.width(title) + 2 <= w || it == firstFactAlone }
+        f.split(title, leadingFactsThatFit)
+    }
+
+    private fun renderList(f: TuiText.Frame, w: Int) {
+        val rowsBelowList = ROWS_BELOW_LIST + (if (message != null) 1 else 0)
+        val chipWidth = items.maxOfOrNull { TuiText.width(it.precondition?.let { p -> "[$p]" } ?: NO_STATE_CHIP) } ?: 8
+        val nameWidth = (items.maxOfOrNull { TuiText.width(name(it)) } ?: 8).coerceIn(8, (w - COLUMNS_BESIDE_NAME - chipWidth).coerceAtLeast(8))
+        f.line(dim("    " + pad("SCENARIO", nameWidth) + "  " + pad("STEPS", 6) + pad("TRACE", 9) + pad("LAST RUN", 19) + "STATE"))
+        listHeight = f.remaining(after = rowsBelowList)
+        if (items.isEmpty()) {
+            f.line(dim("  $NO_SCENARIOS"))
+            repeat(listHeight - 1) { f.line() }
+            return
+        }
+        val rows = rows()
+        keepSelectionVisible(rows)
+        val scrollbar = TuiText.scrollbar(rows.size, scrollTop, listHeight)
+        for (r in 0 until listHeight) {
+            val row = rows.getOrNull(scrollTop + r)
+            val isSelected = row is Row.Item && row.index == selected
+            val text = when (row) {
+                null -> ""
+                is Row.AreaHeader -> " " + bold("◆ ${row.area}") + dim(" (${items.count { areaLabel(it) == row.area }})")
+                is Row.Item -> scenarioLine(items[row.index], nameWidth).let { if (isSelected) "  ▸ " + plain(it).drop(4) else it }
+            }
+            val padded = pad(text, w - 1)
+            f.line((if (isSelected) reverseVideo(padded) else padded) + scrollbar[r])
+        }
+    }
+
+    private fun keepSelectionVisible(rows: List<Row>) {
+        val selectedRow = rowOfSelected(rows)
+        if (selectedRow < scrollTop) scrollTop = selectedRow
+        if (selectedRow >= scrollTop + listHeight) scrollTop = selectedRow - listHeight + 1
+        scrollTop = scrollTop.coerceIn(0, (rows.size - listHeight).coerceAtLeast(0))
+    }
+
+    private fun scenarioLine(s: ScenarioStatus, nameWidth: Int): String {
+        val trace = when (s.trace) {
+            TraceState.OK -> green("● ok")
+            TraceState.STALE -> yellow("● stale")
+            TraceState.NONE -> dim("○ none")
+        }
+        val lastRun = s.lastRun?.let {
+            (if (it.passed) green("✓ PASSED") else red("✗ FAILED")) + dim(" " + ago(System.currentTimeMillis() - it.at))
+        } ?: dim("never run")
+        val stateChip = s.precondition?.let { dim("[$it]") } ?: yellow(NO_STATE_CHIP)
+        return "    " + pad(name(s), nameWidth) + "  " + pad("${s.steps}", 6) + pad(trace, 9) + pad(lastRun, 19) + stateChip
     }
 
     private fun name(s: ScenarioStatus) = s.relPath.substringAfterLast('/').removeSuffix(".md") + (s.state?.let { "@$it" } ?: "")
@@ -217,25 +234,22 @@ class Tui(private val project: SimulProject) {
         terminal.flush()
     }
 
-    /** Wheel scrolls the viewport; the selection is dragged along only when it would leave it. */
     private fun wheelList(down: Boolean) {
         val rows = rows()
-        scrollTop = (scrollTop + if (down) 3 else -3).coerceIn(0, (rows.size - listH).coerceAtLeast(0))
-        val selRow = rows.indexOfFirst { it.item == selected }
-        val target = when {
-            selRow < scrollTop -> rows.drop(scrollTop).firstOrNull { it.item >= 0 }?.item
-            selRow >= scrollTop + listH -> rows.take(scrollTop + listH).lastOrNull { it.item >= 0 }?.item
+        scrollTop = (scrollTop + if (down) WHEEL_ROWS else -WHEEL_ROWS).coerceIn(0, (rows.size - listHeight).coerceAtLeast(0))
+        val selectedRow = rowOfSelected(rows)
+        val draggedIntoView = when {
+            selectedRow < scrollTop -> rows.drop(scrollTop).filterIsInstance<Row.Item>().firstOrNull()?.index
+            selectedRow >= scrollTop + listHeight -> rows.take(scrollTop + listHeight).filterIsInstance<Row.Item>().lastOrNull()?.index
             else -> null
         }
-        target?.let { selected = it }
+        draggedIntoView?.let { selected = it }
     }
 
-    private fun clickList(termRow: Int) {
-        val r = scrollTop + (termRow - listRow0)
-        rows().getOrNull(r)?.takeIf { it.item >= 0 }?.let { selected = it.item }
+    private fun clickList(terminalRow: Int) {
+        val clicked = rows().getOrNull(scrollTop + (terminalRow - LIST_FIRST_TERMINAL_ROW))
+        if (clicked is Row.Item) selected = clicked.index
     }
-
-    // ---------------------------------------------------------------- input
 
     private sealed class Ev {
         object Up : Ev(); object Down : Ev(); object PgUp : Ev(); object PgDn : Ev()
@@ -243,159 +257,148 @@ class Tui(private val project: SimulProject) {
         object Quit : Ev(); object Tick : Ev(); object None : Ev()
         data class Char(val c: kotlin.Char) : Ev()
         data class Wheel(val down: Boolean) : Ev()
-        /** Left-button press at a 1-based terminal cell. */
         data class Click(val row: Int) : Ev()
     }
 
-    /** One input event, or [Ev.Tick] after [timeoutMs] of silence (the render loop's heartbeat). */
     private fun readEvent(timeoutMs: Long): Ev {
         val c = reader.read(timeoutMs)
         return when (c) {
             NonBlockingReader.READ_EXPIRED -> Ev.Tick
-            NonBlockingReader.EOF, 3 -> Ev.Quit        // closed stdin / ctrl-c
-            13, 10 -> Ev.Enter
-            27 -> readEscape()
+            NonBlockingReader.EOF, CTRL_C -> Ev.Quit
+            '\r'.code, '\n'.code -> Ev.Enter
+            ESCAPE -> readEscapeSequence()
             else -> Ev.Char(c.toChar())
         }
     }
 
-    /** CSI/SS3 sequences: arrows, Home/End, PgUp/PgDn, and SGR mouse (`ESC [ < b ; x ; y M|m`). */
-    private fun readEscape(): Ev {
-        val intro = reader.read(60L)
-        if (intro == 'O'.code) return when (reader.read(60L)) {
+    private fun readEscapeSequence(): Ev {
+        val introducer = reader.read(ESCAPE_SEQUENCE_TIMEOUT_MS)
+        if (introducer == 'O'.code) return when (reader.read(ESCAPE_SEQUENCE_TIMEOUT_MS)) {
             'A'.code -> Ev.Up; 'B'.code -> Ev.Down; 'H'.code -> Ev.Home; 'F'.code -> Ev.End; else -> Ev.None
         }
-        if (intro != '['.code) return Ev.Esc
+        if (introducer != '['.code) return Ev.Esc
         val params = StringBuilder()
-        val final: Int
+        val finalByte: kotlin.Char
         while (true) {
-            val x = reader.read(60L)
+            val x = reader.read(ESCAPE_SEQUENCE_TIMEOUT_MS)
             if (x < 0) return Ev.None
-            if (x.toChar() in '@'..'~') { final = x; break }
+            if (x.toChar() in '@'..'~') { finalByte = x.toChar(); break }
             params.append(x.toChar())
         }
         val p = params.toString()
-        return when (final.toChar()) {
+        return when (finalByte) {
             'A' -> Ev.Up
             'B' -> Ev.Down
             'H' -> Ev.Home
             'F' -> Ev.End
             '~' -> when (p) { "5" -> Ev.PgUp; "6" -> Ev.PgDn; "1", "7" -> Ev.Home; "4", "8" -> Ev.End; else -> Ev.None }
-            'M', 'm' -> {
-                if (!p.startsWith("<")) return Ev.None
-                val n = p.drop(1).split(';').mapNotNull { it.toIntOrNull() }
-                if (n.size != 3) return Ev.None
-                val (cb, _, cy) = n
-                when {
-                    cb and 64 != 0 -> Ev.Wheel(down = cb and 1 == 1)
-                    final.toChar() == 'M' && cb and 3 == 0 -> Ev.Click(cy)
-                    else -> Ev.None
-                }
-            }
+            'M', 'm' -> sgrMouseEvent(p, pressed = finalByte == 'M')
             else -> Ev.None
         }
     }
 
-    // ---------------------------------------------------------------- actions
+    private fun sgrMouseEvent(params: String, pressed: Boolean): Ev {
+        if (!params.startsWith("<")) return Ev.None
+        val fields = params.drop(1).split(';').mapNotNull { it.toIntOrNull() }
+        if (fields.size != 3) return Ev.None
+        val (button, _, row) = fields
+        return when {
+            (button and MOUSE_WHEEL) != 0 -> Ev.Wheel(down = (button and MOUSE_WHEEL_DOWN) == 1)
+            pressed && (button and MOUSE_BUTTON_MASK) == MOUSE_LEFT_BUTTON -> Ev.Click(row)
+            else -> Ev.None
+        }
+    }
 
     private fun refresh() {
         status = collectStatus(project)
         items = status.scenarios
-        selected = selected.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        selected = selected.coerceIn(0, lastItem)
         message = null
     }
 
-    /** [mode]: `replay`, `llm` (record), or `video` — a replay that also records the screen to replay.mp4. */
-    private fun runSelected(mode: String) {
+    private fun runSelected(mode: RunMode, video: Boolean = false) {
         val s = items.getOrNull(selected) ?: return
-        runScenariosWithPanel(listOf(s), if (mode == "llm") RunMode.LLM else RunMode.REPLAY, s.relPath,
-            video = mode == "video")
+        runScenariosWithPanel(listOf(s), mode, s.relPath, video)
     }
 
     private fun saveState() {
         if (project.config.app == null) { message = red("config.yaml needs `app:` to save state"); return }
         onNormalScreen {
-            val reader = LineReaderBuilder.builder().terminal(terminal).build()
-            val name = runCatching { reader.readLine("state name: ").trim() }.getOrDefault("")
+            val lineReader = LineReaderBuilder.builder().terminal(terminal).build()
+            val name = runCatching { lineReader.readLine("state name: ").trim() }.getOrDefault("")
             saveAppState(project, name).fold(
-                onSuccess = { dest -> message = green("state '$name' saved (${dest.length() / 1024}KB)") },
-                onFailure = { message = red(it.message ?: "state save failed"); pause() },
+                onSuccess = { savedState -> message = green("state '$name' saved (${savedState.length() / 1024}KB)") },
+                onFailure = { message = red(it.message ?: "state save failed"); waitForAnyKey() },
             )
         }
-        val m = message
+        val outcomeOfSave = message
         refresh()
-        message = m
+        message = outcomeOfSave
     }
 
-    /** Replay every scenario in the selected scenario's feature area (its directory). */
     private fun runGroup() {
         val s = items.getOrNull(selected) ?: return
         val area = areaOf(s.relPath)
-        runScenariosWithPanel(items.filter { areaOf(it.relPath) == area }, RunMode.REPLAY, "group: ${area.ifEmpty { "(root)" }}")
+        runScenariosWithPanel(items.filter { areaOf(it.relPath) == area }, RunMode.REPLAY, "group: ${areaLabel(s)}")
     }
 
-    /**
-     * Run scenarios in a full-screen live panel (alt screen kept): header with mode, progress
-     * and elapsed time, the current scenario's description, and its step lines streaming into a
-     * scrollable log (wheel/arrows/PgUp/PgDn; it follows the tail until you scroll up, End
-     * re-attaches). Runs on a worker thread so the panel stays responsive; q/enter return to
-     * the list once the batch is done.
-     */
+    private class RunProgress {
+        val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val index = AtomicInteger(0)
+        val current = AtomicReference<Scenario?>(null)
+        val done = AtomicBoolean(false)
+        val outcomes: MutableList<ScenarioOutcome> = Collections.synchronizedList(mutableListOf())
+        val videos: MutableList<File> = Collections.synchronizedList(mutableListOf())
+    }
+
     private fun runScenariosWithPanel(targets: List<ScenarioStatus>, mode: RunMode, title: String, video: Boolean = false) {
         if (targets.isEmpty()) return
         DeviceTools.missingLine()?.let { message = red(it); return }
         val ops = AdbOps(statesDir = project.statesDir)
         project.config.app?.let { ops.notInstalled(it) }?.let { message = red(it.lineSequence().first()); return }
-        val log = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val idx = java.util.concurrent.atomic.AtomicInteger(0)
-        val cur = java.util.concurrent.atomic.AtomicReference(Pair("", "")) // name, desc
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
-        val results = java.util.Collections.synchronizedList(mutableListOf<Pair<String, StepStatus>>())
-        val videos = java.util.Collections.synchronizedList(mutableListOf<File>())
+        val progress = RunProgress()
 
         val worker = Thread {
-            // the same batch session as `simul run`: display + settings pinned once, restored at the end
             try {
-                BatchSession(project, ops, log::add).use { batch ->
+                BatchSession(project, ops, progress.log::add).use { batch ->
                     batch.pin()
-                    targets.forEachIndexed { i, st ->
-                        idx.set(i)
-                        val md = project.fileAt(st.relPath)
-                        val scenario = project.load(md).variant(st.state)
-                        cur.set(scenario.name to scenario.description)
-                        val r = batch.run(md, scenario, mode, project.config.llm, video, log::add)
-                        results.add(scenario.name to when (r.outcome.status) {
-                            "PASSED" -> StepStatus.PASSED
-                            "SKIPPED" -> StepStatus.SKIPPED
-                            else -> StepStatus.FAILED
-                        })
-                        r.result?.video?.let { videos.add(it.file) }
+                    targets.forEachIndexed { i, target ->
+                        progress.index.set(i)
+                        val md = project.fileAt(target.relPath)
+                        val scenario = project.load(md).variant(target.state)
+                        progress.current.set(scenario)
+                        val result = batch.run(md, scenario, mode, project.config.llm, video, progress.log::add)
+                        progress.outcomes.add(result.outcome)
+                        result.result?.video?.let { progress.videos.add(it.file) }
                     }
                 }
             } finally {
-                done.set(true)
+                progress.done.set(true)
             }
         }
         worker.isDaemon = true
         worker.start()
 
         val panel = RunPanel(title, mode, targets.size, System.currentTimeMillis(), video)
-        // render loop: repaint on every event or 120ms tick (log lines stream in, the clock ticks)
         while (true) {
-            val (n, d) = cur.get()
-            val finished = done.get()
-            panel.render(idx.get(), n, d, synchronized(log) { log.toList() }, results.toList(), running = !finished)
-            val ev = readEvent(120)
-            when (ev) {
+            val current = progress.current.get()
+            val finished = progress.done.get()
+            panel.render(
+                progress.index.get(), current?.name.orEmpty(), current?.description.orEmpty(),
+                synchronized(progress.log) { progress.log.toList() }, synchronized(progress.outcomes) { progress.outcomes.toList() },
+                running = !finished,
+            )
+            when (val event = readEvent(PANEL_TICK_MS)) {
                 Ev.Up -> panel.scroll(-1)
                 Ev.Down -> panel.scroll(+1)
-                is Ev.Wheel -> panel.scroll(if (ev.down) 3 else -3)
-                Ev.PgUp -> panel.scroll(-panel.bodyH)
-                Ev.PgDn -> panel.scroll(+panel.bodyH)
+                is Ev.Wheel -> panel.scroll(if (event.down) WHEEL_ROWS else -WHEEL_ROWS)
+                Ev.PgUp -> panel.scroll(-panel.bodyHeight)
+                Ev.PgDn -> panel.scroll(+panel.bodyHeight)
                 Ev.Home -> panel.toTop()
                 Ev.End -> panel.follow = true
-                is Ev.Char -> when (ev.c) {
-                    'k' -> panel.scroll(-1); 'j' -> panel.scroll(+1)
+                is Ev.Char -> when (event.c) {
+                    'k' -> panel.scroll(-1)
+                    'j' -> panel.scroll(+1)
                     'G' -> panel.follow = true
                     'q' -> if (finished) break
                 }
@@ -404,86 +407,84 @@ class Tui(private val project: SimulProject) {
             }
         }
         refresh()
-        // the recording is what this run was for — keep its path on screen once the panel is gone
-        videos.toList().takeIf { it.isNotEmpty() }?.let { g ->
-            message = green("video: ") + g.joinToString("  ") { it.relativeToOrSelf(project.appRoot).path } + dim("  (o opens the report)")
+        synchronized(progress.videos) { progress.videos.toList() }.takeIf { it.isNotEmpty() }?.let { videos ->
+            message = green("video: ") + videos.joinToString("  ") { it.relativeToOrSelf(project.appRoot).path } + dim("  (o opens the report)")
         }
     }
 
-    /** Scroll state + painter for the run screen. */
     private inner class RunPanel(val title: String, val mode: RunMode, val total: Int, val startedAt: Long, val recording: Boolean) {
-        /** Attached to the tail: new lines scroll into view. Any upward scroll detaches. */
         var follow = true
         var top = 0
-        var bodyH = 10
+        var bodyHeight = 10
         private var rowCount = 0
+
+        private val maxTop get() = (rowCount - bodyHeight).coerceAtLeast(0)
 
         fun scroll(delta: Int) {
             if (delta < 0) follow = false
-            top = (top + delta).coerceIn(0, (rowCount - bodyH).coerceAtLeast(0))
-            if (top >= (rowCount - bodyH).coerceAtLeast(0)) follow = true
+            top = (top + delta).coerceIn(0, maxTop)
+            if (top >= maxTop) follow = true
         }
 
-        fun toTop() { follow = false; top = 0 }
+        fun toTop() {
+            follow = false
+            top = 0
+        }
 
-        fun render(idx: Int, curName: String, curDesc: String, log: List<String>, results: List<Pair<String, StepStatus>>, running: Boolean) {
+        fun render(index: Int, currentName: String, currentDescription: String, log: List<String>, outcomes: List<ScenarioOutcome>, running: Boolean) {
             val w = width()
             val f = TuiText.Frame(w, height())
             val modeLabel = (if (mode == RunMode.LLM) yellow("● REC (llm)") else green("▶ replay")) +
                 if (recording) red(" ● rec") else ""
-            val passed = results.count { it.second == StepStatus.PASSED }
-            val failed = results.count { it.second == StepStatus.FAILED }
-            val skipped = results.count { it.second == StepStatus.SKIPPED }
+            val passed = outcomes.count { it.passed }
+            val skipped = outcomes.count { it.skipped }
+            val failed = outcomes.size - passed - skipped
             val tally = listOfNotNull(
                 green("✓$passed").takeIf { passed > 0 }, red("✗$failed").takeIf { failed > 0 }, yellow("⊘$skipped").takeIf { skipped > 0 },
             ).joinToString(" ")
-            val elapsed = (System.currentTimeMillis() - startedAt) / 1000
+            val elapsedSec = (System.currentTimeMillis() - startedAt) / 1000
             f.split(
                 bold(" $title"),
-                "$modeLabel  " + dim("${(idx + 1).coerceAtMost(total)}/$total") + (if (tally.isNotEmpty()) "  $tally" else "") +
-                    dim("  %d:%02d ".format(elapsed / 60, elapsed % 60)),
+                "$modeLabel  " + dim("${(index + 1).coerceAtMost(total)}/$total") + (if (tally.isNotEmpty()) "  $tally" else "") +
+                    dim("  %d:%02d ".format(elapsedSec / 60, elapsedSec % 60)),
             )
             f.rule()
-            if (curName.isNotEmpty()) {
-                f.line(" " + bold(curName) + if (running) dim("  …") else "")
-                if (curDesc.isNotEmpty()) TuiText.wrap(curDesc, w - 4).take(2).forEach { f.line(dim("   $it")) }
+            if (currentName.isNotEmpty()) {
+                f.line(" " + bold(currentName) + if (running) dim("  …") else "")
+                if (currentDescription.isNotEmpty()) TuiText.wrap(currentDescription, w - 4).take(2).forEach { f.line(dim("   $it")) }
                 f.line()
             }
-            // the log body fills the rest, above rule + footer
-            bodyH = f.remaining(after = 2)
+            bodyHeight = f.remaining(after = ROWS_BELOW_LOG)
             val rows = log.flatMap { styledRows(it, w - 2) }
             rowCount = rows.size
-            val maxTop = (rowCount - bodyH).coerceAtLeast(0)
-            if (follow) top = maxTop else top = top.coerceIn(0, maxTop)
-            val bar = TuiText.scrollbar(rowCount, top, bodyH)
-            for (r in 0 until bodyH) f.line(pad(rows.getOrNull(top + r) ?: "", w - 1) + bar[r])
+            top = if (follow) maxTop else top.coerceIn(0, maxTop)
+            val scrollbar = TuiText.scrollbar(rowCount, top, bodyHeight)
+            for (r in 0 until bodyHeight) f.line(pad(rows.getOrNull(top + r) ?: "", w - 1) + scrollbar[r])
             f.rule()
-            val below = rowCount - (top + bodyH).coerceAtMost(rowCount)
-            val scrollHint = if (!follow) yellow(" ↓$below more") + dim(" (End follows)  ") else ""
+            val rowsBelowView = rowCount - (top + bodyHeight).coerceAtMost(rowCount)
+            val scrollHint = if (!follow) yellow(" ↓$rowsBelowView more") + dim(" (End follows)  ") else ""
             f.line(
                 if (running) scrollHint + dim("running…  ") + keys("↑↓/wheel" to "scroll", "PgUp/PgDn" to "page")
-                else scrollHint + bold(" done ") + dim("— $passed/${results.size} passed  ") + keys("q/⏎" to "back to list", "↑↓/wheel" to "scroll"),
+                else scrollHint + bold(" done ") + dim("— $passed/${outcomes.size} passed  ") + keys("q/⏎" to "back to list", "↑↓/wheel" to "scroll"),
             )
             paint(f)
         }
     }
 
-    private val stepHead = Regex("^(\\s*step \\d+/\\d+:)")
-
-    /** One log line → wrapped visual rows, styled by what the runner's line format says it is. */
     private fun styledRows(line: String, cols: Int): List<String> {
         val t = line.trimStart()
+        val verdictOfStep = STEP_VERDICT.find(t)?.groupValues?.get(1)
         val style: (String) -> String = when {
             line.startsWith("──") || t.startsWith("setup") || t.startsWith("observing") -> TuiText::dim
             t.startsWith("warning") -> TuiText::yellow
-            t.startsWith("llm ") || t.startsWith("video:") -> TuiText::cyan // cost summary, media paths
-            t.startsWith("CRASH") || t.startsWith("FAILED") || Regex("^step \\d+: FAILED").containsMatchIn(t) -> TuiText::red
-            t.startsWith("PASSED") || Regex("^step \\d+: PASSED").containsMatchIn(t) || t.startsWith("trace ") -> TuiText::green
-            t.startsWith("SKIPPED") || Regex("^step \\d+: SKIPPED").containsMatchIn(t) -> TuiText::yellow
+            t.startsWith("llm ") || t.startsWith("video:") -> TuiText::cyan
+            t.startsWith("CRASH") || t.startsWith("FAILED") || verdictOfStep == "FAILED" -> TuiText::red
+            t.startsWith("PASSED") || verdictOfStep == "PASSED" || t.startsWith("trace ") -> TuiText::green
+            t.startsWith("SKIPPED") || verdictOfStep == "SKIPPED" -> TuiText::yellow
             else -> { s -> s }
         }
         return TuiText.wrap(line, cols, indent = 6).mapIndexed { i, piece ->
-            if (i == 0 && stepHead.containsMatchIn(piece)) stepHead.replace(piece) { cyan(bold(it.value)) }
+            if (i == 0 && STEP_HEAD.containsMatchIn(piece)) STEP_HEAD.replace(piece) { cyan(bold(it.value)) }
             else style(piece)
         }
     }
@@ -495,11 +496,6 @@ class Tui(private val project: SimulProject) {
         else { runCatching { runProcess(listOf("open", dir.path)) }; dim("opened ${dir.name}") }
     }
 
-    /**
-     * The authoring workbench: a persistent conversation against the live device. Type a
-     * natural-language command → verdict; `:labels` shows what the current screen exposes
-     * (exactly what scenario steps can reference); `:q` returns to the list.
-     */
     private fun adhocRepl() {
         project.config.llm.keyProblem()?.let { message = red(it); return }
         DeviceTools.missingLine()?.let { message = red(it); return }
@@ -507,24 +503,24 @@ class Tui(private val project: SimulProject) {
     }
 
     private fun adhocLoop() {
-        val cfg = project.config
-        DeviceStack(cfg.app, scrollLimit = cfg.scrollLimit).use { stack ->
+        val config = project.config
+        DeviceStack(config.app, scrollLimit = config.scrollLimit).use { stack ->
             val controller = stack.controller
-            val session = ScenarioSession(cfg.llm.client(), controller, cfg.maxTurns, model = cfg.llm.llmModel(), appContext = cfg.context)
-            val reader = LineReaderBuilder.builder().terminal(terminal).build()
+            val session = ScenarioSession(config.llm.client(), controller, config.maxTurns, model = config.llm.llmModel(), appContext = config.context)
+            val lineReader = LineReaderBuilder.builder().terminal(terminal).build()
             println("ad-hoc — natural-language commands against the live device. :labels = current screen, :q = back")
-            var first = true
+            var observed = false
             while (true) {
-                val line = runCatching { reader.readLine("simul> ") }.getOrNull()?.trim() ?: break
+                val line = runCatching { lineReader.readLine("simul> ") }.getOrNull()?.trim() ?: break
                 when {
                     line.isEmpty() -> {}
                     line == ":q" -> break
                     line == ":labels" -> printLabels(controller)
                     else -> {
-                        val initial = if (first) { println("observing…"); controller.fullLayout() } else null
-                        first = false
-                        val v = session.runStep(line, initial)
-                        println((if (v.passed) green("PASSED") else red("FAILED")) + ": ${v.reason}")
+                        val initialLayout = if (observed) null else { println("observing…"); controller.fullLayout() }
+                        observed = true
+                        val verdict = session.runStep(line, initialLayout)
+                        println((if (verdict.passed) green("PASSED") else red("FAILED")) + ": ${verdict.reason}")
                     }
                 }
             }
@@ -534,52 +530,70 @@ class Tui(private val project: SimulProject) {
     private fun printLabels(controller: DeviceController) {
         if (controller.currentElements.isEmpty()) {
             println("observing…")
-            controller.fullLayout() // observation is LLM-free — the workbench works offline
+            controller.fullLayout()
         }
         controller.currentElements.forEach { e ->
-            val kind = when {
-                e.interactions.isNotEmpty() -> e.interactions.joinToString(",")
-                else -> "label"
-            }
+            val kind = if (e.interactions.isNotEmpty()) e.interactions.joinToString(",") else "label"
             val state = if (e.state.isNotEmpty()) " [${e.state.joinToString(",")}]" else ""
             println("  ${pad(e.label ?: syntheticHandle(e), 48)} ${e.resourceId?.let { "#$it " } ?: ""}($kind)$state")
         }
     }
 
-    // ---------------------------------------------------------------- terminal plumbing
-
-    private fun enterAlt() {
+    private fun enterAltScreen() {
         terminal.puts(InfoCmp.Capability.enter_ca_mode)
         terminal.puts(InfoCmp.Capability.cursor_invisible)
-        // SGR mouse reporting: wheel + click land in readEscape (text selection needs shift/alt-drag)
-        terminal.writer().print("\u001B[?1000h\u001B[?1006h")
+        terminal.writer().print(ENABLE_SGR_MOUSE_REPORTING)
         terminal.flush()
     }
 
-    private fun exitAlt() {
-        terminal.writer().print("\u001B[?1006l\u001B[?1000l")
+    private fun exitAltScreen() {
+        terminal.writer().print(DISABLE_SGR_MOUSE_REPORTING)
         terminal.puts(InfoCmp.Capability.cursor_normal)
         terminal.puts(InfoCmp.Capability.exit_ca_mode)
         terminal.flush()
     }
 
-    /** Run [body] on the normal screen with cooked attributes (normal scrolling output),
-     *  then re-enter raw mode and the alt screen. */
     private fun onNormalScreen(body: () -> Unit) {
-        exitAlt()
-        cooked?.let { terminal.attributes = it }
+        exitAltScreen()
+        cookedAttributes?.let { terminal.attributes = it }
         try {
             body()
         } finally {
             terminal.enterRawMode()
-            enterAlt()
+            enterAltScreen()
         }
     }
 
-    private fun pause() {
+    private fun waitForAnyKey() {
         terminal.writer().print(dim("\n[press any key to return]"))
         terminal.flush()
-        terminal.enterRawMode() // body runs cooked; a single-key pause needs raw
+        terminal.enterRawMode()
         terminal.reader().read()
+    }
+
+    private companion object {
+        val NOT_PAINTED = 0 to 0
+        const val LIST_TICK_MS = 300L
+        const val PANEL_TICK_MS = 120L
+        const val ESCAPE_SEQUENCE_TIMEOUT_MS = 60L
+        const val WHEEL_ROWS = 3
+
+        const val LIST_FIRST_TERMINAL_ROW = 4
+        const val ROWS_BELOW_LIST = 5
+        const val ROWS_BELOW_LOG = 2
+        const val COLUMNS_BESIDE_NAME = 42
+        const val NO_STATE_CHIP = "[state?]"
+
+        const val CTRL_C = 3
+        const val ESCAPE = 27
+        const val MOUSE_WHEEL = 64
+        const val MOUSE_WHEEL_DOWN = 1
+        const val MOUSE_BUTTON_MASK = 3
+        const val MOUSE_LEFT_BUTTON = 0
+        const val ENABLE_SGR_MOUSE_REPORTING = "\u001B[?1000h\u001B[?1006h"
+        const val DISABLE_SGR_MOUSE_REPORTING = "\u001B[?1006l\u001B[?1000l"
+
+        val STEP_HEAD = Regex("^(\\s*step \\d+/\\d+:)")
+        val STEP_VERDICT = Regex("^step \\d+: (FAILED|PASSED|SKIPPED)")
     }
 }

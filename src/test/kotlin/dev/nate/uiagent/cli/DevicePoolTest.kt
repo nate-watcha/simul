@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 class DevicePoolTest {
 
-    // ------------------------------------------------------------------ which devices
+    private fun sharedLog(): MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     @Test
     fun `adb devices - only the ones online count`() {
@@ -50,13 +50,13 @@ class DevicePoolTest {
 
     @Test
     fun `several devices - only the ones with the app under test, so another app's emulator on the same host is left out`() {
-        // the Mac Pro: stone's emulators on 5554 and 5558, kloud's on 5556
-        val online = listOf("emulator-5554", "emulator-5556", "emulator-5558")
+        val anotherAppsEmulator = "emulator-5556"
+        val online = listOf("emulator-5554", anotherAppsEmulator, "emulator-5558")
         val notes = mutableListOf<String>()
         assertEquals(
             listOf("emulator-5554", "emulator-5558"),
             Devices.forRun("com.frograms.watcha.dev", env = { null }, online = { online }, dedicated = { true },
-                installed = { serial, app -> app == "com.frograms.watcha.dev" && serial != "emulator-5556" }, note = notes::add),
+                installed = { serial, app -> app == "com.frograms.watcha.dev" && serial != anotherAppsEmulator }, note = notes::add),
         )
         assertEquals(listOf("devices: emulator-5556 left out — com.frograms.watcha.dev is not installed on it"), notes)
 
@@ -64,19 +64,21 @@ class DevicePoolTest {
             Devices.forRun("com.x", env = { null }, online = { online }, dedicated = { true }, installed = { _, _ -> false })
         }
         assertTrue("none has com.x installed" in e.message!!, e.message)
-        // a project without `app:` has nothing to look for
-        assertEquals(online, Devices.forRun(null, env = { null }, online = { online }, dedicated = { true }, installed = { _, _ -> error("not asked") }))
+        assertEquals(online, Devices.forRun(null, env = { null }, online = { online }, dedicated = { true }, installed = { _, _ -> error("not asked") }),
+            "a project without `app:` has nothing to look for")
     }
 
-    // ------------------------------------------------------------------ handing the work out
-
-    private class Worker(override val name: String, val log: MutableList<String>, val onRun: (Worker, Int) -> Unit = { _, _ -> }) : PoolWorker {
+    private class Worker(
+        override val name: String,
+        val log: MutableList<String> = Collections.synchronizedList(mutableListOf()),
+        val onRun: (Worker, Int) -> Unit = { _, _ -> },
+    ) : PoolWorker {
         @Volatile override var alive = true
         val ran: MutableList<Int> = Collections.synchronizedList(mutableListOf())
-        /** Indices this worker cannot start: it hands them back ([PoolWorker.run] false). */
-        var refuses: Set<Int> = emptySet()
+        var cannotStart: Set<Int> = emptySet()
+
         override fun run(index: Int): Boolean {
-            if (index in refuses) { alive = false; return false }
+            if (index in cannotStart) { alive = false; return false }
             log += "$name start $index"
             onRun(this, index)
             ran += index
@@ -85,12 +87,18 @@ class DevicePoolTest {
         }
     }
 
+    private fun opensWhenStopped(worker: Worker): CountDownLatch {
+        val stopped = CountDownLatch(1)
+        Thread { while (worker.alive) Thread.sleep(5); stopped.countDown() }.apply { isDaemon = true }.start()
+        return stopped
+    }
+
     @Test
     fun `every way in is over before anything else is handed out`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        // the first way in is slow: the other device finishes its own and must wait, not start a screen
-        val workers = listOf("a", "b").map { Worker(it, log) { _, i -> if (i == 0) Thread.sleep(150) } }
-        val left = handOut(first = listOf(listOf(0), listOf(1)), then = listOf(listOf(2, 3), listOf(4)), workers = workers)
+        val log = sharedLog()
+        val slowWayIn = 0
+        val workers = listOf("a", "b").map { Worker(it, log) { _, i -> if (i == slowWayIn) Thread.sleep(150) } }
+        val left = handOut(first = listOf(listOf(slowWayIn), listOf(1)), then = listOf(listOf(2, 3), listOf(4)), workers = workers)
         assertTrue(left.isEmpty())
         val firstScreen = log.indexOfFirst { it.endsWith("start 2") || it.endsWith("start 4") }
         assertTrue(log.indexOfFirst { it.endsWith("end 0") } < firstScreen && log.indexOfFirst { it.endsWith("end 1") } < firstScreen, "$log")
@@ -99,88 +107,78 @@ class DevicePoolTest {
 
     @Test
     fun `a screen's scenarios run on one device, in order, while another device runs another screen`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        val both = CountDownLatch(2)
-        // each device holds its first scenario until the other has one too: the screens really ran side by side
-        val workers = listOf("a", "b").map { Worker(it, log) { _, i -> if (i == 0 || i == 3) { both.countDown(); both.await(2, TimeUnit.SECONDS) } } }
+        val bothScreensRunning = CountDownLatch(2)
+        val firstOfEachScreen = setOf(0, 3)
+        val workers = listOf("a", "b").map {
+            Worker(it) { _, i -> if (i in firstOfEachScreen) { bothScreensRunning.countDown(); bothScreensRunning.await(2, TimeUnit.SECONDS) } }
+        }
         handOut(first = emptyList(), then = listOf(listOf(0, 1, 2), listOf(3, 4)), workers = workers)
         assertEquals(setOf(listOf(0, 1, 2), listOf(3, 4)), workers.map { it.ran.toList() }.toSet())
-        assertEquals(0L, both.count, "both screens were running at once")
+        assertEquals(0L, bothScreensRunning.count, "both screens were running at once")
     }
 
     @Test
     fun `what a device that stopped had left goes to the others`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        val dying = Worker("a", log) { w, i -> if (i == 0) w.alive = false }
-        // the other device takes its first piece only after the first one has stopped
-        val gate = CountDownLatch(1)
+        val stopsAfterItsFirst = Worker("a") { w, i -> if (i == 0) w.alive = false }
+        val firstHasStopped = opensWhenStopped(stopsAfterItsFirst)
         val other = object : PoolWorker {
             override val name = "b"
             override val alive = true
             val ran = mutableListOf<Int>()
-            override fun start() { gate.await(2, TimeUnit.SECONDS) }
+            override fun start() { firstHasStopped.await(2, TimeUnit.SECONDS) }
             override fun run(index: Int): Boolean { ran += index; return true }
         }
-        val a = Thread { while (dying.alive) Thread.sleep(5); gate.countDown() }.apply { start() }
-        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1, 2)), workers = listOf(dying, other))
-        a.join()
+        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1, 2)), workers = listOf(stopsAfterItsFirst, other))
         assertTrue(left.isEmpty())
-        assertEquals(listOf(0), dying.ran.toList())
+        assertEquals(listOf(0), stopsAfterItsFirst.ran.toList())
         assertEquals(listOf(1, 2), other.ran)
     }
 
     @Test
     fun `with no device left, what nobody ran is returned - and a waiting device is not left waiting`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        val workers = listOf("a", "b").map { Worker(it, log) { w, _ -> w.alive = false } }
+        val workers = listOf("a", "b").map { Worker(it) { w, _ -> w.alive = false } }
         val left = handOut(first = listOf(listOf(0), listOf(1), listOf(2)), then = listOf(listOf(3, 4)), workers = workers)
         assertEquals(listOf(2, 3, 4), left.sorted())
     }
 
     @Test
     fun `a device that throws stops, and the rest of its piece is run by another`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        val stopped = Collections.synchronizedList(mutableListOf<String>())
-        val workers = listOf("a", "b").map { n -> Worker(n, log) { w, i -> if (w.name == "a" && i == 0) throw IllegalStateException("boom") } }
-        // only `a` may take the piece first
-        val gate = CountDownLatch(1)
-        val b = object : PoolWorker by workers[1] { override fun start() { gate.await(2, TimeUnit.SECONDS) } }
-        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1)), workers = listOf(workers[0], b), onStopped = { w, e -> stopped += "${w.name}: ${e.message}"; gate.countDown() })
+        val stopped = sharedLog()
+        val throwsOnItsFirst = Worker("a") { _, i -> if (i == 0) throw IllegalStateException("boom") }
+        val other = Worker("b")
+        val firstHasThrown = CountDownLatch(1)
+        val otherAfterTheThrow = object : PoolWorker by other { override fun start() { firstHasThrown.await(2, TimeUnit.SECONDS) } }
+        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1)), workers = listOf(throwsOnItsFirst, otherAfterTheThrow),
+            onStopped = { w, e -> stopped += "${w.name}: ${e.message}"; firstHasThrown.countDown() })
         assertTrue(left.isEmpty())
         assertEquals(listOf("a: boom"), stopped.toList())
-        assertEquals(listOf(1), workers[1].ran.toList())
+        assertEquals(listOf(1), other.ran.toList())
     }
 
     @Test
     fun `a scenario a device could not start goes to another device with the rest of its piece`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        // `a` finds out on its second scenario that it can run nothing any more (its network is gone)
-        val a = Worker("a", log).apply { refuses = setOf(1) }
-        val gate = CountDownLatch(1)
-        val b = object : PoolWorker by Worker("b", log) {
+        val stopsAtItsSecond = Worker("a").apply { cannotStart = setOf(1) }
+        val firstHasStopped = opensWhenStopped(stopsAtItsSecond)
+        val other = object : PoolWorker by Worker("b") {
             val ran = mutableListOf<Int>()
-            override fun start() { gate.await(2, TimeUnit.SECONDS) }
+            override fun start() { firstHasStopped.await(2, TimeUnit.SECONDS) }
             override fun run(index: Int): Boolean { ran += index; return true }
         }
-        val t = Thread { while (a.alive) Thread.sleep(5); gate.countDown() }.apply { start() }
-        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1, 2)), workers = listOf(a, b))
-        t.join()
+        val left = handOut(first = emptyList(), then = listOf(listOf(0, 1, 2)), workers = listOf(stopsAtItsSecond, other))
         assertTrue(left.isEmpty())
-        assertEquals(listOf(0), a.ran.toList())
-        assertEquals(listOf(1, 2), b.ran, "the one it could not start first, then what came after it")
+        assertEquals(listOf(0), stopsAtItsSecond.ran.toList())
+        assertEquals(listOf(1, 2), other.ran, "the one it could not start first, then what came after it")
     }
 
     @Test
     fun `a way in a device could not start is handed out again before the screens`() {
-        val log = Collections.synchronizedList(mutableListOf<String>())
-        val a = Worker("a", log).apply { refuses = setOf(0) }
+        val log = sharedLog()
+        val a = Worker("a", log).apply { cannotStart = setOf(0) }
         val b = Worker("b", log)
         val left = handOut(first = listOf(listOf(0)), then = listOf(listOf(1, 2)), workers = listOf(a, b))
         assertTrue(left.isEmpty())
         assertEquals(listOf(0, 1, 2), b.ran.toList(), "$log")
     }
-
-    // ------------------------------------------------------------------ over devices
 
     private fun project(): SimulProject {
         val root = tempDir()
@@ -194,21 +192,22 @@ class DevicePoolTest {
         return SimulProject.find(root)!!
     }
 
+    private fun devices(vararg serials: String, setUp: FakeOps.() -> Unit = {}) = serials.map { FakeOps().apply { named = it; setUp() } }
+
     @Test
     fun `every device is pinned and put back, and the results come in the order of the runs`() {
         val p = project()
-        val runs = p.scenarioVariants()
-        val devices = listOf("emulator-5554", "emulator-5556").map { s -> FakeOps().apply { named = s; display = "1080x2400@420" } }
-        val out = Collections.synchronizedList(mutableListOf<String>())
+        val unrecordedRuns = p.scenarioVariants()
+        val devices = devices("emulator-5554", "emulator-5556") { display = "1080x2400@420" }
+        val out = sharedLog()
 
-        // nothing is recorded yet: a replay skips each scenario without touching a device
-        val results = runOverDevices(p, runs, devices, RunMode.REPLAY, p.config.llm, video = false, runsDir = null, out = out::add)
+        val results = runOverDevices(p, unrecordedRuns, devices, RunMode.REPLAY, p.config.llm, video = false, runsDir = null, out = out::add)
 
-        assertEquals(runs.map { it.second.name }, results.map { it.outcome.name })
+        assertEquals(unrecordedRuns.map { it.second.name }, results.map { it.outcome.name })
         assertTrue(results.all { it.outcome.status == "SKIPPED" }, "$out")
         assertTrue(devices.all { it.woken == 1 && it.display == "1080x2400@420" && it.setups.isEmpty() }, "pinned for the run, as they were after it")
-        for (s in listOf("emulator-5554", "emulator-5556")) {
-            assertTrue(out.any { it.startsWith("[$s] display: forced to 720x1280@320") }, "$out")
+        for (serial in listOf("emulator-5554", "emulator-5556")) {
+            assertTrue(out.any { it.startsWith("[$serial] display: forced to 720x1280@320") }, "$out")
         }
     }
 
@@ -216,7 +215,7 @@ class DevicePoolTest {
     fun `when no device answers every scenario is a row that says so`() {
         val p = project()
         val runs = p.scenarioVariants()
-        val devices = listOf("emulator-5554", "emulator-5556").map { s -> FakeOps().apply { named = s; down = "adb shell does not answer" } }
+        val devices = devices("emulator-5554", "emulator-5556") { down = "adb shell does not answer" }
 
         val results = runOverDevices(p, runs, devices, RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {})
 
@@ -230,8 +229,8 @@ class DevicePoolTest {
     fun `when no device has a network every scenario is a row that says so, and none was run`() {
         val p = project()
         val runs = p.scenarioVariants()
-        val devices = listOf("emulator-5554", "emulator-5556").map { s -> FakeOps().apply { named = s; offline = true } }
-        val out = Collections.synchronizedList(mutableListOf<String>())
+        val devices = devices("emulator-5554", "emulator-5556") { offline = true }
+        val out = sharedLog()
 
         val results = runOverDevices(p, runs, devices, RunMode.LLM, p.config.llm, video = false, runsDir = null, out = out::add, pause = {})
 
@@ -243,10 +242,7 @@ class DevicePoolTest {
         assertTrue(out.any { "goes back to be run on another device" in it }, "$out")
     }
 
-    // ------------------------------------------------------------------ recording over devices
-
-    /** A project of two screens, each with a way in and scenarios that start from it. */
-    private fun projectWithEntries(): SimulProject {
+    private fun projectOfTwoScreensWithWaysIn(): SimulProject {
         val root = tempDir()
         File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText("app: com.example.app\nllm:\n  url: http://localhost:8080\n")
         fun md(path: String, front: String, step: String) =
@@ -257,8 +253,7 @@ class DevicePoolTest {
         return SimulProject.find(root)!!
     }
 
-    /** What stands in for the devices: every run as `<serial> <start|end> <scenario> <mode>`, in the order it happened. */
-    private class Recorded(val project: SimulProject, val failing: Set<String> = emptySet(), val slow: Set<String> = emptySet()) {
+    private class RunsInsteadOfDevices(val project: SimulProject, val failing: Set<String> = emptySet(), val slow: Set<String> = emptySet()) {
         val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val runOne: (BatchSession, File, Scenario, RunMode, (String) -> Unit) -> BatchResult = { _, md, scenario, mode, say ->
             val device = Thread.currentThread().name.removePrefix("simul-")
@@ -270,47 +265,43 @@ class DevicePoolTest {
         }
     }
 
-    private fun twoDevices() = listOf("emulator-5554", "emulator-5558").map { s -> FakeOps().apply { named = s } }
-
     @Test
     fun `a recording runs over the devices - every way in is recorded before a scenario that starts from one`() {
-        val p = projectWithEntries()
+        val p = projectOfTwoScreensWithWaysIn()
         val runs = withEntries(p, p.scenarioVariants(), RunMode.LLM)
-        val entries = runs.filter { it.first.name == SimulProject.ENTRY_FILE }.map { it.second.name }
-        assertEquals(2, entries.size, "${runs.map { it.second.name }}")
-        // one way in is slow: the device that finished the other waits for it instead of starting a screen
-        val rec = Recorded(p, slow = setOf(entries[0]))
+        val waysIn = runs.filter { it.first.name == SimulProject.ENTRY_FILE }.map { it.second.name }
+        assertEquals(2, waysIn.size, "${runs.map { it.second.name }}")
+        val fake = RunsInsteadOfDevices(p, slow = setOf(waysIn[0]))
 
-        val results = runOverDevices(p, runs, twoDevices(), RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {}, runOne = rec.runOne)
+        val results = runOverDevices(p, runs, devices("emulator-5554", "emulator-5558"), RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {}, runOne = fake.runOne)
 
         assertEquals(runs.map { it.second.name }, results.map { it.outcome.name })
         assertTrue(results.all { it.outcome.passed })
-        val firstScenario = rec.log.indexOfFirst { it.contains(" start ") && entries.none { e -> " $e " in it } }
-        assertTrue(entries.all { e -> rec.log.indexOfFirst { it.contains(" end $e ") } in 0 until firstScenario }, "${rec.log}")
-        assertEquals(2, rec.log.filter { it.contains(" start ") && entries.any { e -> " $e " in it } }.map { it.substringBefore(' ') }.toSet().size,
-            "the ways in were recorded side by side, one on each device: ${rec.log}")
-        assertTrue(rec.log.all { it.endsWith(" llm") })
+        val firstScenario = fake.log.indexOfFirst { it.contains(" start ") && waysIn.none { wayIn -> " $wayIn " in it } }
+        assertTrue(waysIn.all { wayIn -> fake.log.indexOfFirst { it.contains(" end $wayIn ") } in 0 until firstScenario }, "${fake.log}")
+        assertEquals(2, fake.log.filter { it.contains(" start ") && waysIn.any { wayIn -> " $wayIn " in it } }.map { it.substringBefore(' ') }.toSet().size,
+            "the ways in were recorded side by side, one on each device: ${fake.log}")
+        assertTrue(fake.log.all { it.endsWith(" llm") })
     }
 
     @Test
     fun `with replay after, a recording that passed is replayed on the device that recorded it before it takes anything else`() {
-        val p = projectWithEntries()
+        val p = projectOfTwoScreensWithWaysIn()
         val runs = withEntries(p, p.scenarioVariants(), RunMode.LLM)
-        val rec = Recorded(p, failing = setOf("b"))
+        val fake = RunsInsteadOfDevices(p, failing = setOf("b"))
 
-        val results = runOverDevices(p, runs, twoDevices(), RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {},
-            thenReplay = true, runOne = rec.runOne)
+        val results = runOverDevices(p, runs, devices("emulator-5554", "emulator-5558"), RunMode.LLM, p.config.llm, video = false, runsDir = null, out = {},
+            thenReplay = true, runOne = fake.runOne)
 
-        // in the order of the runs: each recording, then its replay — none for the recording that failed
-        val expected = runs.flatMap { (_, sc) -> if (sc.name == "b") listOf(sc.name) else listOf(sc.name, sc.name) }
-        assertEquals(expected, results.map { it.outcome.name })
+        val recordingsEachWithItsReplay = runs.flatMap { (_, scenario) -> if (scenario.name == "b") listOf(scenario.name) else listOf(scenario.name, scenario.name) }
+        assertEquals(recordingsEachWithItsReplay, results.map { it.outcome.name })
         assertEquals(1, results.count { it.outcome.status == "FAILED" })
-        assertTrue(rec.log.none { " b replay" in it }, "${rec.log}")
-        for ((_, sc) in runs.filter { it.second.name != "b" }) {
-            val device = rec.log.first { " start ${sc.name} llm" in it }.substringBefore(' ')
-            val own = rec.log.filter { it.startsWith("$device ") }
-            val at = own.indexOf("$device end ${sc.name} llm")
-            assertEquals("$device start ${sc.name} replay", own[at + 1], "${rec.log}")
+        assertTrue(fake.log.none { " b replay" in it }, "${fake.log}")
+        for ((_, scenario) in runs.filter { it.second.name != "b" }) {
+            val device = fake.log.first { " start ${scenario.name} llm" in it }.substringBefore(' ')
+            val onThatDevice = fake.log.filter { it.startsWith("$device ") }
+            val recordingEnded = onThatDevice.indexOf("$device end ${scenario.name} llm")
+            assertEquals("$device start ${scenario.name} replay", onThatDevice[recordingEnded + 1], "${fake.log}")
         }
     }
 }

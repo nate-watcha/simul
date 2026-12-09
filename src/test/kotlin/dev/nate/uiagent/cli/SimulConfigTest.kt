@@ -37,7 +37,7 @@ class SimulConfigTest {
     fun `the report's language is English unless report lang names another - one it does not know is refused`() {
         assertEquals(ReportText.En, load("app: com.example.app\n").reportText)
         assertEquals(ReportText.Ko, load("app: com.example.app\nreport:\n  lang: ko\n").reportText)
-        val refused = kotlin.runCatching { load("report:\n  lang: fr\n") }.exceptionOrNull()
+        val refused = runCatching { load("report:\n  lang: fr\n") }.exceptionOrNull()
         assertEquals(true, refused?.message?.contains("report.lang 'fr'"), refused?.message)
     }
 
@@ -46,7 +46,7 @@ class SimulConfigTest {
         assertEquals(true, load("app: com.example.app\n").processDeath)
         assertEquals(true, load("app: com.example.app\nprocessDeath: true\n").processDeath)
         assertEquals(false, load("app: com.example.app\nprocessDeath: false\n").processDeath)
-        val refused = kotlin.runCatching { load("processDeath: no\n") }.exceptionOrNull()
+        val refused = runCatching { load("processDeath: no\n") }.exceptionOrNull()
         assertEquals(true, refused?.message?.contains("processDeath 'no'"), refused?.message)
     }
 

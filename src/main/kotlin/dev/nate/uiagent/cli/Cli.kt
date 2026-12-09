@@ -4,39 +4,33 @@ import dev.nate.uiagent.device.AdbOps
 import java.io.File
 import kotlin.system.exitProcess
 
-/**
- * The `simul` CLI: dispatch plus the small subcommands. `run` lives in RunCommand.kt, `report`
- * in Report.kt, `init` in InitCommand.kt, the ad-hoc single command in Adhoc.kt, and the
- * interactive mode (bare `simul` on a TTY inside a project) in Tui.kt.
- */
+internal const val EXIT_OK = 0
+internal const val EXIT_FAILED = 1
+internal const val EXIT_ERROR = 2
+
+internal const val NO_SCENARIOS = "no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)"
+
 fun main(argv: Array<String>) {
-    exitProcess(cliMain(argv, File(".").absoluteFile.parentFile))
+    exitProcess(cliMain(argv, workingDirectory()))
 }
 
+internal fun workingDirectory(): File = File(".").absoluteFile.parentFile
+
 fun cliMain(argv: Array<String>, cwd: File): Int = try {
-    command(argv, cwd)
+    dispatch(argv, cwd)
 } catch (e: SimulProject.Misplaced) {
-    // the scenario trees cannot be read as one: nothing can be listed or run until that is put right
     err(e.message ?: "the scenario trees cannot be read")
 }
 
-private fun command(argv: Array<String>, cwd: File): Int = when (argv.firstOrNull()) {
-    null -> {
-        // bare `simul` on a TTY inside a project = interactive mode; otherwise usage
-        val project = SimulProject.find(cwd)
-        if (project != null && System.console() != null) Tui(project).run()
-        else {
-            printUsage()
-            2
-        }
-    }
+private fun dispatch(argv: Array<String>, cwd: File): Int = when (argv.firstOrNull()) {
+    null -> interactiveModeOrUsage(cwd)
     "--help", "-h" -> {
         printUsage()
-        0
+        EXIT_OK
     }
     "--version", "-v" -> {
         println(versionLine())
-        0
+        EXIT_OK
     }
     "run" -> runCommand(argv.drop(1), cwd)
     "report" -> reportCommand(argv.drop(1), cwd)
@@ -47,12 +41,19 @@ private fun command(argv: Array<String>, cwd: File): Int = when (argv.firstOrNul
     else -> adhocCommand(argv, cwd)
 }
 
-private fun statusCommand(cwd: File): Int {
+private fun interactiveModeOrUsage(cwd: File): Int {
     val project = SimulProject.find(cwd)
-        ?: return err("no .simul/ directory found from $cwd upwards")
+    val onTerminal = System.console() != null
+    if (project != null && onTerminal) return Tui(project).run()
+    printUsage()
+    return EXIT_ERROR
+}
+
+private fun statusCommand(cwd: File): Int = exitCodeOf {
+    val project = projectFrom(cwd)
     project.versionWarning()?.let { println(it) }
     println(renderStatus(collectStatus(project), color = System.console() != null))
-    return 0
+    EXIT_OK
 }
 
 private fun printUsage() {
@@ -82,55 +83,67 @@ private fun printUsage() {
     )
 }
 
-/**
- * `simul state save <name>` — snapshot the app's current data (login/profile/flags) so
- * scenarios can restore it via `setup.appState: <name>` instead of logging in through the UI.
- */
-private fun stateCommand(args: List<String>, cwd: File): Int {
-    if (args.getOrNull(0) != "save" || args.size != 2) return err("usage: simul state save <name>")
+private fun stateCommand(args: List<String>, cwd: File): Int = exitCodeOf {
+    if (args.getOrNull(0) != "save" || args.size != 2) fail("usage: simul state save <name>")
     val name = args[1]
-    val project = SimulProject.find(cwd) ?: return err("no .simul/ directory found from $cwd upwards")
+    val project = projectFrom(cwd)
     print("saving app data → ${project.statesDir.relativeTo(project.appRoot)}/$name.tar … ")
-    return saveAppState(project, name).fold(
-        onSuccess = { dest ->
-            println("done (${dest.length() / 1024}KB)")
+    saveAppState(project, name).fold(
+        onSuccess = { savedState ->
+            println("done (${savedState.length() / 1024}KB)")
             println("use it in a scenario:  setup:\n                         appState: $name\n                         launch: true")
-            0
+            EXIT_OK
         },
         onFailure = { err(it.message ?: "state save failed") },
     )
 }
 
-/**
- * `simul state save <name>` and the TUI's `s` key: snapshot the app's current data (login,
- * profile, flags) into `.simul/states/<name>.tar` so scenarios restore it via `setup.appState`.
- */
 internal fun saveAppState(project: SimulProject, name: String): Result<File> {
     if (!Scenario.isValidStateName(name)) return Result.failure(IllegalArgumentException("state name must be [A-Za-z0-9._-]+"))
     val app = project.config.app ?: return Result.failure(IllegalStateException("config.yaml needs `app:` to save app state"))
-    val dest = File(project.statesDir, "$name.tar")
-    return if (AdbOps().saveState(app, dest)) Result.success(dest)
+    val savedState = File(project.statesDir, "$name.tar")
+    return if (AdbOps().saveState(app, savedState)) Result.success(savedState)
     else Result.failure(IllegalStateException("state save failed — see the error above"))
 }
 
-private fun listCommand(cwd: File): Int {
-    val project = SimulProject.find(cwd)
-        ?: return err("no .simul/ directory found from $cwd upwards")
+private fun listCommand(cwd: File): Int = exitCodeOf {
+    val project = projectFrom(cwd)
     project.versionWarning()?.let { println(it) }
-    val files = project.scenarios()
-    if (files.isEmpty()) {
-        println("no scenarios — write one under a module's src/simulTest/ (see .claude/skills/simul-scenarios/SKILL.md)")
-        return 0
-    }
-    for ((md, s) in project.scenarioVariants { f, why -> println("${project.relOf(f)}  ERROR: $why") }) {
-        val tags = if (s.tags.isEmpty()) "" else "  tags=${s.tags.joinToString(",")}"
-        println("${scenarioPath(project, md, s)}  steps=${s.steps.size}  trace=${project.traceState(md, s).name.lowercase()}$tags")
+    if (project.scenarios().isEmpty()) println(NO_SCENARIOS) else printScenarios(project)
+    EXIT_OK
+}
+
+private fun printScenarios(project: SimulProject) {
+    for ((md, scenario) in project.scenarioVariants { file, why -> println("${project.relOf(file)}  ERROR: $why") }) {
+        val tags = if (scenario.tags.isEmpty()) "" else "  tags=${scenario.tags.joinToString(",")}"
+        val trace = project.traceState(md, scenario).name.lowercase()
+        println("${scenarioPath(project, md, scenario)}  steps=${scenario.steps.size}  trace=$trace$tags")
     }
     project.strayTracesNote()?.let { println(); println(it) }
-    return 0
+}
+
+internal fun projectFrom(cwd: File): SimulProject =
+    SimulProject.find(cwd) ?: fail("no .simul/ directory found from $cwd upwards")
+
+internal class CommandError(override val message: String) : Exception(message)
+
+internal fun fail(message: String): Nothing = throw CommandError(message)
+
+internal inline fun exitCodeOf(command: () -> Int): Int = try {
+    command()
+} catch (e: CommandError) {
+    err(e.message)
 }
 
 internal fun err(msg: String): Int {
     System.err.println("error: $msg")
-    return 2
+    return EXIT_ERROR
+}
+
+internal class Arguments(private val args: List<String>) {
+    private var position = 0
+
+    fun next(): String? = args.getOrNull(position++)
+
+    fun valueOf(option: String, needs: String = "a value"): String = next() ?: fail("$option needs $needs")
 }

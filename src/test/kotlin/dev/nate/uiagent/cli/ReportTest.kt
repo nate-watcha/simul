@@ -28,14 +28,15 @@ class ReportTest {
     )
 
     private fun verdict(record: String?, verify: String?, before: String? = null): VerdictKind {
-        val phases = mutableListOf<RunSummary>()
-        before?.let { phases += summary("smoke", "replay", outcome("nav/a.md", it, failedAt = 3.takeIf { _ -> it == "FAILED" })) }
-        record?.let { phases += summary("record", "llm", outcome("nav/a.md", it, mode = "llm", failedAt = 3.takeIf { _ -> it == "FAILED" }, traceUpdated = it == "PASSED", skipReason = "no steps".takeIf { _ -> it == "SKIPPED" })) }
-        verify?.let { phases += summary("verify", "replay", outcome("nav/a.md", it, failedAt = 3.takeIf { _ -> it == "FAILED" }, skipReason = "no trace".takeIf { _ -> it == "SKIPPED" })) }
+        fun failedAt(status: String) = if (status == "FAILED") 3 else null
+        fun skipReason(status: String, reason: String) = if (status == "SKIPPED") reason else null
+        val phases = listOfNotNull(
+            before?.let { summary("smoke", "replay", outcome("nav/a.md", it, failedAt = failedAt(it))) },
+            record?.let { summary("record", "llm", outcome("nav/a.md", it, mode = "llm", failedAt = failedAt(it), traceUpdated = it == "PASSED", skipReason = skipReason(it, "no steps"))) },
+            verify?.let { summary("verify", "replay", outcome("nav/a.md", it, failedAt = failedAt(it), skipReason = skipReason(it, "no trace"))) },
+        )
         return PipelineReport.build("t", phases).rows.single().verdict
     }
-
-    // ------------------------------------------------------------------ verdicts
 
     @Test
     fun `record then verify verdict matrix`() {
@@ -83,8 +84,6 @@ class ReportTest {
         assertEquals("–", cell(b.outcomes[1]))
     }
 
-    // ------------------------------------------------------------------ renderers
-
     private fun nightly() = PipelineReport.build(
         "simul nightly 2026-09-19",
         listOf(
@@ -103,8 +102,6 @@ class ReportTest {
         assertTrue("<failure message=\"step 3 `Tap the &quot;Apply&quot; button`" in xml, xml)
         assertTrue("<skipped message=\"no trace\"/>" in xml)
     }
-
-    // ------------------------------------------------------------------ CLI
 
     @Test
     fun `report command joins summary files, writes --out and gates with --check`() {
@@ -137,5 +134,4 @@ class ReportTest {
         RunSummaryJson.write(summary("verify", "replay", outcome("nav/a.md", "FAILED", failedAt = 1)), File(dir, "v.json"))
         assertEquals(1, reportCommand(listOf("r.json", "v.json", "--check", "--out", "o.md"), dir), "TRACE_FLAKE gates")
     }
-
 }
