@@ -1,21 +1,7 @@
 package dev.nate.uiagent.cli
 
-/** The pages' one stylesheet and their scripts, written into each page ([SiteKit.head], the page's last lines). */
 internal object SiteAssets {
 
-    /**
-     * One player per `[data-scope]` — the page, or each section of a scenario that has them: the scope's step rows and
-     * its player's bar seek its video, which plays only its own window of the mp4 (`data-from`/`data-to`, ms) and
-     * shows its time from there (the metadata may be in before this runs — a local file's usually is — so the window
-     * is applied either way). Starting one pauses the others. `button.chain` plays the scopes through: from the first, each
-     * to the end of its window and on to the next one that is open, the page scrolling to it; anything the reader
-     * does to a player or a step ends that. The strip marks the section that is playing. A step that only looked
-     * (`look`) does not play: its click stops the video on the frame it read — the end of the step, where its layout was
-     * taken — with its evidence boxed where it is on that screen and the rest of the screen dimmed ([boxesOf]; the boxes are in the device's pixels, which
-     * are the recording's), until something plays again. While it plays, the row that is marked is the one whose
-     * stretch it is in; the lines under a row have none. A part of the bar may be of a step that has no row on the
-     * page: the bar and the caption follow it all the same.
-     */
     val PLAYER_JS = """
         (function(){
           function byN(n){for(var i=0;i<STEPS.length;i++)if(STEPS[i].n==n)return STEPS[i];return null}
@@ -76,11 +62,6 @@ internal object SiteAssets {
         })();
     """.trimIndent()
 
-    /**
-     * What a page's search does with the events, for both pages' scripts: `evFind(s)` lights the ids that match, shows
-     * them on the first page's rows ([foundEvents]) and opens the lines they are under ([eventLine]) — closing again
-     * what only the search had opened.
-     */
     private val EV_JS = """
           document.addEventListener('click',function(e){var m=e.target.closest&&e.target.closest('details.ft>summary');if(m)m.parentNode.removeAttribute('data-by')});
           function evFind(s){
@@ -92,12 +73,6 @@ internal object SiteAssets {
               else if(!hit&&d.getAttribute('data-by')==='q'){d.open=false;d.removeAttribute('data-by')}})}
     """.trimEnd()
 
-    /**
-     * The home's table: a screen's row opens its scenarios, `실패만` keeps the failures, and the search narrows it — to
-     * the screens whose name it is in, whole, and to the scenarios it finds by name or by a Firebase event they send:
-     * the event's id typed whole, or a part of its name. The event found shows beside the scenario, lit (a click on it
-     * clears the search). The address keeps what is searched (`#q=530`), so the other pages' ids — and a link passed on — open it.
-     */
     val HOME_JS = """
         (function(){
           var q=document.getElementById('q'),of=document.getElementById('onlyfail'),gs=[].slice.call(document.querySelectorAll('tbody.g'));
@@ -126,12 +101,6 @@ $EV_JS
         })();
     """.trimIndent()
 
-    /**
-     * A screen page's list of screens, narrowed by the search — by name, or to the screens a scenario of which sends
-     * the Firebase event searched for (its id typed whole, a part of its name), whose ids on this page light up, the lines they are under opened — and its tabs: a click opens a tab's panel, the arrow
-     * keys move along the row, and a link to something inside a panel (`#s:활동`, a scenario's line) opens the panel
-     * it is in before the page goes there.
-     */
     val SCREEN_JS = """
         (function(){
           var q=document.getElementById('q'),as=[].slice.call(document.querySelectorAll('.snav a'));
@@ -176,10 +145,6 @@ $EV_JS
         })();
     """.trimIndent()
 
-    /**
-     * The pages' one stylesheet. Every colour is a token: the palette is the dark one, and the light one where the
-     * reader's system asks for light — a rule sets no colour of its own (the video's letterbox aside).
-     */
     val CSS = """
         :root{color-scheme:dark;--bg:#161614;--card:#1F1F1D;--fg:#ECECE8;--ink2:#D2D2CC;--dim:#A6A6A0;--faint:#7E7E78;--line:#2C2C29;--line2:#3B3B37;--code:#252523;--panel:#252523;--chipbg:#2C2C29;--hover:#252523;--onfg:#161614;--chg:#E3A552;--chgbg:#2B2416;--onchg:#1E1505;
           --fail:#E0645B;--failfg:#F2A39C;--failbg:#3B1E1B;--onfail:#1B0C0A;--warn:#D9A040;--warnfg:#F0C678;--warnbg:#3A2C12;--info:#7FB0E8;--infobg:#1B2A3D;--ok:#5DB88F;--okfg:#9AD8BA;--okbg:#1C3328;--logbg:#0E0E0D;--logfg:#E6E6E2;--m0:#C3A8F5;--m0bg:#2B2342;--m1:#7FB0E8;--m1bg:#1B2A3D;--m2:#6CC5C9;--m2bg:#17333A}
