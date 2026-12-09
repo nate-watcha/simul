@@ -698,80 +698,17 @@ class DeviceControllerTest {
         assertEquals(2 + 1 + 2, c.meter.cost.dumps)
     }
 
-    private val feed = el("목록", resourceId = "recycler_view", interactions = listOf("focusable", "scrollable"),
-        center = Point(360, 639), bounds = Bounds(0, 160, 720, 1118))
-    private fun feedShowing(label: String, y: Int = 639) =
-        layout(feed, el(label, interactions = listOf("clickable"), center = Point(360, y), bounds = Bounds(0, y - 40, 720, y + 40), parentId = 0))
-
     @Test
-    fun `a scroll round that does not show the target takes one dump, and the round that shows it settles`() {
-        val dev = FakeDevice(feedShowing("항목A"), feedShowing("항목A"), feedShowing("항목B"), feedShowing("그린북"), feedShowing("그린북"))
-        val c = observing(dev)
-
-        val result = c.scrollToFind("목록", "그린북", "down")
-
-        assertContains(result, "FOUND after 2 scroll(s)")
-        assertEquals(listOf("swipe", "swipe"), dev.gestures)
-        assertEquals(2 + 1 + 2, c.meter.cost.dumps)
-    }
-
-    @Test
-    fun `a target caught while the list still moves is reported where the list came to rest`() {
-        val dev = FakeDevice(feedShowing("항목A"), feedShowing("항목A"),
-            feedShowing("그린북", y = 900), feedShowing("그린북", y = 639), feedShowing("그린북", y = 639))
+    fun `a frame read while the list still moves after a scroll does not send another scroll past the target`() {
+        val list = el("목록", resourceId = "recycler_view", interactions = listOf("focusable", "scrollable"), center = Point(360, 639), bounds = Bounds(0, 160, 720, 1118))
+        fun showing(label: String) = layout(list, el(label, interactions = listOf("clickable"), center = Point(360, 639), bounds = Bounds(0, 599, 720, 679), parentId = 0))
+        val stillMoving = showing("항목A 지나는 중")
+        val dev = FakeDevice(showing("항목A"), showing("항목A"), stillMoving, showing("그린북"), showing("그린북"))
         val c = observing(dev)
 
         val result = c.scrollToFind("목록", "그린북", "down")
 
         assertContains(result, "FOUND after 1 scroll(s)")
-        assertEquals(listOf("swipe"), dev.gestures, "at rest it is in the middle: no drag")
-        assertFalse(result.contains("900"))
-    }
-
-    @Test
-    fun `a target that went out of view while the list came to rest is scrolled for again`() {
-        val dev = FakeDevice(feedShowing("항목A"), feedShowing("항목A"),
-            feedShowing("그린북"), feedShowing("항목B"), feedShowing("항목B"),
-            feedShowing("그린북"), feedShowing("그린북"))
-        val c = observing(dev)
-
-        val result = c.scrollToFind("목록", "그린북", "down")
-
-        assertContains(result, "FOUND after 2 scroll(s)")
-    }
-
-    @Test
-    fun `the end of the list takes one dump`() {
-        val c = observing(FakeDevice(feedShowing("항목A")))
-
-        val result = c.scrollToFind("목록", "그린북", "down")
-
-        assertContains(result, "stopped changing")
-        assertEquals(2 + 1, c.meter.cost.dumps)
-    }
-
-    @Test
-    fun `a search that ran out of scrolls leaves a settled screen behind`() {
-        val dev = FakeDevice(feedShowing("항목A"), feedShowing("항목A"), feedShowing("항목B"), feedShowing("항목C"), feedShowing("항목D"), feedShowing("항목D"))
-        val c = DeviceController(dev, settleIntervalMs = 0, maxScrollRounds = 2).also { it.fullLayout() }
-
-        val result = c.scrollToFind("목록", "그린북", "down")
-
-        assertContains(result, "scroll limit reached")
-        assertEquals(2 + 2 + 2, c.meter.cost.dumps)
-        assertContains(c.layoutTool(), "항목D")
-        assertEquals(2 + 2 + 2 + 1, c.meter.cost.dumps)
-    }
-
-    @Test
-    fun `replay scrolls with one dump a round and never settles, as before`() {
-        val dev = FakeDevice(feedShowing("항목A"), feedShowing("항목A"), feedShowing("항목B"), feedShowing("그린북"))
-        val c = observing(dev)
-
-        c.replaying = true
-        val result = c.scrollToFind("목록", "그린북", "down")
-
-        assertContains(result, "FOUND after 2 scroll(s)")
-        assertEquals(2 + 2, c.meter.cost.dumps)
+        assertEquals(1, dev.gestures.count { it.startsWith("swipe") })
     }
 }

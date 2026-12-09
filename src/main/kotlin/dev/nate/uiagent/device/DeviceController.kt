@@ -21,7 +21,7 @@ class DeviceController(
 ) {
     private var grounding: LogicalLayout? = null
     private val rolling = Rolling()
-    private var seenWithNothingDoneSince: SeenFrame? = null
+    private var settledWithNothingDoneSince: SettledFrame? = null
     private var groundedByThisTool: Grounded? = null
     private var unverifiableSentBack = false
 
@@ -46,7 +46,7 @@ class DeviceController(
 
     fun forget() {
         grounding = null
-        seenWithNothingDoneSince = null
+        settledWithNothingDoneSince = null
     }
 
     fun resetVerdict() {
@@ -152,22 +152,14 @@ class DeviceController(
             while (rounds < maxScrollRounds) {
                 val before = currentElements
                 scrollOnce(scrollable, direction)?.let { guardError -> return@traced guardError }
-                val after = observeOnce()
+                val after = observeSettled()
                 if (rolling.alikeApartFromWhatRolls(after.elements, before)) {
                     endReached = true
                     break
                 }
                 rounds++
                 matches = matchesOnScreen()
-                if (matches != null && anyInView(matches)) {
-                    settleOnWhatWasJustSeen()
-                    matches = matchesOnScreen()
-                    if (matches != null && anyInView(matches)) return@traced found(rounds, broughtToMiddle(matches))
-                }
-            }
-            if (!endReached) {
-                settleOnWhatWasJustSeen()
-                matches = matchesOnScreen()
+                if (matches != null && anyInView(matches)) return@traced found(rounds, broughtToMiddle(matches))
             }
             matches?.let { stillCutAtTheEdge -> return@traced found(rounds, stillCutAtTheEdge) }
             val why = if (endReached) "the layout stopped changing (end reached)" else "scroll limit reached"
@@ -186,7 +178,7 @@ class DeviceController(
             pause(settleIntervalMs)
             val now = dump()
             if (!rolling.alikeApartFromWhatRolls(now.elements, before.elements)) {
-                seenWithNothingDoneSince = null
+                settledWithNothingDoneSince = null
                 val settled = observeSettled()
                 if (before.hasWeb || settled.hasWeb) return@traced webObservation(settled)
                 return@traced renderDiff(diffApartFromWhatRolls(before, settled)) + webNoteLine(settled)
@@ -203,7 +195,7 @@ class DeviceController(
             polls++
             val now = dump(skipIdleWait = replaying)
             grounding = now
-            seenWithNothingDoneSince = null
+            settledWithNothingDoneSince = null
             met = condition(now.elements)
         }
         trace.event("waitUntil") {
@@ -234,7 +226,7 @@ class DeviceController(
     private fun pause(ms: Long) = meter.timed(meter::waited) { device.sleep(ms) }
 
     private fun gesture(act: () -> Unit) {
-        seenWithNothingDoneSince = null
+        settledWithNothingDoneSince = null
         meter.timed(meter::gesture, act)
     }
 
@@ -247,31 +239,19 @@ class DeviceController(
         return layout
     }
 
-    private fun observeOnce(): LogicalLayout {
-        if (replaying) return observeSettled()
-        val layout = dump()
-        seenWithNothingDoneSince = SeenFrame(layout, atMs = System.currentTimeMillis())
-        grounding = layout
-        return layout
-    }
-
-    private fun settleOnWhatWasJustSeen() {
-        if (!replaying) observeSettled()
-    }
-
     private fun dumpWithoutSettling(): LogicalLayout {
-        seenWithNothingDoneSince = null
+        settledWithNothingDoneSince = null
         return dump(skipIdleWait = true)
     }
 
     private fun dumpUntilTwoAlike(): LogicalLayout {
         val startedAt = System.currentTimeMillis()
         val turnsThisSettle = mutableMapOf<Rolling.ScrollArea, Int>()
-        val alreadySeen = seenWithNothingDoneSince
-        seenWithNothingDoneSince = null
-        var previous = alreadySeen?.layout ?: dump()
-        var dumps = if (alreadySeen == null) 1 else 0
-        var pauseBeforeNextDumpMs = alreadySeen?.let { (settleIntervalMs - (startedAt - it.atMs)).coerceAtLeast(0) } ?: settleIntervalMs
+        val alreadySettledOn = settledWithNothingDoneSince
+        settledWithNothingDoneSince = null
+        var previous = alreadySettledOn?.layout ?: dump()
+        var dumps = if (alreadySettledOn == null) 1 else 0
+        var pauseBeforeNextDumpMs = alreadySettledOn?.let { (settleIntervalMs - (startedAt - it.atMs)).coerceAtLeast(0) } ?: settleIntervalMs
         repeat(maxSettlePolls) {
             pause(pauseBeforeNextDumpMs)
             pauseBeforeNextDumpMs = settleIntervalMs
@@ -280,7 +260,7 @@ class DeviceController(
             if (!rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) learnWhatRolls(previous, next, turnsThisSettle)
             if (rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) {
                 traceSettle(dumps, startedAt, settled = true)
-                seenWithNothingDoneSince = SeenFrame(next, atMs = System.currentTimeMillis())
+                settledWithNothingDoneSince = SettledFrame(next, atMs = System.currentTimeMillis())
                 return next
             }
             previous = next
@@ -513,7 +493,7 @@ class DeviceController(
     }
 }
 
-private class SeenFrame(val layout: LogicalLayout, val atMs: Long)
+private class SettledFrame(val layout: LogicalLayout, val atMs: Long)
 
 private val LogicalElement.scrolls: Boolean get() = "scrollable" in interactions
 
