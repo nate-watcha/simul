@@ -609,4 +609,92 @@ class DeviceControllerTest {
         assertContains(result, "+ {\"label\":\"라\"")
         assertContains(result, "- {\"label\":\"가\"")
     }
+
+    private val ratingClosed = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)))
+    private val ratingOpen = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)), el("평가하기"))
+
+    @Test
+    fun `looking again at a settled screen nothing was done to takes one dump - the settled frame is the first of the two alike`() {
+        val c = observing(FakeDevice(ratingClosed))
+        assertEquals(2, c.meter.cost.dumps)
+
+        c.layoutTool()
+
+        assertEquals(3, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `looking again at a screen that changed by itself settles on the new screen`() {
+        val c = observing(FakeDevice(ratingClosed, ratingClosed, ratingOpen, ratingOpen))
+
+        val seen = c.layoutTool()
+
+        assertContains(seen, "평가하기")
+        assertEquals(4, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `after a gesture the settle starts from a fresh dump`() {
+        val c = observing(FakeDevice(ratingClosed, ratingClosed, ratingOpen, ratingOpen))
+
+        val result = c.tap("평가")
+
+        assertContains(result, "+ {\"label\":\"평가하기\"")
+        assertEquals(4, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `a screen the runner started over is not the settled one any more`() {
+        val c = observing(FakeDevice(ratingClosed))
+
+        c.forget()
+        c.fullLayout()
+
+        assertEquals(4, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `a settle that ran out leaves no settled frame to start the next from`() {
+        val c = observing(FakeDevice(*(1..8).map { layout(el("배너 $it")) }.toTypedArray()))
+        assertEquals(1, c.meter.cost.unsettled)
+
+        c.layoutTool()
+
+        assertEquals(10, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `waitForChange settles on the change from fresh dumps`() {
+        val c = observing(FakeDevice(ratingClosed, ratingClosed, ratingOpen, ratingOpen, ratingOpen))
+
+        val result = c.waitForChange()
+
+        assertContains(result, "+ {\"label\":\"평가하기\"")
+        assertEquals(5, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `the pause before looking again is only what is left of the settle interval`() {
+        val dev = FakeDevice(ratingClosed)
+        val c = DeviceController(dev, settleIntervalMs = 400).also { it.fullLayout() }
+        assertEquals(listOf(400L), dev.sleeps)
+
+        c.layoutTool()
+
+        assertEquals(2, dev.sleeps.size)
+        assertTrue(dev.sleeps.last() in 0L..400L, "slept ${dev.sleeps.last()}ms")
+    }
+
+    @Test
+    fun `replay does not settle, and leaves no settled frame behind`() {
+        val dev = FakeDevice(ratingClosed)
+        val c = observing(dev)
+
+        c.replaying = true
+        c.fullLayout()
+        c.replaying = false
+        c.layoutTool()
+
+        assertEquals(2 + 1 + 2, c.meter.cost.dumps)
+    }
 }
