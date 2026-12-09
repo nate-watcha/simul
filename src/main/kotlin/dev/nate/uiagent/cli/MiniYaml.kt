@@ -61,8 +61,20 @@ object MiniYaml {
     }
 
     private fun withoutTrailingComment(value: String): String {
-        val commentStart = value.indexOf(" #")
-        return if (commentStart >= 0) value.substring(0, commentStart) else value
+        val firstHashAfterSpace = value.indexOf(" #")
+        if (firstHashAfterSpace < 0) return value
+        var openQuote: Char? = null
+        var atTokenStart = true
+        for ((i, c) in value.withIndex()) {
+            when {
+                openQuote != null -> if (c == openQuote) openQuote = null
+                (c == '"' || c == '\'') && atTokenStart -> openQuote = c
+                c == '#' && i > 0 && value[i - 1] == ' ' -> return value.substring(0, i - 1)
+            }
+            if (c != ' ') atTokenStart = c == '[' || c == ','
+        }
+        val quoteNeverClosed = openQuote != null
+        return if (quoteNeverClosed) value.substring(0, firstHashAfterSpace) else value
     }
 
     private fun scalarOrInlineList(raw: String): Any =

@@ -349,6 +349,17 @@ class CliProjectTest {
     }
 
     @Test
+    fun `a way in named with a bare @ is refused with where it is, not a crash`() {
+        val root = makeProject()
+        val profile = File(root, "$scenarioTree/프로필")
+        profile.write("_screen.md", "---\nmodes: [본인, 타인]\n---\n")
+        profile.write("_entry@.md", entryMd("app://my", "\"프로필 수정\"이 보이는지 확인한다"))
+        val scenario = profile.write("헤더.md", "1. \"프로필 수정\"을 누른다\n")
+
+        assertContains(project(root).refusalToLoad(scenario), "프로필/_entry@.md: `@` in a way in's name is followed by a mode of its screen")
+    }
+
+    @Test
     fun `a screen in several modes - a file of one mode says so in its name and starts from that mode's way in, a common one from the first mode's`() {
         val root = makeProject()
         val profile = File(root, "$scenarioTree/프로필")

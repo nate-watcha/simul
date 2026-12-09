@@ -154,6 +154,16 @@ class LayoutAdapterTreeFormatTest {
         assertTrue(LayoutAdapter.parse("").roots.isEmpty())
         assertTrue(LayoutAdapter.parse("[{\"center\":\"[1,1]\"").roots.isEmpty(), "truncated dump")
     }
+
+    @Test
+    fun `a field of the wrong shape is read as missing, not thrown on`() {
+        val dump = """[{"class":"android.widget.Button","text":{"unexpected":"object"},"content-desc":"확인","interactions":"CLICKABLE","state":[["SELECTED"]],"bounds":"[0,0][10,10]","center":"[5,5]"}]"""
+
+        val layout = LayoutAdapter.adapt(dump)
+
+        assertEquals(listOf("확인"), layout.elements.map { it.label })
+        assertTrue(layout.elements.single().interactions.isEmpty() && layout.elements.single().state.isEmpty())
+    }
 }
 
 class LayoutTreeTest {

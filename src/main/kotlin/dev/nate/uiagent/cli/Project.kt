@@ -126,7 +126,10 @@ class SimulProject(val appRoot: File) {
 
     private fun modeEntriesIn(dir: File): Map<String, File> =
         dir.listFiles { f -> f.isFile && f.name != ENTRY_FILE && isEntry(f) }.orEmpty().sortedBy { it.name }
-            .associateBy { Mentions.norm(Modes.of(it.nameWithoutExtension)!!) }
+            .associateBy { entry ->
+                val mode = requireNotNull(Modes.of(entry.nameWithoutExtension)) { "${relOf(entry)}: `@` in a way in's name is followed by a mode of its screen — `$ENTRY_STEM@<mode>.md`" }
+                Mentions.norm(mode)
+            }
 
     private fun screenOfDir(dir: File): String = Mentions.norm(relOf(dir))
 

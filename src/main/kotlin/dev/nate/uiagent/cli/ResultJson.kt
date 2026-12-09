@@ -450,7 +450,7 @@ object ResultJson {
             entry = o.str("entry"),
             appState = o.str("app_state"),
             mentions = o.strList("mentions"),
-            given = o.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty(),
+            given = o.obj("given")?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap().orEmpty(),
             file = o.str("file"),
             source = o.str("source"),
         )
