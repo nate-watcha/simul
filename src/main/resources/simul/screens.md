@@ -119,6 +119,12 @@ parts: [Top bar, Profile header, [Home, Activity, Likes, Calendar]]
 - **Screen opened from here**: a directory underneath that is not written in `parts:`. In the report it is a card on the screen above and
   its content is on its own page.
 
+**A tab is a place with a layout of its own.** A row is written as tabs when what is laid out under it changes from one tab to the next, so
+each tab has scenarios that can only be written there. A row that keeps the same list and changes only which items are in it is a filter,
+whatever widget draws it, and a filter is a control of that part: one scenario in the part's directory picks a filter and checks that the list
+follows. Something that differs under one filter only is one more file there. Written as tabs, the same scenarios are copied once per filter
+and the report shows the same page that many times.
+
 The three ways of grouping each do a different job.
 
 | | What it groups | What sets the order |
