@@ -48,10 +48,12 @@ private fun replayRunner(
     log: (String) -> Unit = {},
     entries: (String) -> ScreenEntry? = { null },
     wayIn: Boolean = false,
+    onRestoreCheckStarts: () -> Unit = {},
 ): ScenarioRunner {
     val listener = SwitchableListener()
     val controller = DeviceController(device, settleIntervalMs = 0, listener = listener)
-    return ScenarioRunner(controller, listener, ops, neverCalledExecutor, reportDir, APP, log = log, entries = entries, checksRestoreAfterKill = wayIn)
+    return ScenarioRunner(controller, listener, ops, neverCalledExecutor, reportDir, APP, log = log, entries = entries, checksRestoreAfterKill = wayIn,
+        onRestoreCheckStarts = onRestoreCheckStarts)
 }
 
 private val ScenarioRunResult.failure: String? get() = steps.firstOrNull { it.status == StepStatus.FAILED }?.reason
@@ -762,11 +764,30 @@ class RunnerTest {
         }
     }
 
-    private fun wayInRunner(ops: DeviceOps, dev: StaticDevice, log: MutableList<String> = mutableListOf(), wayIn: Boolean = true): ScenarioRunner {
+    private fun wayInRunner(ops: DeviceOps, dev: StaticDevice, log: MutableList<String> = mutableListOf(), wayIn: Boolean = true, onRestoreCheckStarts: () -> Unit = {}): ScenarioRunner {
         val tapOpensHome = object : Device by dev {
             override fun tap(x: Int, y: Int) { dev.layout = homeScreen }
         }
-        return replayRunner(tapOpensHome, ops, log = log::add, wayIn = wayIn)
+        return replayRunner(tapOpensHome, ops, log = log::add, wayIn = wayIn, onRestoreCheckStarts = onRestoreCheckStarts)
+    }
+
+    @Test
+    fun `the caller is told when the kill is about to happen, once the way in's steps are over - and not when there will be no kill`() {
+        StaticDevice(tabScreen).let { dev ->
+            val ops = KillableApp(dev, shownAfterKill = homeScreen)
+            val killedWhenTold = mutableListOf<Int>()
+            val log = mutableListOf<String>()
+            wayInRunner(ops, dev, log, onRestoreCheckStarts = { killedWhenTold += ops.killed.size; log += "told" }).run(scenario, goodTrace, RunMode.REPLAY)
+            assertEquals(listOf(0), killedWhenTold, "once, before the kill")
+            assertTrue(log.indexOf("told") > log.indexOfLast { it.trim().startsWith("step 2") }, log.joinToString("\n"))
+        }
+        StaticDevice(tabScreen).let { dev ->
+            var told = 0
+            val lastStepHeldByNothing = goodTrace.copy(steps = listOf(goodTrace.steps[0], goodTrace.steps[1].copy(evidence = emptyList())))
+            wayInRunner(KillableApp(dev, shownAfterKill = homeScreen), dev, onRestoreCheckStarts = { told++ }).run(scenario, lastStepHeldByNothing, RunMode.REPLAY)
+            wayInRunner(KillableApp(dev, shownAfterKill = homeScreen), dev, wayIn = false, onRestoreCheckStarts = { told++ }).run(scenario, goodTrace, RunMode.REPLAY)
+            assertEquals(0, told)
+        }
     }
 
     @Test

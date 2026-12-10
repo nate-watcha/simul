@@ -11,6 +11,8 @@ internal object SiteFiles {
     private const val STEP_FRAMES_DIR = "steps"
     private const val RECORD_FRAMES_DIR = "record"
     private const val RESTORE_FRAME = "restore.jpg"
+    private const val REPLAY_VIDEO = "replay.mp4"
+    private const val RESTORE_VIDEO = "restore.mp4"
     private const val FFMPEG_TIMEOUT_MS = 30_000L
 
     private val FRAME_AFTER_ACTION = Regex("step\\d+-(\\d+)-(\\w+)-after\\.png$")
@@ -52,15 +54,19 @@ internal object SiteFiles {
 
     fun restoreFrame(r: ResultJson.Result): String? = r.restore?.screenshot?.let { "${r.id}/$STEP_FRAMES_DIR/$RESTORE_FRAME" }
 
-    fun copyVideo(r: ResultJson.Result, out: File): String? {
-        val src = r.video?.let { File(r.dir, it.file) }?.takeIf { it.isFile } ?: return null
-        val dest = File(out, "${r.id}/replay.mp4")
+    fun copyVideo(r: ResultJson.Result, out: File): String? = copyRecording(r, r.video, out, REPLAY_VIDEO)
+
+    fun copyRestoreVideo(r: ResultJson.Result, out: File): String? = copyRecording(r, r.restore?.video, out, RESTORE_VIDEO)
+
+    private fun copyRecording(r: ResultJson.Result, video: ResultJson.Video?, out: File, name: String): String? {
+        val src = video?.let { File(r.dir, it.file) }?.takeIf { it.isFile } ?: return null
+        val dest = File(out, "${r.id}/$name")
         val builtInsideRunDir = dest.absoluteFile == src.absoluteFile
         if (!builtInsideRunDir) {
             dest.parentFile?.mkdirs()
             src.copyTo(dest, overwrite = true)
         }
-        return "${r.key}/replay.mp4"
+        return "${r.key}/$name"
     }
 
     fun recordVideo(rec: ResultJson.Result, out: File): String? {

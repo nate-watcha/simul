@@ -74,6 +74,7 @@ data class RestoreReport(
     val missing: List<String> = emptyList(),
     val screenshot: String? = null,
     val screenInstead: List<String> = emptyList(),
+    val video: VideoInfo? = null,
 )
 
 data class VideoInfo(val file: File, val startedAtMs: Long, val durationMs: Long?)
@@ -112,6 +113,7 @@ class ScenarioRunner(
     private val stepFrames: Boolean = true,
     private val log: (String) -> Unit = {},
     private val onSetupDone: () -> Unit = {},
+    private val onRestoreCheckStarts: () -> Unit = {},
     private val entries: (String) -> ScreenEntry? = { null },
     private val checksRestoreAfterKill: Boolean = false,
 ) {
@@ -656,7 +658,7 @@ class ScenarioRunner(
     private fun forgetFramesSeenMidTransition() = controller.forget()
 
     private fun restoreAfterProcessDeath(lastStepOfWayIn: TraceStep, scenarioStartedAtMs: Long): RestoreReport {
-        val startedAt = System.currentTimeMillis()
+        var startedAt = System.currentTimeMillis()
         val expected = lastStepOfWayIn.evidence + lastStepOfWayIn.stateEvidence.map { it.toString() }
         fun report(status: StepStatus, reason: String?, missing: List<String> = emptyList(), screenshot: String? = null, screen: List<String> = emptyList()) =
             RestoreReport(status, reason, startedAt - scenarioStartedAtMs, System.currentTimeMillis() - startedAt, expected, missing, screenshot, screen).also {
@@ -665,6 +667,8 @@ class ScenarioRunner(
 
         if (app == null) return report(StepStatus.UNVERIFIABLE, "no `app` in config.yaml to kill")
         if (expected.isEmpty()) return report(StepStatus.UNVERIFIABLE, "the way in's last step is held by nothing on screen — there is nothing to know the screen by")
+        onRestoreCheckStarts()
+        startedAt = System.currentTimeMillis()
         log("  restore: home → killed in the background → back from the recent apps; then ${expected.joinToString(", ")}")
         try {
             ops.evictAndReturn(app)?.let { whyNotTried -> return report(StepStatus.UNVERIFIABLE, whyNotTried) }

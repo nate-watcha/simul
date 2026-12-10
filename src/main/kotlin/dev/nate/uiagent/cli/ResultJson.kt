@@ -110,7 +110,7 @@ object ResultJson {
             put("env", envJson(meta.env))
             put("video", r.video?.let { videoJson(it, dir) } ?: JsonNull)
             r.llm?.let { put("llm", llmJson(it)) }
-            r.restore?.let { put("restore", restoreJson(it, clock)) }
+            r.restore?.let { put("restore", restoreJson(it, r.startedAtMs, dir)) }
             eventsByStep[BEFORE_FIRST_STEP]?.let { put("setup_events", eventsJson(it, clock)) }
             if (r.sections.isNotEmpty()) put("sections", JsonArray(r.sections.map { sectionJson(it, r.values, meta) }))
             put("steps", JsonArray(r.steps.map { stepJson(it, eventsByStep[it.index], clock) }))
@@ -144,12 +144,14 @@ object ResultJson {
         put("duration_ms", video.durationMs)
     }
 
-    private fun restoreJson(restore: RestoreReport, clock: RunClock): JsonObject = buildJsonObject {
+    private fun restoreJson(restore: RestoreReport, runStartedAtMs: Long, dir: File): JsonObject = buildJsonObject {
+        val clock = RunClock(runStartedAtMs, restore.video?.startedAtMs)
         put("status", if (restore.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else restore.status.name)
         restore.reason?.let { put("reason", it) }
         put("started_ms", restore.startedMs)
         put("duration_ms", restore.durationMs)
         put("video_ms", clock.videoMs(clock.epochOf(restore.startedMs)))
+        restore.video?.let { put("video", videoJson(it, dir)) }
         put("evidence_expected", jsonStrings(restore.expected))
         if (restore.missing.isNotEmpty()) put("evidence_missing", jsonStrings(restore.missing))
         restore.screenshot?.let { put("screenshot", it) }
@@ -274,6 +276,7 @@ object ResultJson {
         val expected: List<String> = emptyList(), val missing: List<String> = emptyList(),
         val screenshot: String? = null, val screen: List<String> = emptyList(),
         val startedMs: Long = 0,
+        val video: Video? = null,
     ) {
         val failed get() = status == FAILED
         companion object {
@@ -366,7 +369,7 @@ object ResultJson {
             device = env?.str("device"),
             os = env?.str("os"),
             traceOs = o.str("trace_os"),
-            video = o.obj("video")?.let { v -> v.str("file")?.let { Video(it, v.long("duration_ms")) } },
+            video = readVideo(o),
             llm = llmFromJson(o.obj("llm")),
             steps = o.objects("steps").map(::readStep),
             setupEvents = readEvents(o, "setup_events"),
@@ -435,7 +438,10 @@ object ResultJson {
         screenshot = o.str("screenshot"),
         screen = o.strList("screen"),
         startedMs = o.long("started_ms") ?: 0,
+        video = readVideo(o),
     )
+
+    private fun readVideo(o: JsonObject): Video? = o.obj("video")?.let { v -> v.str("file")?.let { Video(it, v.long("duration_ms")) } }
 
     private fun readSection(o: JsonObject): Section? {
         val title = o.str("title") ?: return null
