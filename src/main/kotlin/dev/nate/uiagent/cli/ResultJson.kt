@@ -208,6 +208,7 @@ object ResultJson {
         step.llm?.let { put("llm", llmJson(it)) }
         if (step.screenshots.size > 1) put("screenshots", jsonStrings(step.screenshots))
         if (step.screenWhenFailed.isNotEmpty()) put("screen", jsonStrings(step.screenWhenFailed))
+        step.appCrash?.let { put("crash", jsonStrings(it.stack)) }
     }
 
     private fun pointJson(point: PointedElement): JsonObject = buildJsonObject {
@@ -321,6 +322,7 @@ object ResultJson {
         val screenshots: List<String> = listOfNotNull(screenshot),
         val events: List<Event> = emptyList(),
         val points: List<Point> = emptyList(),
+        val crash: List<String> = emptyList(),
     )
 
     data class Point(val handle: String, val bounds: List<Int>, val inside: Int, val state: String? = null) {
@@ -415,6 +417,7 @@ object ResultJson {
         screenshots = s.strList("screenshots").ifEmpty { listOfNotNull(s.str("screenshot")) },
         events = readEvents(s, "events"),
         points = s.objectsOrSingleObject("points", "point").mapNotNull(::readPoint),
+        crash = s.strList("crash"),
     )
 
     private fun readPoint(p: JsonObject): Point? {

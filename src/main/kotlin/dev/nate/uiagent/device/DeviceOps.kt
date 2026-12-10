@@ -28,6 +28,8 @@ interface DeviceOps {
 
     fun logcatDump(dest: File): Boolean
 
+    fun crashLog(): String = ""
+
     fun appVersionName(app: String?): String?
     fun deviceName(): String?
     fun androidCliVersion(): String?
@@ -261,6 +263,9 @@ class AdbOps(
 
     override fun logcatDump(dest: File): Boolean =
         runToFile(adb("logcat", "-d", "-v", "threadtime", "-v", "epoch"), dest) == null
+
+    override fun crashLog(): String =
+        runProcess(adb("logcat", "-d", "-v", "threadtime", *AppCrash.LOGCAT_FILTER.toTypedArray()))
 
     override fun appVersionName(app: String?): String? {
         if (app == null) return null

@@ -195,7 +195,8 @@ private fun SiteKit.notRestoredRow(sb: StringBuilder, row: Site.Row) {
 private fun SiteKit.notRunRow(sb: StringBuilder, row: Site.Row) {
     val r = row.result
     sb.append("<article class=frow><div class=\"shot none\"></div><div class=body><div class=path>${chip(Site.Kind.NOT_RUN)}<a href=\"${attr(scenarioHref(r))}\">${esc(pathName(r.feature))}</a><span>›</span><a class=title href=\"${attr(pageOf(r))}\">${titleWithRun(row)}</a></div>")
-    sb.append("<div class=note>${esc(r.reason ?: "setup failed")}${tx.environmentProblem}</div></div><div class=side><span>${esc(stateOf(r))}</span></div></article>")
+    val appCrashed = r.steps.any { it.crash.isNotEmpty() }
+    sb.append("<div class=note>${esc(r.reason ?: "setup failed")}${if (appCrashed) "" else tx.environmentProblem}</div></div><div class=side><span>${esc(stateOf(r))}</span></div></article>")
 }
 
 private fun SiteKit.placePathPrefix(placePath: String) = if (placePath.isEmpty()) "" else "<span class=dim>${esc(placePath)}</span>"
