@@ -3,6 +3,7 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Point
+import dev.nate.uiagent.device.AppCrash
 import dev.nate.uiagent.el
 import dev.nate.uiagent.tempDir
 import java.awt.image.BufferedImage
@@ -108,6 +109,31 @@ class SiteTest {
 
         assertEquals("실패 1 · 안 돌림 1 · 통과 1", SitePages.build(day, day, KO).counts())
         assertTrue("<html lang=\"ko\">" in File(day, "index.html").readText() && "<h2>봐야 할 것</h2>" in File(day, "index.html").readText())
+    }
+
+    @Test
+    fun `a step that failed because the app crashed shows the crash, and a setup the app crashed in is not called a problem of the environment`() {
+        val crash = AppCrash("the app crashed: java.lang.IllegalStateException: no coupon at com.example.Coupon.apply(Coupon.kt:7)",
+            listOf("java.lang.IllegalStateException: no coupon", "at com.example.Coupon.apply(Coupon.kt:7)"), pid = "4321")
+        scenario("2026-12-11", "coupon", "apply", null, StepStatus.FAILED, listOf(screenA, screenB)) {
+            if (it.status == StepStatus.FAILED) it.copy(reason = crash.before(it.reason), appCrash = crash) else it
+        }
+        val crashedInSetup = File(runs, "2026-12-11/share/sheet").apply { mkdirs() }
+        val setupStep = StepReport(1, "Tap the \"btn1\" button", StepStatus.SKIPPED, null, emptyList(), emptyList(), crash.after("setup failed: the way in broke"), 0, emptyList(), appCrash = crash)
+        ResultJson.write(ScenarioRunResult("sheet", StepStatus.FAILED, listOf(setupStep), null, 2000, startedAtMs = 1_792_000_000_000L, setupFailed = true, reportDir = crashedInSetup), "replay",
+            ResultJson.Meta("share", "sheet", null, "share/sheet.md", "공유 시트", null, "", "2026-10-14", ResultJson.Env("4.21.0", "sdk", "1.0.1"), setup = ResultJson.Setup("app://share", false, null)), crashedInSetup)
+        scenario("2026-12-11", "auth", "login", null, StepStatus.PASSED, listOf(screenA, screenB), setupFailed = true)
+        val day = File(runs, "2026-12-11")
+
+        SitePages.build(day, day)
+
+        val detail = File(day, "coupon/apply.html").readText()
+        assertTrue("FAILED · the app crashed: java.lang.IllegalStateException: no coupon at com.example.Coupon.apply(Coupon.kt:7) — replay broken: evidence not on screen: toast" in detail, detail.substringAfter("FAILED ·").take(300))
+        assertTrue("<h4>App crash</h4><pre class=log>java.lang.IllegalStateException: no coupon\nat com.example.Coupon.apply(Coupon.kt:7)</pre>" in detail)
+        assertEquals(listOf("java.lang.IllegalStateException: no coupon", "at com.example.Coupon.apply(Coupon.kt:7)"), readResult(File(day, "coupon/apply")).steps[1].crash)
+        val home = File(day, "index.html").readText()
+        assertTrue("setup failed: the way in broke — the app crashed: java.lang.IllegalStateException: no coupon at com.example.Coupon.apply(Coupon.kt:7)</div>" in home, "the app's crash is the app's")
+        assertTrue("setup failed: deeplink not handled — a problem of the environment, not a verdict on the app.</div>" in home)
     }
 
     @Test

@@ -109,6 +109,7 @@ private fun SiteKit.failureDetails(sb: StringBuilder, r: ResultJson.Result, s: R
         if (film.isNotEmpty()) sb.append("<div class=film>${film.joinToString("") { "<figure><img src=\"${attr(it.src)}\" alt=\"${attr(it.caption)}\" loading=lazy><figcaption>${esc(it.caption)}</figcaption></figure>" }}</div>")
         sb.append("</div>")
     }
+    if (s.crash.isNotEmpty()) sb.append("<div><h4>${tx.appCrash}</h4><pre class=log>${esc(s.crash.joinToString("\n"))}</pre></div>")
     val lastGestureOrStartMs = r.startedAtMs + (s.actions.lastOrNull()?.atMs ?: s.startedMs)
     val logcat = Site.logcatWindow(File(r.dir, "logcat.txt"), lastGestureOrStartMs - LOGCAT_MS_AROUND_FAILURE, lastGestureOrStartMs + LOGCAT_MS_AROUND_FAILURE)
     if (logcat.isNotEmpty()) sb.append("<div><h4>${tx.logcat}</h4><pre class=log>${esc(logcat.joinToString("\n") { it.replaceFirst(LOGCAT_STAMP_PID_TID, "") })}</pre></div>")

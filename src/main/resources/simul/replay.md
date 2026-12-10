@@ -76,7 +76,11 @@ When it fails, look in `<dir>` (`.simul/reports/<name>-<stamp>/`):
   there at the end of that step when recorded was not there when replayed.
 - `layout/NN.json` — the layout when that step ended. If a label was written wrong, the actual `text`/`contentDesc`/`resourceId` is here.
 - `steps/NN.png`, `screenshots/` — the screen at the end of each step and at each action. Where the model wandered.
-- `logcat.txt` — crashes, the deeplink being received, `Fully drawn`.
+- `logcat.txt` — the device log over the scenario: the deeplink being received, `Fully drawn`, what the app logged around the failure.
+
+A `reason` that says `the app crashed: …` or `the app stopped responding (ANR): …` is the app's own doing: the runner found it in the device
+log when the step failed. The exception and the frame that threw it are in the reason, the stack under it in the run's output (`crash:`
+lines) and in that step's `crash`. The scenario stays as it is; the app is what to fix.
 
 What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
 the step. If it was written as the scenario and the app behaved differently, the app, and the scenario stays as it is.

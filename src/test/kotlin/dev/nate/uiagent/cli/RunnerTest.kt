@@ -857,6 +857,103 @@ class RunnerTest {
         }
     }
 
+    private class AppThatCrashed(private val ops: DeviceOps = FakeOps()) : DeviceOps by ops {
+        var timesRead = 0
+        override fun crashLog(): String {
+            timesRead++
+            return """
+                12-11 03:10:00.100  4321  4321 E AndroidRuntime: FATAL EXCEPTION: main
+                12-11 03:10:00.100  4321  4321 E AndroidRuntime: Process: $APP, PID: 4321
+                12-11 03:10:00.100  4321  4321 E AndroidRuntime: java.lang.IllegalStateException: no webtoon tab
+                12-11 03:10:00.100  4321  4321 E AndroidRuntime:     at com.example.Home.onTab(Home.kt:42)
+            """.trimIndent()
+        }
+    }
+
+    @Test
+    fun `a step that fails after the app crashed says so, with the exception and where it was thrown`() {
+        val handEditedTrace = goodTrace.copy(
+            steps = listOf(goodTrace.steps[0].copy(actions = listOf(tapOnALabelThatIsNotThere)), goodTrace.steps[1]),
+        )
+        val logged = mutableListOf<String>()
+
+        val result = replayRunner(FakeDevice(tabScreen), AppThatCrashed(), log = logged::add).run(scenario, handEditedTrace, RunMode.REPLAY)
+
+        val failed = result.steps[0]
+        val reason = assertNotNull(failed.reason)
+        assertTrue(reason.startsWith("the app crashed: java.lang.IllegalStateException: no webtoon tab at com.example.Home.onTab(Home.kt:42) — replay broken:"), reason)
+        assertEquals(listOf("java.lang.IllegalStateException: no webtoon tab", "at com.example.Home.onTab(Home.kt:42)"), failed.appCrash?.stack)
+        assertTrue(logged.any { it == "    crash: at com.example.Home.onTab(Home.kt:42)" }, logged.joinToString("\n"))
+    }
+
+    @Test
+    fun `a screen that did not come back because the app crashed on the way back says so`() {
+        val dev = StaticDevice(tabScreen)
+        val logged = mutableListOf<String>()
+
+        val result = wayInRunner(AppThatCrashed(KillableApp(dev, shownAfterKill = tabScreen)), dev, logged).run(scenario, goodTrace, RunMode.REPLAY)
+
+        val restore = assertNotNull(result.restore)
+        assertEquals(StepStatus.FAILED, restore.status)
+        assertTrue(assertNotNull(restore.reason).startsWith("the app crashed: java.lang.IllegalStateException: no webtoon tab at com.example.Home.onTab(Home.kt:42) — the screen did not come back:"), restore.reason)
+        assertTrue(logged.any { it == "    crash: java.lang.IllegalStateException: no webtoon tab" }, logged.joinToString("\n"))
+    }
+
+    @Test
+    fun `a crash is told once - the section after it fails for its own reason`() {
+        val neitherSectionOpens = object : DeviceOps by AppThatCrashed() {
+            override fun reopen(app: String?, launch: Boolean, deeplink: String?): String? =
+                throw RuntimeException("deeplink not handled by app: $deeplink")
+        }
+        val twoScreens = Scenario(
+            "two-screens", emptyList(), setup = null, steps = listOf("Tap the \"웹툰\" tab", "Tap the \"웹툰\" tab"),
+            sections = listOf(
+                Scenario.Section("여기", "", 0, 1, open = Scenario.Open(deeplink = "app://here")),
+                Scenario.Section("저기", "", 1, 1, open = Scenario.Open(deeplink = "app://there")),
+            ),
+        )
+
+        val result = replayRunner(FakeDevice(tabScreen), neitherSectionOpens).run(twoScreens, TraceFile("two-screens", AGENT_VERSION, null, emptyList()), RunMode.REPLAY)
+
+        assertEquals(
+            listOf(
+                "setup failed: deeplink not handled by app: app://here — the app crashed: java.lang.IllegalStateException: no webtoon tab at com.example.Home.onTab(Home.kt:42)",
+                "setup failed: deeplink not handled by app: app://there",
+            ),
+            result.steps.map { it.reason },
+        )
+        assertEquals(listOf(true, false), result.steps.map { it.appCrash != null })
+    }
+
+    @Test
+    fun `the crash log is not read while steps pass`() {
+        val ops = AppThatCrashed()
+
+        val result = replayRunner(tabThenHome(), ops).run(scenario, goodTrace, RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, result.status)
+        assertEquals(0, ops.timesRead)
+        assertTrue(result.steps.all { it.appCrash == null })
+    }
+
+    @Test
+    fun `a setup that fails after the app crashed is still a setup failure, with the crash after it`() {
+        val setupThrows = object : DeviceOps by AppThatCrashed() {
+            override fun setup(app: String?, appState: String?, clearData: Boolean, launch: Boolean, deeplink: String?, locale: String?): String? =
+                throw RuntimeException("deeplink not handled by app: app://home")
+        }
+
+        val result = replayRunner(FakeDevice(tabScreen), setupThrows).run(scenario, goodTrace, RunMode.REPLAY)
+
+        assertTrue(result.setupFailed)
+        assertEquals(
+            "setup failed: deeplink not handled by app: app://home — the app crashed: java.lang.IllegalStateException: no webtoon tab at com.example.Home.onTab(Home.kt:42)",
+            result.steps[0].reason,
+        )
+        assertNotNull(result.steps[0].appCrash)
+        assertNull(result.steps[1].appCrash)
+    }
+
     @Test
     fun `broken replay step FAILS without any LLM fallback`() {
         val handEditedTrace = goodTrace.copy(

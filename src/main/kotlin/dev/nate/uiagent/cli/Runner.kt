@@ -6,6 +6,7 @@ import dev.nate.uiagent.ProcessError
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.depthsOf
 import dev.nate.uiagent.device.AdbOps
+import dev.nate.uiagent.device.AppCrash
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceCost
 import dev.nate.uiagent.device.DeviceNetwork
@@ -20,6 +21,8 @@ import java.io.File
 
 private const val MAX_ENSURE_ROUNDS = 5
 private const val EXTRA_EVIDENCE_WAITS_FOR_A_RESTORED_PROCESS = 1
+private const val CRASH_STACK_LINES_IN_LOG = 8
+private const val SETUP_FAILED = "setup failed"
 
 private const val STAMPED_WHEN_THE_STEP_ENDS = 0L
 
@@ -51,6 +54,7 @@ data class StepReport(
     val layout: String? = null,
     val pointedLines: List<Int>? = null,
     val pointedAt: List<PointedElement> = emptyList(),
+    val appCrash: AppCrash? = null,
 )
 
 data class SectionReport(
@@ -124,7 +128,7 @@ class ScenarioRunner(
         val deviceChanges = ScenarioDeviceChanges()
         runCatching { ops.logcatClear() }
         try {
-            return ScenarioRun(scenario, trace, mode, deviceChanges).execute()
+            return ScenarioRun(scenario, trace, mode, deviceChanges, AppCrashes()).execute()
         } finally {
             runCatching { ops.logcatDump(File(reportDir, "logcat.txt")) }
             deviceChanges.undo()
@@ -162,6 +166,18 @@ class ScenarioRunner(
         }
     }
 
+    private inner class AppCrashes {
+        private val alreadyTold = mutableSetOf<AppCrash>()
+
+        fun notYetTold(): AppCrash? {
+            val app = app ?: return null
+            val sinceScenarioStarted = runCatching { AppCrash.inLog(ops.crashLog(), app) }.getOrDefault(emptyList())
+            return sinceScenarioStarted.firstOrNull { it !in alreadyTold }.also { alreadyTold += sinceScenarioStarted }
+        }
+
+        fun logStack(crash: AppCrash) = crash.stack.take(CRASH_STACK_LINES_IN_LOG).forEach { log("    crash: $it") }
+    }
+
     private class ReplacedAppLocale(val app: String, val locale: String?) {
         val name: String get() = locale ?: "system"
     }
@@ -189,6 +205,7 @@ class ScenarioRunner(
         private val trace: TraceFile?,
         private val mode: RunMode,
         private val deviceChanges: ScenarioDeviceChanges,
+        private val appCrashes: AppCrashes,
     ) {
         private val startedAtMs = System.currentTimeMillis()
         private val deviceCostAtStart = controller.meter.cost
@@ -236,11 +253,15 @@ class ScenarioRunner(
         }
 
         private fun setupFailed(ex: Exception): ScenarioRunResult {
-            val why = "setup failed: ${ex.firstLine()}"
+            val crash = appCrashes.notYetTold()
+            val why = withCrash(crash, "$SETUP_FAILED: ${ex.firstLine()}")
             log("  $why")
+            crash?.let(appCrashes::logStack)
             return ScenarioRunResult(
                 scenario.name, StepStatus.FAILED,
-                steps = scenario.steps.mapIndexed { i, text -> skippedStep(i + 1, text, reason = why.takeIf { i == 0 }) },
+                steps = scenario.steps.mapIndexed { i, text ->
+                    skippedStep(i + 1, text, reason = why.takeIf { i == 0 }).copy(appCrash = crash.takeIf { i == 0 })
+                },
                 updatedTrace = null,
                 durationMs = System.currentTimeMillis() - startedAtMs, startedAtMs = startedAtMs, setupFailed = true,
                 sections = scenario.sections.map { sectionReport(it, StepStatus.SKIPPED) },
@@ -280,7 +301,7 @@ class ScenarioRunner(
                 openApp(section, account, alreadyInAccount = account == appAccount)
                 null
             } catch (ex: Exception) {
-                "setup failed: ${ex.firstLine()}"
+                "$SETUP_FAILED: ${ex.firstLine()}"
             }
         }
 
@@ -344,9 +365,12 @@ class ScenarioRunner(
                 listener.delegate = null
             }
             val failed = outcome.report.status == StepStatus.FAILED
+            val crash = if (failed) appCrashes.notYetTold() else null
             val frameWhenEnded = if (stepFrames || failed) shoot("steps/${nn(n)}") else null
             val layoutWhenEnded = saveLayout(n)
             val report = outcome.report.copy(
+                reason = withCrash(crash, outcome.report.reason),
+                appCrash = crash,
                 durationMs = System.currentTimeMillis() - startedAt,
                 startedMs = startedAt - startedAtMs,
                 screenshots = outcome.report.screenshots + listOfNotNull(frameWhenEnded),
@@ -355,6 +379,7 @@ class ScenarioRunner(
             )
             reports += report
             log("  step $n: ${renderResult(report, controller.meter.cost - deviceCostBefore)}")
+            crash?.let(appCrashes::logStack)
             return outcome.copy(report = report)
         }
 
@@ -549,7 +574,7 @@ class ScenarioRunner(
             val passed = status == StepStatus.PASSED
             val restore =
                 if (checksRestoreAfterKill && mode == RunMode.REPLAY && passed)
-                    trace?.steps?.lastOrNull()?.let { restoreAfterProcessDeath(picks.fill(it), startedAtMs) }
+                    trace?.steps?.lastOrNull()?.let { restoreAfterProcessDeath(picks.fill(it), startedAtMs, appCrashes) }
                 else null
             val evidenceRerecorded = mode == RunMode.LLM
             val updatedTrace =
@@ -567,6 +592,12 @@ class ScenarioRunner(
                 sections = sectionReports, restore = restore,
             )
         }
+    }
+
+    private fun withCrash(crash: AppCrash?, reason: String?): String? = when {
+        crash == null -> reason
+        reason != null && reason.startsWith(SETUP_FAILED) -> crash.after(reason)
+        else -> crash.before(reason)
     }
 
     private fun skippedStep(n: Int, text: String, reason: String? = null) =
@@ -657,7 +688,7 @@ class ScenarioRunner(
 
     private fun forgetFramesSeenMidTransition() = controller.forget()
 
-    private fun restoreAfterProcessDeath(lastStepOfWayIn: TraceStep, scenarioStartedAtMs: Long): RestoreReport {
+    private fun restoreAfterProcessDeath(lastStepOfWayIn: TraceStep, scenarioStartedAtMs: Long, appCrashes: AppCrashes): RestoreReport {
         var startedAt = System.currentTimeMillis()
         val expected = lastStepOfWayIn.evidence + lastStepOfWayIn.stateEvidence.map { it.toString() }
         fun report(status: StepStatus, reason: String?, missing: List<String> = emptyList(), screenshot: String? = null, screen: List<String> = emptyList()) =
@@ -681,9 +712,11 @@ class ScenarioRunner(
                 }
                 val cameBack = seen.broken == null
                 val screenshot = if (stepFrames || !cameBack) shoot("steps/restore") else null
-                if (cameBack) report(StepStatus.PASSED, null, screenshot = screenshot)
-                else report(StepStatus.FAILED, "the screen did not come back: ${seen.missing.joinToString(", ")} not on screen",
-                    seen.missing, screenshot, screenLabels(controller.currentElements))
+                if (cameBack) return@observingFast report(StepStatus.PASSED, null, screenshot = screenshot)
+                val didNotComeBack = "the screen did not come back: ${seen.missing.joinToString(", ")} not on screen"
+                val crash = appCrashes.notYetTold()
+                report(StepStatus.FAILED, crash?.before(didNotComeBack) ?: didNotComeBack, seen.missing, screenshot, screenLabels(controller.currentElements))
+                    .also { crash?.let(appCrashes::logStack) }
             }
         } catch (ex: ProcessError) {
             return report(StepStatus.UNVERIFIABLE, "device command failed: ${ex.brief}")

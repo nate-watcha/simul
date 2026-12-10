@@ -162,6 +162,7 @@ sealed class ReportText(
     abstract fun missing(what: String): String
     abstract val agentDid: String
     abstract val logcat: String
+    abstract val appCrash: String
     abstract val appStartRow: String
     abstract val heldAfter: Pair<String, String>
     abstract val heldOpen: String
@@ -338,6 +339,7 @@ sealed class ReportText(
         override fun missing(what: String) = "$what missing"
         override val agentDid = "What the agent did"
         override val logcat = "logcat (2s around the tap)"
+        override val appCrash = "App crash"
         override val appStartRow = "app launch — before the first step"
         override val heldAfter = "stopped on the screen step " to " ended on"
         override val heldOpen = "stopped on the screen the app opened to"
@@ -506,6 +508,7 @@ sealed class ReportText(
         override fun missing(what: String) = "$what 없음"
         override val agentDid = "에이전트가 한 일"
         override val logcat = "logcat (탭 전후 2초)"
+        override val appCrash = "앱 크래시"
         override val appStartRow = "앱 시작 — 첫 스텝 전"
         override val heldAfter = "" to "번이 끝난 화면에서 멈춤"
         override val heldOpen = "앱이 열린 화면에서 멈춤"
