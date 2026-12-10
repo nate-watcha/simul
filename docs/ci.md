@@ -301,8 +301,8 @@ looked at the screen stops on the frame it read, with what it was held by outlin
 
 **`<screen>/_entry.restore.html` — the restore check.** Written when a way in was replayed as the scenario it is:
 the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
-reopened — what was expected and what was there when it was not — beside the way in's recording, played from its
-first step. `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
+reopened — what was expected and what was there when it was not — beside its own recording (`restore.mp4`: the
+kill and the return; the way in's `replay.mp4` ends where its steps do). `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
 did not return to the front), which says nothing about the app. The check is the screen's and not the way in's: it
 does not hold back the scenarios that start there, and it is not in `run.json`, the `md` and `junit` summaries or
 the exit code. `processDeath: false` in config.yaml leaves it out.

@@ -307,6 +307,11 @@ internal fun timeLine(wallMs: Long, runs: List<ScenarioRunResult>, time: (Long) 
     return "time ${time(wallMs)} = ${parts.joinToString(" · ")}"
 }
 
+private const val REPLAY_VIDEO = "replay.mp4"
+private const val RESTORE_VIDEO = "restore.mp4"
+
+private fun ScreenRecorder.Recording.playable(): VideoInfo? = file?.let { VideoInfo(it, startedAtMs, durationMs) }
+
 internal fun executeScenario(
     project: SimulProject,
     md: File,
@@ -327,7 +332,8 @@ internal fun executeScenario(
 
     val listener = SwitchableListener()
     var recording: ScreenRecorder.Recording? = null
-    var recorderProblem: String? = null
+    var restoreRecording: ScreenRecorder.Recording? = null
+    val recorderProblems = mutableListOf<String>()
     val result = DeviceStack(config.app, Trace(File(reportDir, "agent.jsonl")), config.scrollLimit, listener, serial = ops.serial).use { stack ->
         val executor = SessionStepExecutor(stack.controller, { llm.client(onThrottled = { log("    llm: 429 from the endpoint") }) }, llm.llmModel(), config.maxTurns,
             log = { log("    $it") }, appContext = config.context, accountState = config.accountState(scenario), accountLine = config::accountLine,
@@ -335,17 +341,30 @@ internal fun executeScenario(
         val recorder = if (video) ScreenRecorder(serial = ops.serial) else null
         val videoStandsInForStepFrames = video && mode == RunMode.REPLAY
         val checksRestoreAfterProcessDeath = SimulProject.isEntry(md) && config.processDeath
+        var restoreRecorder: ScreenRecorder? = null
+        fun stopRecordingTheSteps() {
+            if (recorder == null || recording != null) return
+            recording = recorder.stop(File(reportDir, REPLAY_VIDEO))
+            recorder.problem?.let(recorderProblems::add)
+        }
+        fun recordRestoreCheckInItsOwnFile() {
+            if (recorder == null) return
+            stopRecordingTheSteps()
+            restoreRecorder = ScreenRecorder(serial = ops.serial).also { it.start() }
+        }
         val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, config.app,
             locale = config.device.locale, network = config.device.network, stepFrames = !videoStandsInForStepFrames, log = log, onSetupDone = { recorder?.start() },
+            onRestoreCheckStarts = { recordRestoreCheckInItsOwnFile() },
             entries = project::entryOf, checksRestoreAfterKill = checksRestoreAfterProcessDeath)
 
         log("── ${scenario.name} [${mode.name.lowercase()}]${ops.serial?.let { " on $it" } ?: ""} ${"─".repeat(30)}")
         try {
             runner.run(scenario, trace, mode)
         } finally {
-            recorder?.let {
-                recording = it.stop(File(reportDir, "replay.mp4"))
-                recorderProblem = it.problem
+            stopRecordingTheSteps()
+            restoreRecorder?.let {
+                restoreRecording = it.stop(File(reportDir, RESTORE_VIDEO))
+                it.problem?.let(recorderProblems::add)
             }
         }
     }
@@ -353,13 +372,15 @@ internal fun executeScenario(
     log("${result.status}: ${scenario.name}  (${result.durationMs}ms, report: ${reportDir.path})")
     result.llm?.let { log("  ${it.summary(totalMs = result.durationMs)}") }
 
-    val playableVideo = recording?.let { rec -> rec.file?.let { VideoInfo(it, rec.startedAtMs, rec.durationMs) } }
     if (video) {
-        recorderProblem?.let { log("  video: $it") }
-        recording?.files?.forEach { log("  video: ${it.relativeToOrSelf(project.appRoot).path}") }
+        recorderProblems.forEach { log("  video: $it") }
+        listOfNotNull(recording, restoreRecording).flatMap { it.files }.forEach { log("  video: ${it.relativeToOrSelf(project.appRoot).path}") }
     }
 
-    val reported = result.copy(reportDir = reportDir, video = playableVideo)
+    val reported = result.copy(
+        reportDir = reportDir, video = recording?.playable(),
+        restore = result.restore?.copy(video = restoreRecording?.playable()),
+    )
     ResultJson.write(reported, mode.name.lowercase(), resultMeta(project, md, scenario, reported, traceFile, ops), reportDir)
 
     result.updatedTrace?.let { updated ->

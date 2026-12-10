@@ -15,7 +15,6 @@ internal object SiteAssets {
             var v=pl.querySelector('video'),frame=pl.querySelector('.frame'),cap=pl.querySelector('.caption'),heldCap=pl.querySelector('.caption.held'),still=pl.querySelector('img.still'),time=pl.querySelector('.time'),play=pl.querySelector('.play');
             var rows=[].slice.call(sc.querySelectorAll('.step[data-step],.sub[data-step]')),cards=[].slice.call(sc.querySelectorAll('.step')),segs=[].slice.call(pl.querySelectorAll('.segments i[data-step]'));
             // what it follows while it plays: the steps of its rows, and of the parts of its bar that have no row here
-            // (the way in's steps on the page of its restore check, whose recording is played from the way in on)
             var has={};rows.concat(segs).forEach(function(r){has[+r.dataset.step]=1});
             var mine=STEPS.filter(function(s){return has[s.n]});
             var from=pl.dataset.from?+pl.dataset.from:0,to=pl.dataset.to?+pl.dataset.to:null,held=null,pick=null;

@@ -33,7 +33,7 @@ internal fun SiteKit.renderDetail(run: Site.Run, row: Site.Row, all: List<Site.R
         val check = checkOfSection(row, t, sec)?.takeIf { hasOwnPage(row, it) } ?: return@forEachIndexed
         File(out, checkPageOf(r, i)).writeText(renderCheck(row, i, check, app, run.date, playback, film))
     }
-    if (failedRecording == null) r.restore?.let { File(out, restorePageOf(r)).writeText(renderRestore(row, it, app, run.date, playback)) }
+    if (failedRecording == null) r.restore?.let { File(out, restorePageOf(r)).writeText(renderRestore(row, it, app, run.date, SiteFiles.copyRestoreVideo(r, out))) }
     return file
 }
 
@@ -135,15 +135,15 @@ private fun SiteKit.replayOfCommittedTrace(sb: StringBuilder, row: Site.Row, rep
     sb.append("</div></details>")
 }
 
-private fun SiteKit.renderRestore(row: Site.Row, restore: ResultJson.Restore, app: String, date: String, wayInPlayback: Playback): String {
+private fun SiteKit.renderRestore(row: Site.Row, restore: ResultJson.Restore, app: String, date: String, restoreVideo: String?): String {
     val r = row.result
-    val t = withRestoreCheckAsLastStep(r, restore)
-    val checkStep = t.steps.last()
+    val checkStep = restoreCheckAsStepAfterTheWayIn(r, restore)
+    val t = r.copy(steps = listOf(checkStep), video = restore.video)
     val tried = restore.status != ResultJson.Restore.NOT_TRIED
     val toRoot = pathToRoot(r.feature)
     val featureDir = if (r.feature.isEmpty()) "" else "${r.feature}/"
     val frameItCameBackOn = SiteFiles.restoreFrame(r)?.removePrefix(featureDir)
-    val playback = Playback(wayInPlayback.video, frameItCameBackOn?.let { wayInPlayback.frameByStep + (checkStep.n to it) } ?: wayInPlayback.frameByStep)
+    val playback = Playback(restoreVideo, listOfNotNull(frameItCameBackOn?.let { checkStep.n to it }).toMap())
     val verdict = when (restore.status) {
         "PASSED" -> chip(Site.Kind.PASSED, "PASSED")
         "FAILED" -> chip(Site.Kind.FAILED, tx.restoreFailed)
@@ -174,9 +174,8 @@ private fun SiteKit.renderRestore(row: Site.Row, restore: ResultJson.Restore, ap
     stepRows(sb, t, listOf(checkStep), cardsOf(t), interactive = tried)
     sb.append("</section>")
     if (tried) {
-        val wholeRecordingOrTheOneFrame = if (playback.video != null) t.steps else listOf(checkStep)
         sb.append("<aside class=replay><h2>REPLAY · ${esc(hourMinute(r.startedAt))}</h2>")
-        player(sb, t, wholeRecordingOrTheOneFrame, playback, footer = "<div class=dim>${clickHint(playback)}</div>")
+        player(sb, t, t.steps, playback, footer = "<div class=dim>${clickHint(playback)}</div>")
         sb.append("</aside>")
     }
     sb.append("</div>")
@@ -184,22 +183,23 @@ private fun SiteKit.renderRestore(row: Site.Row, restore: ResultJson.Restore, ap
     return sb.toString()
 }
 
-private fun SiteKit.withRestoreCheckAsLastStep(r: ResultJson.Result, restore: ResultJson.Restore): ResultJson.Result {
+private fun SiteKit.restoreCheckAsStepAfterTheWayIn(r: ResultJson.Result, restore: ResultJson.Restore): ResultJson.Step {
     val tried = restore.status != ResultJson.Restore.NOT_TRIED
-    val whatTheRunnerDid = ResultJson.Action(tx.restoreDid, null, restore.startedMs, restore.videoMs)
-    return r.copy(steps = r.steps + ResultJson.Step(
+    val videoMs = restore.videoMs.takeIf { restore.video != null }
+    val whatTheRunnerDid = ResultJson.Action(tx.restoreDid, null, restore.startedMs, videoMs)
+    return ResultJson.Step(
         n = (r.steps.maxOfOrNull { it.n } ?: 0) + 1,
         text = comesBackSentence,
         criterion = null,
         status = when (restore.status) { "PASSED", "FAILED" -> restore.status; else -> "SKIPPED" },
         mode = ResultJson.Restore.STEP_MODE,
         reason = if (restore.failed) tx.didNotComeBack(restore.missing) else restore.reason,
-        startedMs = restore.startedMs, durationMs = restore.durationMs, videoMs = restore.videoMs,
+        startedMs = restore.startedMs, durationMs = restore.durationMs, videoMs = videoMs,
         expected = restore.expected, found = restore.expected - restore.missing.toSet(),
         screenshot = restore.screenshot, layout = null,
         actions = if (tried) listOf(whatTheRunnerDid) else emptyList(),
         screen = restore.screen,
-    ))
+    )
 }
 
 private fun SiteKit.verdictChips(row: Site.Row, r: ResultJson.Result, wholeVerdict: String): String {

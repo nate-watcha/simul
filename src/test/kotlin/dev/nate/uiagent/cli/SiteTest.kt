@@ -515,8 +515,9 @@ class SiteTest {
         val night = night("2026-12-09", startedAtMs = 1_796_000_000_000L, appVersion = "6.4.0")
         val day = night.dir
         fun write(feature: String, restore: RestoreReport?, recorded: Boolean = false) {
+            val recordingOfTheCheck = if (recorded) VideoInfo(File(day, "$feature/_entry/restore.mp4").apply { parentFile.mkdirs(); writeText("mp4") }, 1_796_000_001_800L, 7000) else null
             night.write(feature, "_entry", "_entry", "", ResultJson.Setup("app://$feature", false, "member"), listOf(step(1, "작품 제목이 보이는지 확인한다", found = listOf("content_title"))),
-                durationMs = 9000, restore = restore, video = { if (recorded) fakeVideo(it, 1_796_000_000_500L, 8000) else null })
+                durationMs = 9000, restore = restore?.copy(video = recordingOfTheCheck), video = { if (recorded) fakeVideo(it, 1_796_000_000_500L, 1500) else null })
         }
         write("작품상세", RestoreReport(StepStatus.PASSED, null, 2000, 6500, listOf("content_title")), recorded = true)
         write("인물상세", RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name"), screenInstead = listOf("홈", "검색")))
@@ -528,6 +529,12 @@ class SiteTest {
         assertEquals(listOf("홈", "검색"), back.screen)
         assertEquals("NOT_TRIED", readResult(File(day, "검색/_entry")).restore?.status)
         assertNull(readResult(File(day, "캘린더/_entry")).restore, "a result from before the check, or a recording")
+        readResult(File(day, "작품상세/_entry")).let { recorded ->
+            assertEquals("replay.mp4" to 1500L, recorded.video?.let { it.file to it.durationMs }, "the way in's recording ends where its steps do")
+            assertEquals("restore.mp4" to 7000L, recorded.restore?.video?.let { it.file to it.durationMs }, "the check has a recording of its own")
+            assertEquals(200L, recorded.restore?.videoMs, "counted from where its own recording starts")
+        }
+        assertNull(back.video)
 
         SitePages.build(day, day, KO)
         fun waysIn(screen: String) = File(day, "$screen/_screen.html").readText().substringAfter("<h3>들어오는 길").substringBefore("</section>")
@@ -568,12 +575,19 @@ class SiteTest {
         val blocks = listOf("<a class=\"csrc plain\" href=\"../작품상세/_entry.html\"><span class=cgt>진입</span>", "<span class=cgt>프로세스 종료</span>", "<code>adb shell am kill</code>", "<div class=\"conn\" aria-hidden=false><span>최근 앱에서 다시 연다</span></div>", "<h2>복구</h2>", "<span class=kind>복구</span><div class=text><div class=mono>백그라운드에서 종료된 뒤 다시 열어도 이 화면으로 돌아온다</div><div class=meta>+ content_title · 6.5s")
         assertEquals(blocks.map { page.indexOf(it) }.sorted(), blocks.map { page.indexOf(it) }, "in order")
         assertTrue(blocks.all { it in page }, blocks.filterNot { it in page }.toString())
-        assertTrue("\"n\":2,\"no\":1,\"total\":1" in page.substringAfter("const STEPS="), "the player counts it by itself")
-        page.substringAfter("<div class=player").substringBefore("</aside>").let { player ->
-            assertTrue(player.startsWith("><div class=frame><video src="), "not a part of it: ${player.take(80)}")
-            assertTrue(player.indexOf("data-step=1 ") in 0 until player.indexOf("data-step=2 "), player.substringAfter("<span class=segments>").take(300))
+        page.substringAfter("const STEPS=").substringBefore(";const T=").let { steps ->
+            assertTrue("\"n\":2,\"no\":1,\"total\":1" in steps && "\"n\":1," !in steps, "the player has the check and nothing of the way in: $steps")
         }
-        assertTrue("data-step=2 data-video-ms=1500>" in page, "the check's row goes to its own moment of the recording")
+        page.substringAfter("<div class=player").substringBefore("</aside>").let { player ->
+            assertTrue(player.startsWith("><div class=frame><video src=\"_entry/restore.mp4\""), "the check's own recording, whole: ${player.take(80)}")
+            assertTrue("data-step=2 " in player && "data-step=1 " !in player, player.substringAfter("<span class=segments>").take(300))
+            assertTrue("0:00 / 0:07" in player, player.substringAfter("<span class=time>").take(40))
+        }
+        entryPage.substringAfter("<div class=player").substringBefore("</aside>").let { player ->
+            assertTrue(player.startsWith("><div class=frame><video src=\"_entry/replay.mp4\"") && "0:00 / 0:01" in player, "the way in's page plays the way in and stops there: ${player.take(80)}")
+            assertTrue("restore.mp4" !in entryPage)
+        }
+        assertTrue("data-step=2 data-video-ms=200>" in page, "the check's row goes to its own moment of its recording")
         assertTrue(page.indexOf("<div class=cols data-scope><section class=\"steps linked\"><a class=\"csrc plain\"") in 0 until page.indexOf("<aside class=replay>"), "the columns open above the way in's block")
         assertTrue(page.indexOf("<h2>복구</h2>") < page.indexOf("</section><aside class=replay>"), "the check is in the left column, under the kill")
         assertTrue("data-step=1 " !in File(day, "인물상세/_entry.restore.html").readText().substringAfter("<div class=player").substringBefore("</aside>"))
