@@ -88,19 +88,21 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
     val project = SimulProject.find(cwd)
         ?: fail("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
-    project.strayTracesNote()?.let { println("note: $it") }
+    val trees = project.ofEveryForm
+    trees.forEach { tree -> tree.strayTracesNote()?.let { println("note: $it") } }
 
-    val targets = when {
-        options.paths.isNotEmpty() -> options.paths.flatMap { scenariosAt(project, cwd, it, options.stateFilter) }
-            .distinctBy { (md, scenario) -> md.absolutePath to scenario.name }
+    val targetsOfEachTree: List<Pair<SimulProject, List<Pair<File, Scenario>>>> = when {
+        options.paths.isNotEmpty() -> options.paths.flatMap { path -> filesAt(trees, cwd, path).map { (tree, file) -> tree to scenariosAt(tree, cwd, path, file, options.stateFilter) } }
+            .groupBy({ it.first }, { it.second })
+            .map { (tree, found) -> tree to found.flatten().distinctBy { (md, scenario) -> md.absolutePath to scenario.name } }
         options.all || options.tags.isNotEmpty() || options.stateFilter != null ->
-            scenariosSelectedBy(options, project) ?: return EXIT_ERROR
+            trees.map { tree -> tree to (scenariosSelectedBy(options, tree) ?: return EXIT_ERROR) }
         else -> fail("nothing to run: give a scenario path, --tag <tag>, or --all")
     }
-    if (targets.isEmpty()) fail("no scenarios matched")
-    val runs = withEntries(project, targets, mode)
+    val runsOfEachTree = targetsOfEachTree.filter { (_, targets) -> targets.isNotEmpty() }.map { (tree, targets) -> tree to withEntries(tree, targets, mode) }
+    if (runsOfEachTree.isEmpty()) fail("no scenarios matched")
     if (options.dryRun) {
-        runs.forEach { (md, scenario) -> printPlan(project, md, scenario, mode) }
+        for ((tree, runs) in runsOfEachTree) runs.forEach { (md, scenario) -> printPlan(tree, md, scenario, mode) }
         return EXIT_OK
     }
 
@@ -108,7 +110,8 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
     if (mode != RunMode.REPLAY) llm.keyProblem()?.let { fail(it) }
     val atTheTerminal = !options.writesSummary
     if (mode == RunMode.LLM && atTheTerminal) llm.unreachable()?.let { fail(it) }
-    val touchesDevice = mode == RunMode.LLM || runs.any { (md, scenario) -> project.traceFileFor(md, scenario).isFile }
+    val touchesDevice = mode == RunMode.LLM ||
+        runsOfEachTree.any { (tree, runs) -> runs.any { (md, scenario) -> tree.traceFileFor(md, scenario).isFile } }
     if (touchesDevice) DeviceTools.missing()?.let { fail(it) }
     val runsDir = options.runsPath?.let { resolvePath(cwd, it).absoluteFile }
     val batchStart = System.currentTimeMillis()
@@ -119,21 +122,39 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
         fail(e.message ?: "no device")
     }
     val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }
-    val onlyDevice = devices.singleOrNull()
-    if (touchesDevice && onlyDevice != null) project.config.app?.let { app -> onlyDevice.notInstalled(app)?.let { fail(it) } }
+    val tvs = if (touchesDevice) devices.filter { it.isTv() } else emptyList()
+    fun devicesOf(form: Form): List<AdbOps> = when {
+        !touchesDevice -> devices
+        form == Form.TV -> tvs
+        else -> devices - tvs.toSet()
+    }
+    if (devices.size > 1) println("devices: ${devices.size} — ${serials.joinToString(", ")}")
 
     val tally = BatchTally()
-    if (onlyDevice == null) {
-        println("devices: ${devices.size} — ${serials.joinToString(", ")}")
-        runOverDevices(project, runs, devices, mode, llm, options.video, runsDir, thenReplay = options.replayAfterRecording)
-            .forEach(tally::add)
-    } else BatchSession(project, onlyDevice, ::println, runsDir).use { batch ->
-        batch.pin()
-        for ((md, scenario) in runs) {
-            val result = batch.run(md, scenario, mode, llm, options.video)
-            tally.add(result)
-            if (options.replayAfterRecording && result.outcome.passed) {
-                tally.add(batch.run(md, scenario, RunMode.REPLAY, llm, options.video).asVerificationOfRecording())
+    for ((tree, runs) in runsOfEachTree) {
+        val itsDevices = devicesOf(tree.form)
+        val onlyDevice = itsDevices.singleOrNull()
+        when {
+            itsDevices.isEmpty() -> for ((md, scenario) in runs) {
+                val why = "not run — no ${tree.form.device} is attached"
+                println("SKIPPED ${scenario.name}: $why")
+                tally.add(BatchResult(outcomeWithout(tree, md, scenario, OutcomeStatus.SKIPPED, why), null))
+            }
+            onlyDevice == null ->
+                runOverDevices(tree, runs, itsDevices, mode, llm, options.video, runsDir, thenReplay = options.replayAfterRecording)
+                    .forEach(tally::add)
+            else -> {
+                if (touchesDevice) tree.config.app?.let { app -> onlyDevice.notInstalled(app)?.let { fail(it) } }
+                BatchSession(tree, onlyDevice, ::println, runsDir).use { batch ->
+                    batch.pin()
+                    for ((md, scenario) in runs) {
+                        val result = batch.run(md, scenario, mode, llm, options.video)
+                        tally.add(result)
+                        if (options.replayAfterRecording && result.outcome.passed) {
+                            tally.add(batch.run(md, scenario, RunMode.REPLAY, llm, options.video).asVerificationOfRecording())
+                        }
+                    }
+                }
             }
         }
     }
@@ -148,11 +169,16 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
     if (tally.anyFailed) EXIT_FAILED else EXIT_OK
 }
 
-private fun scenariosAt(project: SimulProject, cwd: File, path: String, stateFilter: String?): List<Pair<File, Scenario>> {
-    val file = resolvePath(cwd, path).takeIf { it.isFile }
-        ?: project.fileAt(path).takeIf { it.isFile }
-        ?: path.takeIf { it.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::traceAt)
-        ?: fail("scenario not found: $path")
+private fun filesAt(trees: List<SimulProject>, cwd: File, path: String): List<Pair<SimulProject, File>> {
+    resolvePath(cwd, path).takeIf { it.isFile }?.let { file -> return listOf((trees.firstOrNull { it.owns(file) } ?: trees.first()) to file) }
+    return trees.mapNotNull { tree ->
+        val inTree = tree.inThisTree(path)
+        val file = tree.fileAt(inTree).takeIf { it.isFile } ?: inTree.takeIf { it.endsWith(SimulProject.TRACE_SUFFIX) }?.let(tree::traceAt)
+        file?.let { tree to it }
+    }.ifEmpty { fail("scenario not found: $path") }
+}
+
+private fun scenariosAt(project: SimulProject, cwd: File, path: String, file: File, stateFilter: String?): List<Pair<File, Scenario>> {
     val runOfTrace = file.takeIf { it.name.endsWith(SimulProject.TRACE_SUFFIX) }?.let(project::scenarioOfTrace)
     val md = runOfTrace?.first ?: file
     if (!md.isFile) fail("$path: no scenario beside this trace (${md.name})")
@@ -178,7 +204,7 @@ private inline fun <T> readingScenario(md: File, cwd: File, read: () -> T): T = 
 private fun scenariosSelectedBy(options: RunOptions, project: SimulProject): List<Pair<File, Scenario>>? {
     var someScenarioIsBroken = false
     val all = project.scenarioVariants { md, why ->
-        System.err.println("error: ${project.relOf(md)}: $why")
+        System.err.println("error: ${project.shown(project.relOf(md))}: $why")
         someScenarioIsBroken = true
     }
     if (someScenarioIsBroken) return null
@@ -398,7 +424,7 @@ internal fun executeScenario(
 }
 
 private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, result: ScenarioRunResult, traceFile: File, ops: DeviceOps): ResultJson.Meta {
-    val relPath = project.relOf(md)
+    val relPath = project.shown(project.relOf(md))
     val nameWithoutItsMode = if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name
     val app = project.config.app
     return ResultJson.Meta(
@@ -411,12 +437,12 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
         title = scenario.title ?: nameWithoutItsMode,
         owner = scenario.owner,
         description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
-        mentions = scenario.mentions,
-        screens = project.layoutsFor(project.screenOf(md)),
+        mentions = scenario.mentions.map(project::shownScreen),
+        screens = project.layoutsFor(project.screenOf(md)).mapKeys { (screen, _) -> project.shown(screen) },
         traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
         env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
         traceOs = traceOs(traceFile),
-        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
+        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf)?.let(project::shown), scenario.entryKey?.let(Modes::modeOf)) },
         screenMode = scenario.mode,
         modeData = scenario.modeValues,
         perMode = scenario.perMode,
@@ -444,7 +470,7 @@ object ReportDirs {
         File(reportsDir, "$scenario-${SimpleDateFormat(STAMP).format(Date())}").also { it.mkdirs() }
 
     fun inRuns(runsDir: File, project: SimulProject, md: File, scenario: Scenario): File {
-        val relPath = project.relOf(md)
+        val relPath = project.shown(project.relOf(md))
         val runName = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
         val dir = File(runsDir, listOf(areaOf(relPath), runName).filter { it.isNotEmpty() }.joinToString("/"))
         if (dir.isDirectory) dir.deleteRecursively()

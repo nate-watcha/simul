@@ -4,6 +4,7 @@ import dev.nate.uiagent.cli.Devices
 import dev.nate.uiagent.cli.RunMode
 import dev.nate.uiagent.cli.Scenario
 import dev.nate.uiagent.cli.ScenarioOutcome
+import dev.nate.uiagent.cli.Form
 import dev.nate.uiagent.cli.SimulProject
 import dev.nate.uiagent.cli.outcomeWithout
 import dev.nate.uiagent.cli.runOverDevices
@@ -48,15 +49,17 @@ class SimulTestEngine internal constructor(
         val root = Root(uniqueId, project)
         fun isPointedAt(md: File) = pointedAt.any { md.absoluteFile.startsWith(it) }
 
-        val unreadable = mutableListOf<Pair<File, String>>()
-        val readable = project.scenarioVariants { md, why -> unreadable += md to why }.filter { isPointedAt(it.first) }
-        for ((md, why) in unreadable) if (isPointedAt(md)) {
-            val path = project.relOf(md)
-            root.addChild(UnreadableScenario(uniqueId.append(SEGMENT, path), path, md, why))
-        }
-        for ((md, scenario) in withEntries(project, readable, RunMode.REPLAY)) {
-            val path = scenarioPath(project, md, scenario)
-            root.addChild(ScenarioTest(uniqueId.append(SEGMENT, path), path, md, scenario))
+        for (tree in project.ofEveryForm) {
+            val unreadable = mutableListOf<Pair<File, String>>()
+            val readable = tree.scenarioVariants { md, why -> unreadable += md to why }.filter { isPointedAt(it.first) }
+            for ((md, why) in unreadable) if (isPointedAt(md)) {
+                val path = tree.shown(tree.relOf(md))
+                root.addChild(UnreadableScenario(uniqueId.append(SEGMENT, path), path, md, why))
+            }
+            for ((md, scenario) in withEntries(tree, readable, RunMode.REPLAY)) {
+                val path = scenarioPath(tree, md, scenario)
+                root.addChild(ScenarioTest(uniqueId.append(SEGMENT, path), path, md, scenario, tree))
+            }
         }
         return root
     }
@@ -78,13 +81,17 @@ class SimulTestEngine internal constructor(
         }
         val tests = root.children.filterIsInstance<ScenarioTest>()
         if (root !is Root || tests.isEmpty()) return listener.executionFinished(root, TestExecutionResult.successful())
-        val project = root.project
-        val progress = OncePerTest(listener, tests, project.appRoot)
+        val progress = OncePerTest(listener, tests, root.project.appRoot)
+        val testsOfEachTree = tests.groupBy { it.tree }
+        val reportDirOfTheSuite = suiteReportDir(agpInputs())
         try {
-            val outcomes = runner.run(project, tests.map { it.md to it.scenario }, suiteReportDir(agpInputs()), progress::started, progress::ended)
-            tests.forEachIndexed { i, test ->
-                if (!progress.hasEnded(test)) {
-                    progress.ended(test.md, test.scenario, outcomes.getOrNull(i) ?: outcomeWithout(project, test.md, test.scenario, "CRASH", "not run"))
+            for ((tree, itsTests) in testsOfEachTree) {
+                val reportDir = reportDirOfTheSuite?.let { if (testsOfEachTree.size > 1) File(it, tree.form.moduleDir) else it }
+                val outcomes = runner.run(tree, itsTests.map { it.md to it.scenario }, reportDir, progress::started, progress::ended)
+                itsTests.forEachIndexed { i, test ->
+                    if (!progress.hasEnded(test)) {
+                        progress.ended(test.md, test.scenario, outcomes.getOrNull(i) ?: outcomeWithout(tree, test.md, test.scenario, "CRASH", "not run"))
+                    }
                 }
             }
             listener.executionFinished(root, TestExecutionResult.successful())
@@ -128,7 +135,7 @@ class SimulTestEngine internal constructor(
 
     internal class Root(id: UniqueId, val project: SimulProject) : EngineDescriptor(id, ID)
 
-    internal class ScenarioTest(id: UniqueId, path: String, val md: File, val scenario: Scenario) :
+    internal class ScenarioTest(id: UniqueId, path: String, val md: File, val scenario: Scenario, val tree: SimulProject) :
         AbstractTestDescriptor(id, path, FileSource.from(md)) {
         override fun getType(): TestDescriptor.Type = TestDescriptor.Type.TEST
     }
@@ -206,9 +213,15 @@ class SimulTestEngine internal constructor(
 
             DeviceTools.missing()?.let { error(it) }
             val serials = Devices.forRun(project.config.app)
-            val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }
+            val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }.filter { it.isTv() == (project.form == Form.TV) }
+            if (devices.isEmpty()) return runs.map { (md, scenario) ->
+                outcomeWithout(project, md, scenario, "SKIPPED", "not run — no ${project.form.device} is attached").also {
+                    start(md, scenario)
+                    end(md, scenario, it)
+                }
+            }
             devices.singleOrNull()?.let { onlyDevice -> failIfItCannotRun(onlyDevice, project.config.app) }
-            if (devices.size > 1) println("devices: ${devices.size} — ${serials.joinToString(", ")}")
+            if (devices.size > 1) println("devices: ${devices.size} — ${devices.mapNotNull { it.serial }.joinToString(", ")}")
 
             val reportDir = (suiteReportDir?.emptied() ?: File(project.reportsDir, LocalDateTime.now().format(REPORT_DIR_STAMP))).apply { mkdirs() }
             val mode = RunMode.REPLAY

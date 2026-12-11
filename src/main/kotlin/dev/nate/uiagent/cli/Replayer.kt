@@ -8,6 +8,8 @@ import dev.nate.uiagent.device.syntheticHandle
 
 private const val MAX_DISTANCE_FROM_RECORDED_PX = 200
 
+private const val RECORDED_WITH_A_REMOTE = "the trace was recorded on a TV with a remote; this device is not a TV"
+
 class Replayer(
     private val controller: DeviceController,
     private val log: (String) -> Unit = {},
@@ -58,6 +60,7 @@ class Replayer(
 
     private fun targetIsOnScreen(action: TraceAction): Boolean = when (action.tool) {
         TraceTool.TAP, TraceTool.TYPE -> action.target?.let { ground(it) } != null
+        TraceTool.FOCUS -> action.target?.let { ground(it) } != null || action.args["direction"] != null
         TraceTool.SCROLL, TraceTool.SCROLL_TO_FIND -> resolvesToAScrollable(action.args["scrollable"] ?: "")
         else -> true
     }
@@ -76,9 +79,29 @@ class Replayer(
                     ?: return Broken(index, "cannot re-ground target (${describeMiss(target)})")
                 if (grounded.usedCoords) coordUpdates[index] = grounded.element.center
                 val handle = syntheticHandle(grounded.element)
+                val remote = controller.remote
                 brokenIfRejected(
-                    if (action.tool == TraceTool.TAP) controller.tap(handle) else controller.type(handle, action.text ?: "")
+                    when {
+                        action.tool == TraceTool.TAP -> controller.tap(handle)
+                        remote != null -> remote.type(handle, action.text ?: "")
+                        else -> controller.type(handle, action.text ?: "")
+                    }
                 )
+            }
+            TraceTool.FOCUS -> {
+                val remote = controller.remote ?: return Broken(index, RECORDED_WITH_A_REMOTE)
+                val target = action.target ?: return Broken(index, "trace action has no target")
+                val onScreen = ground(target)
+                val directionToLookIn = action.args["direction"]
+                when {
+                    onScreen != null -> brokenIfRejected(remote.focus(syntheticHandle(onScreen.element)))
+                    directionToLookIn != null && target.label != null -> brokenIfRejected(remote.focus(target.label, directionToLookIn))
+                    else -> Broken(index, "cannot re-ground target (${describeMiss(target)})")
+                }
+            }
+            TraceTool.PRESS -> {
+                val remote = controller.remote ?: return Broken(index, RECORDED_WITH_A_REMOTE)
+                brokenIfRejected(remote.press(action.args["key"] ?: "", action.args["times"] ?: "1"))
             }
             TraceTool.SCROLL -> brokenIfRejected(
                 controller.scroll(action.args["scrollable"] ?: "", action.args["direction"] ?: "")

@@ -306,6 +306,9 @@ class AdbOps(
 
     fun installed(app: String): Boolean = runCatching { pmKnows(app) }.getOrDefault(false)
 
+    fun isTv(): Boolean =
+        runCatching { runProcess(adb("shell", "cmd", "package", "has-feature", LEANBACK_FEATURE)).trim() == "true" }.getOrDefault(false)
+
     fun notInstalled(app: String): String? {
         val known = try {
             pmKnows(app)

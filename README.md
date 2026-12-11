@@ -172,6 +172,9 @@ screen" and it follows the guide. In short:
   screens, a bundle for an issue — goes in the app module (`app/src/simulTest/…`). simul finds those directories by
   itself and reads them all as one tree. Their traces are in the module too, under `src/simulTest/traces/`. `.simul/`
   holds the config and the account snapshots, and the CLI's reports, which are not committed.
+- **A TV is a tree of its own.** The screens an app shows on a TV are under `src/simulTestTv/` of the same modules. simul tells a
+  TV from a phone by itself, sends those scenarios to the TVs that are attached and the others to the phones, and gives the model a
+  focus to move and keys to press instead of taps. In lists and reports they are shown under `TV/`.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.

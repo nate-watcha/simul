@@ -10,10 +10,12 @@ internal object TraceTool {
     const val TYPE = "type"
     const val SCROLL = "scroll"
     const val SCROLL_TO_FIND = "scrollToFind"
+    const val FOCUS = "focus"
+    const val PRESS = "press"
     const val BACK = "back"
     const val WAIT_FOR_CHANGE = "waitForChange"
 
-    val ALL = setOf(TAP, TYPE, SCROLL, SCROLL_TO_FIND, BACK, WAIT_FOR_CHANGE)
+    val ALL = setOf(TAP, TYPE, SCROLL, SCROLL_TO_FIND, BACK, WAIT_FOR_CHANGE, FOCUS, PRESS)
 }
 
 internal val TraceAction.scrolls: Boolean get() = tool == TraceTool.SCROLL || tool == TraceTool.SCROLL_TO_FIND
@@ -53,16 +55,22 @@ class StepRecorder(
         actions += when (tool) {
             TraceTool.TAP -> TraceAction(tool, target = targetOf(resolved, among))
             TraceTool.TYPE -> TraceAction(tool, target = targetOf(resolved, among), text = argsByName["text"])
-            TraceTool.SCROLL, TraceTool.SCROLL_TO_FIND ->
+            TraceTool.FOCUS -> TraceAction(
+                tool,
+                target = if (resolved != null) targetOf(resolved, among) else TraceTarget(resourceId = null, label = argsByName["target"], lastCoords = null),
+                args = argsByName.filterKeys { it == "direction" },
+            )
+            TraceTool.SCROLL, TraceTool.SCROLL_TO_FIND, TraceTool.PRESS ->
                 TraceAction(tool, args = args.associateTo(LinkedHashMap()) { it.first to it.second })
             else -> TraceAction(tool)
         }
     }
 
     private fun markTarget(tool: String, resolved: LogicalElement?, argsByName: Map<String, String>): String? = when (tool) {
-        TraceTool.TAP, TraceTool.TYPE -> resolved?.label ?: resolved?.resourceId ?: argsByName["target"]
+        TraceTool.TAP, TraceTool.TYPE, TraceTool.FOCUS -> resolved?.label ?: resolved?.resourceId ?: argsByName["target"]
         TraceTool.SCROLL, TraceTool.SCROLL_TO_FIND ->
             listOfNotNull(argsByName["scrollable"], argsByName["direction"], argsByName["target"]).joinToString(" ").ifEmpty { null }
+        TraceTool.PRESS -> listOfNotNull(argsByName["key"], argsByName["times"]?.takeIf { it != "1" }?.let { "×$it" }).joinToString(" ").ifEmpty { null }
         else -> null
     }
 

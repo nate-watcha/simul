@@ -16,11 +16,28 @@ val AGENT_COMMIT: String = buildInfo.getProperty("commit", "")
 fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT): String =
     "simul $version" + if (commit.isEmpty()) "" else " ($commit)"
 
-class SimulProject(val appRoot: File) {
+enum class Form(val moduleDir: String, val shownUnder: String, val device: String) {
+    TOUCH("simulTest", "", "phone or tablet"),
+    TV("simulTestTv", "TV/", "TV"),
+}
+
+class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
     val dir = File(appRoot, PROJECT_DIR)
     val reportsDir = File(dir, "reports")
     val statesDir = File(dir, "states")
-    val config: SimulConfig = SimulConfig.load(File(dir, "config.yaml"))
+    val config: SimulConfig = SimulConfig.load(File(dir, "config.yaml")).on(form)
+
+    val onTv: SimulProject by lazy { if (form == Form.TV) this else SimulProject(appRoot, Form.TV) }
+
+    val ofEveryForm: List<SimulProject> get() = listOf(this, onTv).distinct()
+
+    fun owns(file: File): Boolean = roots.any { pathUnder(it, file) != null }
+
+    fun shown(relPath: String): String = form.shownUnder + relPath
+
+    fun shownScreen(key: String): String = if (form.shownUnder.isEmpty()) key else Mentions.norm(form.shownUnder + key)
+
+    fun inThisTree(pathAsShownOrAsWritten: String): String = pathAsShownOrAsWritten.removePrefix(form.shownUnder)
 
     private class ScenarioTrees(val roots: List<File>, val topScreenDirs: Map<String, File>)
 
@@ -48,8 +65,8 @@ class SimulProject(val appRoot: File) {
         val scenariosDir = File(dir, "scenarios")
         if (holdsNoScenario(scenariosDir)) return
         throw ScenariosInProjectDir("${scenariosDir.relativeTo(appRoot).path}/ still holds scenarios, and scenarios are not read from there any more — " +
-            "move each screen to the module that has its code, `<module>/src/$MODULE_DIR/<screen>/` (the app module for what no one module owns), " +
-            "and its traces to `<module>/src/$MODULE_DIR/$MODULE_TRACES/<screen>/`")
+            "move each screen to the module that has its code, `<module>/src/${form.moduleDir}/<screen>/` (the app module for what no one module owns), " +
+            "and its traces to `<module>/src/${form.moduleDir}/$MODULE_TRACES/<screen>/`")
     }
 
     open class Misplaced(message: String) : IllegalArgumentException(message)
@@ -62,7 +79,7 @@ class SimulProject(val appRoot: File) {
             for (d in dir.listFiles { f -> f.isDirectory }.orEmpty().sortedBy { it.name }) {
                 when {
                     d.name.startsWith(".") || d.name == "build" || d.name == "node_modules" -> continue
-                    d.name == "src" -> File(d, MODULE_DIR).takeIf { it.isDirectory }?.let { found += it }
+                    d.name == "src" -> File(d, form.moduleDir).takeIf { it.isDirectory }?.let { found += it }
                     depth < MODULE_SEARCH_DEPTH -> look(d, depth + 1)
                 }
             }
@@ -81,7 +98,7 @@ class SimulProject(val appRoot: File) {
     fun fileAt(rel: String): File {
         roots.map { File(it, rel) }.firstOrNull { it.exists() }?.let { return it }
         val treeOfItsScreen = trees.topScreenDirs[Mentions.norm(rel.substringBefore('/'))]?.parentFile
-        return File(treeOfItsScreen ?: roots.firstOrNull() ?: File(appRoot, "app/src/$MODULE_DIR"), rel)
+        return File(treeOfItsScreen ?: roots.firstOrNull() ?: File(appRoot, "app/src/${form.moduleDir}"), rel)
     }
 
     fun sourceOf(file: File): String = file.absoluteFile.relativeToOrSelf(appRoot.absoluteFile).invariantSeparatorsPath

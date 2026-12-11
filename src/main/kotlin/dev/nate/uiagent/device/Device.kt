@@ -6,6 +6,8 @@ import dev.nate.uiagent.ProcessFailure
 import dev.nate.uiagent.runProcess
 import java.io.IOException
 
+internal const val LEANBACK_FEATURE = "android.software.leanback"
+
 interface Device {
     fun observe(): LogicalLayout
 
@@ -17,6 +19,10 @@ interface Device {
     fun inputText(text: String, resourceId: String?)
     fun keyBack()
     fun sleep(ms: Long)
+
+    val isTv: Boolean get() = false
+
+    fun pressKeys(keycodes: List<String>): Unit = throw UnsupportedOperationException("this device takes no key presses")
 
     fun releaseAutomation() {}
 }
@@ -110,6 +116,12 @@ class AdbDevice(
         input("swipe", "$x1", "$y1", "$x2", "$y2", "$durationMs")
 
     override fun keyBack() = input("keyevent", "KEYCODE_BACK")
+
+    override val isTv: Boolean by lazy {
+        runCatching { run(adbCommand(adbBin, serial, "shell", "cmd", "package", "has-feature", LEANBACK_FEATURE)).trim() == "true" }.getOrDefault(false)
+    }
+
+    override fun pressKeys(keycodes: List<String>) = input("keyevent", *keycodes.toTypedArray())
 
     override fun inputText(text: String, resourceId: String?) {
         val field = resourceId?.let { "id=/^$OPTIONAL_PACKAGE_PREFIX${escapedForSlashDelimitedRegex(it)}$/" } ?: "focused=true"

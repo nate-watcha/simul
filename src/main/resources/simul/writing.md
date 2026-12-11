@@ -43,6 +43,9 @@ name (`Profile/Home/header`), whichever module it is in. Look where the project 
 screen whole — the same top directory in two modules is refused. `traces/` at the top of a `src/simulTest/` is where the runner keeps
 that module's traces, never a screen: when a screen is moved or renamed, the directory of the same path under `traces/` moves with it.
 
+The screens an app shows on a TV are a tree of their own, under `src/simulTestTv/` of the same modules, and their steps move a focus
+and press keys instead of tapping ([tv.md](tv.md)).
+
 ```markdown
 ---
 name: Narrow by query

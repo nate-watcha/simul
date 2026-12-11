@@ -103,6 +103,10 @@ from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries a
 is in. A screen is in one place with everything under it: the same top directory in two modules stops the run with
 both named.
 
+An app that also runs on a TV keeps the TV's screens under `src/simulTestTv/` of the same modules, with `src/simulTestTv/traces/` for
+their traces. They are found the same way and run only on a TV: with no TV attached they are reported as not run, and so are the
+phone's with no phone attached. A job that replays both starts an emulator of each kind.
+
 `<module>/src/simulTest/<screen>/<name>.md` has its trace at
 `<module>/src/simulTest/traces/<screen>/<name>.trace.json`: the scenarios are read and reviewed by people, the traces
 are rewritten by every recording, and the two are kept apart. The traces are committed — `build/` is for what a run

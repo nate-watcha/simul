@@ -19,6 +19,7 @@ internal fun initCommand(args: List<String>, cwd: File): Int = exitCodeOf {
         File(cwd, "$SKILL_DIR/references/replay.md") to packagedResource("replay.md"),
         File(cwd, "$SKILL_DIR/references/setup.md") to packagedResource("setup.md"),
         File(cwd, "$SKILL_DIR/references/config.md") to packagedResource("config.md"),
+        File(cwd, "$SKILL_DIR/references/tv.md") to packagedResource("tv.md"),
     )
     for ((file, content) in scaffold) {
         if (file.exists()) {

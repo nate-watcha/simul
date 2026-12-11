@@ -88,7 +88,19 @@ data class SimulConfig(
     val states: Map<String, String> = emptyMap(),
     val reportText: ReportText = ReportText.En,
     val processDeath: Boolean = true,
+    val tv: OnTv = OnTv(),
 ) {
+    data class OnTv(val display: DisplayProfile? = null, val device: DevicePins = DevicePins.NONE, val context: String? = null)
+
+    fun on(form: Form): SimulConfig = when (form) {
+        Form.TOUCH -> this
+        Form.TV -> copy(
+            display = tv.display,
+            device = tv.device,
+            context = listOfNotNull(context, tv.context).joinToString("\n\n").ifEmpty { null },
+        )
+    }
+
     fun accountState(scenario: Scenario): String? = scenario.precondition?.let(::accountLine)
 
     fun accountLine(state: String): String? = states[state]?.let { "$state — $it" }
@@ -118,6 +130,15 @@ data class SimulConfig(
                     "false" -> false
                     else -> throw IllegalArgumentException("${file.name}: processDeath '$value' — `true` or `false`")
                 },
+                tv = OnTv(
+                    display = DisplayProfile.fromConfig(
+                        MiniYaml.string(y, "tv", "display", "sizeClass"),
+                        MiniYaml.string(y, "tv", "display", "size"),
+                        MiniYaml.string(y, "tv", "display", "density"),
+                    ),
+                    device = DevicePins.parse((y["tv"] as? Map<*, *>)?.get("device"), "${file.name} tv"),
+                    context = MiniYaml.string(y, "tv", "context")?.trim()?.ifEmpty { null },
+                ),
             )
         }
     }
