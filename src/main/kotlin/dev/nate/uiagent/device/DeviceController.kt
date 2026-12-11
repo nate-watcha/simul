@@ -27,6 +27,10 @@ class DeviceController(
 
     var replaying: Boolean = false
 
+    val remote: RemoteController? by lazy { if (device.isTv) RemoteController(this, device) else null }
+
+    internal val lastSeen: LogicalLayout? get() = grounding
+
     val volatileKeys: Set<String> get() = rolling.volatileKeys
 
     val currentElements: List<LogicalElement> get() = grounding?.elements ?: emptyList()
@@ -99,25 +103,40 @@ class DeviceController(
     }
 
     fun type(target: String, text: String): String = traced("type", "target" to target, "text" to text) {
-        val field = when (val r = resolve(target)) {
-            is Resolution.NotFound -> return@traced notFoundMsg(target)
-            is Resolution.Ambiguous -> theOneFieldAmong(r.candidates) ?: return@traced ambiguousMsg(target, r.candidates)
-            is Resolution.Match -> when {
-                "focusable" in r.element.interactions -> r.element
-                else -> fieldOf(r.element) ?: return@traced notAnInputFieldError(r.element)
-            }
+        val field = when (val named = fieldNamed(target)) {
+            is Field.Refused -> return@traced named.why
+            is Field.Found -> named.element
         }
         rememberGrounded(field)
         userTap(field)
+        typeInto(field, text)?.let { whyNot -> return@traced whyNot }
+        "Typed \"$text\" into '${handleOf(field)}'.\n" + settleAndDiff("type $target")
+    }
+
+    internal sealed interface Field {
+        data class Found(val element: LogicalElement) : Field
+        data class Refused(val why: String) : Field
+    }
+
+    internal fun fieldNamed(target: String): Field = when (val r = resolve(target)) {
+        is Resolution.NotFound -> Field.Refused(notFoundMsg(target))
+        is Resolution.Ambiguous -> theOneFieldAmong(r.candidates)?.let(Field::Found) ?: Field.Refused(ambiguousMsg(target, r.candidates))
+        is Resolution.Match -> when {
+            "focusable" in r.element.interactions -> Field.Found(r.element)
+            else -> fieldOf(r.element)?.let(Field::Found) ?: Field.Refused(notAnInputFieldError(r.element))
+        }
+    }
+
+    internal fun typeInto(field: LogicalElement, text: String): String? {
         pause(AFTER_FOCUS_TAP_MS)
-        try {
+        return try {
             val androidResourceId = field.resourceId.takeIf { field.origin == Origin.NATIVE }
             gesture { device.inputText(text, androidResourceId) }
+            null
         } catch (ex: ProcessFailure) {
             val why = ex.stderr.trim().lineSequence().firstOrNull { it.isNotBlank() } ?: "input failed"
-            return@traced "ERROR: could not type into '${handleOf(field)}': $why"
+            "ERROR: could not type into '${handleOf(field)}': $why"
         }
-        "Typed \"$text\" into '${handleOf(field)}'.\n" + settleAndDiff("type $target")
     }
 
     fun scroll(scrollable: String, direction: String): String =
@@ -220,12 +239,14 @@ class DeviceController(
         "Verdict recorded: $answer."
     }
 
-    private fun dump(skipIdleWait: Boolean = false): LogicalLayout =
-        meter.timed(meter::dump) { if (skipIdleWait) device.observeWithoutIdleWait() else device.observe() }
+    private fun dump(skipIdleWait: Boolean = false): LogicalLayout {
+        val layout = meter.timed(meter::dump) { if (skipIdleWait) device.observeWithoutIdleWait() else device.observe() }
+        return if (remote != null) focusedSiblingInScreenOrder(layout) else layout
+    }
 
     private fun pause(ms: Long) = meter.timed(meter::waited) { device.sleep(ms) }
 
-    private fun gesture(act: () -> Unit) {
+    internal fun gesture(act: () -> Unit) {
         settledWithNothingDoneSince = null
         meter.timed(meter::gesture, act)
     }
@@ -233,8 +254,9 @@ class DeviceController(
     private fun swipe(stroke: Stroke, durationMs: Int) =
         gesture { device.swipe(stroke.x1, stroke.y1, stroke.x2, stroke.y2, durationMs) }
 
-    private fun observeSettled(): LogicalLayout {
-        val layout = if (replaying) dumpWithoutSettling() else dumpUntilTwoAlike()
+    internal fun observeSettled(): LogicalLayout {
+        val nextActionStartsFromWhereTheFocusRests = remote != null
+        val layout = if (replaying && !nextActionStartsFromWhereTheFocusRests) dumpWithoutSettling() else dumpUntilTwoAlike()
         grounding = layout
         return layout
     }
@@ -293,8 +315,8 @@ class DeviceController(
         it["settled"] = settled.toString()
     }
 
-    private fun settleAndDiff(action: String): String {
-        val before = grounding ?: return fullLayout()
+    internal fun settleAndDiff(action: String, since: LogicalLayout? = grounding): String {
+        val before = since ?: return fullLayout()
         val after = observeSettled()
         val diff = diffApartFromWhatRolls(before, after)
         val diffIsWebRerenderNoise = (before.hasWeb || after.hasWeb) && !diff.isEmpty
@@ -360,7 +382,7 @@ class DeviceController(
         return Among(resourceId, sharing(resourceId).indexOfFirst { it.id == idCarrier.id })
     }
 
-    private fun rememberGrounded(e: LogicalElement) {
+    internal fun rememberGrounded(e: LogicalElement) {
         groundedByThisTool = Grounded(e, amongOf(e))
     }
 
@@ -438,7 +460,7 @@ class DeviceController(
             "Use scrollToFind to search for it, or layout() to re-observe."
     }
 
-    private fun ambiguousMsg(target: String, candidates: List<LogicalElement>) = buildString {
+    internal fun ambiguousMsg(target: String, candidates: List<LogicalElement>) = buildString {
         append("AMBIGUOUS: ${candidates.size} elements match '$target'. Repeat the action with one of:\n")
         appendHandles(candidates)
     }.trimEnd()
@@ -464,6 +486,11 @@ class DeviceController(
             "no input field with that name is on the current screen."
         else -> "ERROR: '${handleOf(e)}' is not focusable; cannot type into it."
     }
+
+    internal fun alike(a: List<LogicalElement>, b: List<LogicalElement>): Boolean = rolling.alikeApartFromWhatRolls(a, b)
+
+    internal fun toolCall(tool: String, args: List<Pair<String, String>>, body: () -> String): String =
+        traced(tool, *args.toTypedArray(), body = body)
 
     private inline fun traced(tool: String, vararg args: Pair<String, String>, body: () -> String): String {
         trace.event("toolCall") { it["tool"] = tool; it["args"] = args.joinToString("|") { p -> p.second } }

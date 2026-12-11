@@ -53,7 +53,7 @@ class ScenarioSession(
     private val agent: GraphAIAgent<String, String> = GraphAIAgent(
         promptExecutor = executor,
         agentConfig = AIAgentConfig(
-            prompt = prompt("simul", params = SimulLlm.PARAMS) { system(systemPrompt(appContext, accountState, preparation)) },
+            prompt = prompt("simul", params = SimulLlm.PARAMS) { system(systemPrompt(appContext, accountState, preparation, tv = controller.remote != null)) },
             model = model,
             maxAgentIterations = maxTurnsPerStep * GRAPH_NODES_PER_TURN + GRAPH_NODES_AROUND_THE_TURNS,
         ),

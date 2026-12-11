@@ -2,7 +2,10 @@ package dev.nate.uiagent.agent
 
 import ai.koog.agents.core.tools.ToolRegistry
 import dev.nate.uiagent.agent.tools.BackTool
+import dev.nate.uiagent.agent.tools.FocusTool
 import dev.nate.uiagent.agent.tools.LayoutTool
+import dev.nate.uiagent.agent.tools.PressTool
+import dev.nate.uiagent.agent.tools.RemoteTypeTool
 import dev.nate.uiagent.agent.tools.ReportTool
 import dev.nate.uiagent.agent.tools.ScrollToFindTool
 import dev.nate.uiagent.agent.tools.ScrollTool
@@ -11,6 +14,7 @@ import dev.nate.uiagent.agent.tools.ToolContext
 import dev.nate.uiagent.agent.tools.TypeTool
 import dev.nate.uiagent.agent.tools.WaitForChangeTool
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.RemoteController
 
 internal class StepGate {
     var pendingCriterion: String? = null
@@ -29,14 +33,25 @@ internal class StepGate {
 
 internal fun deviceToolRegistry(controller: DeviceController, gate: StepGate, log: TurnLog): ToolRegistry {
     val ctx = ToolContext(controller, gate, log)
-    return ToolRegistry {
-        tool(TapTool(ctx))
-        tool(TypeTool(ctx))
-        tool(ScrollToFindTool(ctx))
-        tool(ScrollTool(ctx))
-        tool(BackTool(ctx))
-        tool(WaitForChangeTool(ctx))
-        tool(LayoutTool(ctx))
-        tool(ReportTool(ctx))
-    }
+    return controller.remote?.let { remoteTools(ctx, it) } ?: touchTools(ctx)
+}
+
+private fun touchTools(ctx: ToolContext) = ToolRegistry {
+    tool(TapTool(ctx))
+    tool(TypeTool(ctx))
+    tool(ScrollToFindTool(ctx))
+    tool(ScrollTool(ctx))
+    tool(BackTool(ctx))
+    tool(WaitForChangeTool(ctx))
+    tool(LayoutTool(ctx))
+    tool(ReportTool(ctx))
+}
+
+private fun remoteTools(ctx: ToolContext, remote: RemoteController) = ToolRegistry {
+    tool(FocusTool(ctx, remote))
+    tool(PressTool(ctx, remote))
+    tool(RemoteTypeTool(ctx, remote))
+    tool(WaitForChangeTool(ctx))
+    tool(LayoutTool(ctx))
+    tool(ReportTool(ctx))
 }
