@@ -14,6 +14,7 @@ import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.device.DevicePins
 import dev.nate.uiagent.device.DeviceSetting
+import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.el
 import dev.nate.uiagent.layout
 import dev.nate.uiagent.tempDir
@@ -757,8 +758,10 @@ class RunnerTest {
         private val fake: FakeOps = FakeOps(),
     ) : DeviceOps by fake {
         val killed = mutableListOf<String>()
-        override fun evictAndReturn(app: String): String? {
+        val broughtBackBy = mutableListOf<WayBack>()
+        override fun evictAndReturn(app: String, back: WayBack): String? {
             killed += app
+            broughtBackBy += back
             shownAfterKill?.let { dev.layout = it }
             return notTried
         }
@@ -800,11 +803,30 @@ class RunnerTest {
 
         assertEquals(StepStatus.PASSED, result.status)
         assertEquals(listOf("com.example"), ops.killed)
+        assertEquals(listOf(WayBack.RECENT_APPS), ops.broughtBackBy)
         assertEquals(StepStatus.PASSED, result.restore?.status, result.restore?.reason)
         assertEquals(listOf("웹툰 홈"), result.restore?.expected, "what the way in's last step was held by")
         assertNull(result.updatedTrace, "nothing of it goes to the trace")
         assertEquals(2, result.steps.size, "nor among the steps")
         assertTrue(log.any { it.trim().startsWith("restore: PASSED") }, log.joinToString("\n"))
+    }
+
+    @Test
+    fun `a TV has no recent apps - the app is brought back by its task, and the result says so`() {
+        val dev = StaticDevice(tabScreen)
+        val ops = KillableApp(dev, shownAfterKill = homeScreen)
+        val log = mutableListOf<String>()
+        val tv = object : Device by dev {
+            override val isTv = true
+            override fun tap(x: Int, y: Int) { dev.layout = homeScreen }
+        }
+
+        val restore = assertNotNull(replayRunner(tv, ops, log = log::add, wayIn = true).run(scenario, goodTrace, RunMode.REPLAY).restore)
+
+        assertEquals(StepStatus.PASSED, restore.status, restore.reason)
+        assertEquals(listOf(WayBack.TASK), ops.broughtBackBy)
+        assertEquals(WayBack.TASK, restore.back)
+        assertTrue(log.any { "its task brought back to the front" in it } && log.none { "recent apps" in it }, log.joinToString("\n"))
     }
 
     @Test

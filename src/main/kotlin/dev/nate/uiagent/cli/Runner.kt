@@ -14,6 +14,7 @@ import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.device.DevicePins
 import dev.nate.uiagent.device.DeviceSettings
 import dev.nate.uiagent.device.SettingChange
+import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.device.computeDiff
 import dev.nate.uiagent.device.elementJson
 import dev.nate.uiagent.secs
@@ -79,6 +80,7 @@ data class RestoreReport(
     val screenshot: String? = null,
     val screenInstead: List<String> = emptyList(),
     val video: VideoInfo? = null,
+    val back: WayBack = WayBack.RECENT_APPS,
 )
 
 data class VideoInfo(val file: File, val startedAtMs: Long, val durationMs: Long?)
@@ -691,8 +693,10 @@ class ScenarioRunner(
     private fun restoreAfterProcessDeath(lastStepOfWayIn: TraceStep, scenarioStartedAtMs: Long, appCrashes: AppCrashes): RestoreReport {
         var startedAt = System.currentTimeMillis()
         val expected = lastStepOfWayIn.evidence + lastStepOfWayIn.stateEvidence.map { it.toString() }
+        val aTvHasNoRecentApps = controller.remote != null
+        val back = if (aTvHasNoRecentApps) WayBack.TASK else WayBack.RECENT_APPS
         fun report(status: StepStatus, reason: String?, missing: List<String> = emptyList(), screenshot: String? = null, screen: List<String> = emptyList()) =
-            RestoreReport(status, reason, startedAt - scenarioStartedAtMs, System.currentTimeMillis() - startedAt, expected, missing, screenshot, screen).also {
+            RestoreReport(status, reason, startedAt - scenarioStartedAtMs, System.currentTimeMillis() - startedAt, expected, missing, screenshot, screen, back = back).also {
                 log("  restore: ${if (status == StepStatus.UNVERIFIABLE) "NOT TRIED" else status.name} (${secs(it.durationMs)})${reason?.let { why -> " — $why" } ?: ""}")
             }
 
@@ -700,9 +704,13 @@ class ScenarioRunner(
         if (expected.isEmpty()) return report(StepStatus.UNVERIFIABLE, "the way in's last step is held by nothing on screen — there is nothing to know the screen by")
         onRestoreCheckStarts()
         startedAt = System.currentTimeMillis()
-        log("  restore: home → killed in the background → back from the recent apps; then ${expected.joinToString(", ")}")
+        val broughtBack = when (back) {
+            WayBack.RECENT_APPS -> "back from the recent apps"
+            WayBack.TASK -> "its task brought back to the front"
+        }
+        log("  restore: home → killed in the background → $broughtBack; then ${expected.joinToString(", ")}")
         try {
-            ops.evictAndReturn(app)?.let { whyNotTried -> return report(StepStatus.UNVERIFIABLE, whyNotTried) }
+            ops.evictAndReturn(app, back)?.let { whyNotTried -> return report(StepStatus.UNVERIFIABLE, whyNotTried) }
             controller.forget()
             return observingFast {
                 val evidenceOnly = lastStepOfWayIn.copy(actions = emptyList())

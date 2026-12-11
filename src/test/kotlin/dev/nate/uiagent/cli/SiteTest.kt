@@ -4,6 +4,7 @@ import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.device.AppCrash
+import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.el
 import dev.nate.uiagent.tempDir
 import java.awt.image.BufferedImage
@@ -549,7 +550,10 @@ class SiteTest {
         write("인물상세", RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name"), screenInstead = listOf("홈", "검색")))
         write("검색", RestoreReport(StepStatus.UNVERIFIABLE, "its process was still running after `am kill` in the background (pid 4448)", 2000, 6000, listOf("search_field")))
         write("캘린더", null)
+        write("TV 설정", RestoreReport(StepStatus.PASSED, null, 2000, 5000, listOf("account_info"), back = WayBack.TASK))
 
+        assertEquals(true, readResult(File(day, "TV 설정/_entry")).restore?.backByTask)
+        assertEquals(false, readResult(File(day, "작품상세/_entry")).restore?.backByTask)
         val back = assertNotNull(readResult(File(day, "인물상세/_entry")).restore)
         assertEquals("FAILED" to listOf("person_name"), back.status to back.missing)
         assertEquals(listOf("홈", "검색"), back.screen)
@@ -587,7 +591,7 @@ class SiteTest {
 
         val home = File(day, "index.html").readText()
         assertTrue("<h1>복구 실패 1</h1>" in home, "every scenario passed and a screen did not come back: that is the run's verdict")
-        assertTrue("확인 7개 중 5개 통과" in home, home.substringAfter("class=gsum>").take(120))
+        assertTrue("확인 9개 중 7개 통과" in home, home.substringAfter("class=gsum>").take(120))
         val todo = home.substringAfter("봐야 할 것").substringBefore("</section>")
         assertTrue("복구 실패</span><a href=\"인물상세/_screen.html" in todo && "화면에 없는 것: person_name" in todo && "인물상세/_entry.restore.html" in todo, todo)
         assertTrue("작품상세" !in todo && "검색" !in todo, "a screen that came back, and one where it was not tried, are not there to look at")
@@ -601,6 +605,10 @@ class SiteTest {
         val blocks = listOf("<a class=\"csrc plain\" href=\"../작품상세/_entry.html\"><span class=cgt>진입</span>", "<span class=cgt>프로세스 종료</span>", "<code>adb shell am kill</code>", "<div class=\"conn\" aria-hidden=false><span>최근 앱에서 다시 연다</span></div>", "<h2>복구</h2>", "<span class=kind>복구</span><div class=text><div class=mono>백그라운드에서 종료된 뒤 다시 열어도 이 화면으로 돌아온다</div><div class=meta>+ content_title · 6.5s")
         assertEquals(blocks.map { page.indexOf(it) }.sorted(), blocks.map { page.indexOf(it) }, "in order")
         assertTrue(blocks.all { it in page }, blocks.filterNot { it in page }.toString())
+        File(day, "TV 설정/_entry.restore.html").readText().let { byTask ->
+            assertTrue("<span>태스크를 다시 앞으로 불러온다</span>" in byTask, byTask.substringAfter("am kill").take(400))
+            assertTrue("최근 앱" !in byTask, "a TV has no recent apps")
+        }
         page.substringAfter("const STEPS=").substringBefore(";const T=").let { steps ->
             assertTrue("\"n\":2,\"no\":1,\"total\":1" in steps && "\"n\":1," !in steps, "the player has the check and nothing of the way in: $steps")
         }

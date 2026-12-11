@@ -9,6 +9,8 @@ import java.io.File
 
 const val GUEST_STATE = "guest"
 
+enum class WayBack { RECENT_APPS, TASK }
+
 interface DeviceOps {
     val serial: String? get() = null
 
@@ -16,7 +18,7 @@ interface DeviceOps {
 
     fun reopen(app: String?, launch: Boolean, deeplink: String?): String?
 
-    fun evictAndReturn(app: String): String? = "this device cannot be asked to"
+    fun evictAndReturn(app: String, back: WayBack = WayBack.RECENT_APPS): String? = "this device cannot be asked to"
 
     val setupPhases: List<Pair<String, Long>> get() = emptyList()
 
@@ -172,18 +174,20 @@ class AdbOps(
         }
     }
 
-    override fun evictAndReturn(app: String): String? {
+    override fun evictAndReturn(app: String, back: WayBack): String? {
         val pidsBefore = pids(app)
         if (pidsBefore.isEmpty()) return "the app is not running"
         val taskWhileInFront = resumedTask(resumedActivityLines(), app)
+        if (back == WayBack.TASK && taskWhileInFront == null) return "the app's task was not found, and its task is the only way back on this device"
         key("KEYCODE_HOME")
         val killed = killInBackground(app, pidsBefore)
-        key("KEYCODE_APP_SWITCH")
-        Thread.sleep(RECENTS_OPEN_MS)
-        key("KEYCODE_APP_SWITCH")
-        val front = cameBackToFront(app, taskWhileInFront)
+        val front = when (back) {
+            WayBack.RECENT_APPS -> cameBackFromRecentApps(app, taskWhileInFront)
+            WayBack.TASK -> cameBackByTask(app, checkNotNull(taskWhileInFront))
+        }
         return when {
             !killed -> "its process was still running after `am kill` in the background (pid ${pidsBefore.joinToString(" ")}) — something keeps it out of the background, a foreground service for one"
+            !front && back == WayBack.TASK -> "the app did not come back to the front when its task was asked for (`am task focus $taskWhileInFront`)"
             !front -> "the app did not come back to the front from the recent apps" +
                 if (taskWhileInFront != null) ", nor when its task was asked for (`am task focus $taskWhileInFront`)" else ""
             else -> null
@@ -201,13 +205,25 @@ class AdbOps(
         }
     }
 
-    private fun cameBackToFront(app: String, task: Int?): Boolean {
+    private fun cameBackFromRecentApps(app: String, task: Int?): Boolean {
+        key("KEYCODE_APP_SWITCH")
+        Thread.sleep(RECENTS_OPEN_MS)
+        key("KEYCODE_APP_SWITCH")
         val backBy = System.currentTimeMillis() + BACK_IN_FRONT_TIMEOUT_MS
         if (task == null) return inFrontBy(app, backBy)
         if (inFrontBy(app, System.currentTimeMillis() + RECENTS_RETURN_MS)) return true
+        focusTask(task)
+        return inFrontBy(app, backBy)
+    }
+
+    private fun cameBackByTask(app: String, task: Int): Boolean {
+        focusTask(task)
+        return inFrontBy(app, System.currentTimeMillis() + BACK_IN_FRONT_TIMEOUT_MS)
+    }
+
+    private fun focusTask(task: Int) {
         // am task focus is not in `am help`; an OS without it answers with an error.
         runCatching { runProcess(adb("shell", "am", "task", "focus", task.toString())) }
-        return inFrontBy(app, backBy)
     }
 
     private fun inFrontBy(app: String, deadline: Long): Boolean {
