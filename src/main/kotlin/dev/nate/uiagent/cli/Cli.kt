@@ -109,12 +109,13 @@ internal fun saveAppState(project: SimulProject, name: String): Result<File> {
 private fun listCommand(cwd: File): Int = exitCodeOf {
     val project = projectFrom(cwd)
     project.versionWarning()?.let { println(it) }
-    if (project.scenarios().isEmpty()) println(NO_SCENARIOS) else printScenarios(project)
+    val treesWithScenarios = project.ofEveryForm.filter { it.scenarios().isNotEmpty() }
+    if (treesWithScenarios.isEmpty()) println(NO_SCENARIOS) else treesWithScenarios.forEach(::printScenarios)
     EXIT_OK
 }
 
 private fun printScenarios(project: SimulProject) {
-    for ((md, scenario) in project.scenarioVariants { file, why -> println("${project.relOf(file)}  ERROR: $why") }) {
+    for ((md, scenario) in project.scenarioVariants { file, why -> println("${project.shown(project.relOf(file))}  ERROR: $why") }) {
         val tags = if (scenario.tags.isEmpty()) "" else "  tags=${scenario.tags.joinToString(",")}"
         val trace = project.traceState(md, scenario).name.lowercase()
         println("${scenarioPath(project, md, scenario)}  steps=${scenario.steps.size}  trace=$trace$tags")

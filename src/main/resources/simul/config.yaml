@@ -32,3 +32,6 @@ display:
 #     secure.credential_service_primary: ""
 #     secure.autofill_service: null              # null = `settings delete` (key unset)
 #     secure.immersive_mode_confirmations: confirmed
+# tv:                # an app that also runs on a TV: its scenarios are under src/simulTestTv/ and run only on a TV.
+#   context: |       # `display` and `device` above are the phone's and are never applied to a TV; what the TV needs is here
+#     Used with a remote.

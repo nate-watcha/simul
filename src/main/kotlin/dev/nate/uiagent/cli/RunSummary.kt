@@ -82,7 +82,7 @@ private const val SCENARIO_SUFFIX = ".md"
 private const val RUN_SEPARATOR = "@"
 
 fun scenarioPath(project: SimulProject, md: File, scenario: Scenario): String =
-    project.relOf(md) + (scenario.run?.let { "$RUN_SEPARATOR$it" } ?: "")
+    project.shown(project.relOf(md)) + (scenario.run?.let { "$RUN_SEPARATOR$it" } ?: "")
 
 fun traceRelPath(path: String): String {
     val runMark = SCENARIO_SUFFIX + RUN_SEPARATOR

@@ -88,6 +88,7 @@ Only the scenarios written or changed are run. Running all of them takes long: a
 | [replay.md](references/replay.md) | The trace and its evidence, how to run, reading a result, what to fix | Before running, and when a run fails or only the replay breaks |
 | [setup.md](references/setup.md) | The assumed state (snapshots), the way in (launch, deeplink) | When writing `setup` |
 | [config.md](references/config.md) | Device settings, the app's language, the network, what an account is | When the environment does not fit the scenario |
+| [tv.md](references/tv.md) | Scenarios of the screens a TV shows: where they live, focus and keys instead of touch, the `tv:` settings | When the screen is used with a remote |
 
 ## Checks after writing
 

@@ -72,4 +72,6 @@ starts out taking that for normal and passes even when the app is wrong. An expe
 `processDeath: false` turns off the check that a screen comes back after the app is killed in the background. It is on by default and runs
 when a screen's `_entry.md` is replayed.
 
+`display` and `device` describe the phone. An app that also runs on a TV writes what the TV needs under `tv:` ([tv.md](tv.md), "Settings").
+
 `agentVersion`, `app` and `llm` are left as `simul init` made them.
