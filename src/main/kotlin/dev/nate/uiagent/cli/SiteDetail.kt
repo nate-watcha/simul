@@ -169,7 +169,7 @@ private fun SiteKit.renderRestore(row: Site.Row, restore: ResultJson.Restore, ap
     sb.append("<span class=css><code>adb shell am kill</code> · ${tx.processKillNote}</span>")
     if (!tried) sb.append("<span class=reason>${restoreNotTried(restore.reason)}</span>")
     sb.append("</span></div>")
-    connector(sb, tx.reopenFromRecents, dashed = !tried)
+    connector(sb, if (restore.backByTask) tx.reopenByTask else tx.reopenFromRecents, dashed = !tried)
     sb.append("<h2>${tx.kindRestore}</h2>")
     stepRows(sb, t, listOf(checkStep), cardsOf(t), interactive = tried)
     sb.append("</section>")

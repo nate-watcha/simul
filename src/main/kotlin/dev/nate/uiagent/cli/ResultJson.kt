@@ -5,6 +5,7 @@ import dev.nate.uiagent.agent.llmFromJson
 import dev.nate.uiagent.agent.llmJson
 import dev.nate.uiagent.arr
 import dev.nate.uiagent.bool
+import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.int
 import dev.nate.uiagent.json
 import dev.nate.uiagent.long
@@ -148,6 +149,7 @@ object ResultJson {
         val clock = RunClock(runStartedAtMs, restore.video?.startedAtMs)
         put("status", if (restore.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else restore.status.name)
         restore.reason?.let { put("reason", it) }
+        if (restore.back == WayBack.TASK) put("back", Restore.BACK_BY_TASK)
         put("started_ms", restore.startedMs)
         put("duration_ms", restore.durationMs)
         put("video_ms", clock.videoMs(clock.epochOf(restore.startedMs)))
@@ -278,10 +280,12 @@ object ResultJson {
         val screenshot: String? = null, val screen: List<String> = emptyList(),
         val startedMs: Long = 0,
         val video: Video? = null,
+        val backByTask: Boolean = false,
     ) {
         val failed get() = status == FAILED
         companion object {
             const val NOT_TRIED = "NOT_TRIED"
+            const val BACK_BY_TASK = "task"
             const val STEP_MODE = "restore"
         }
     }
@@ -442,6 +446,7 @@ object ResultJson {
         screen = o.strList("screen"),
         startedMs = o.long("started_ms") ?: 0,
         video = readVideo(o),
+        backByTask = o.str("back") == Restore.BACK_BY_TASK,
     )
 
     private fun readVideo(o: JsonObject): Video? = o.obj("video")?.let { v -> v.str("file")?.let { Video(it, v.long("duration_ms")) } }

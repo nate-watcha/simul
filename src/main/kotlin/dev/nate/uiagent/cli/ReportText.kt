@@ -89,6 +89,7 @@ sealed class ReportText(
     abstract val processKillLine: String
     abstract val processKillNote: String
     abstract val reopenFromRecents: String
+    abstract val reopenByTask: String
     abstract val entrySteps: String
     abstract fun openThen(address: String, moves: String): String
     abstract val changes: String
@@ -264,6 +265,7 @@ sealed class ReportText(
         override val processKillLine = "The app is sent home and its process is killed in the background"
         override val processKillNote = "as the system does when it wants the memory — the task and what the app saved of its state are all that is left"
         override val reopenFromRecents = "reopened from the recent apps"
+        override val reopenByTask = "its task is brought back to the front"
         override val entrySteps = "the way in"
         override fun openThen(address: String, moves: String) = "open $address, then $moves"
         override val changes = "Change checks"
@@ -434,6 +436,7 @@ sealed class ReportText(
         override val processKillLine = "앱을 홈으로 내보내고 백그라운드에서 프로세스를 종료한다"
         override val processKillNote = "시스템이 메모리가 모자라 앱을 종료할 때와 같다 — 태스크와 앱이 저장해 둔 상태만 남는다"
         override val reopenFromRecents = "최근 앱에서 다시 연다"
+        override val reopenByTask = "태스크를 다시 앞으로 불러온다"
         override val entrySteps = "진입 스텝·영상"
         override fun openThen(address: String, moves: String) = "$address 를 열고 $moves"
         override val changes = "변경 확인"
