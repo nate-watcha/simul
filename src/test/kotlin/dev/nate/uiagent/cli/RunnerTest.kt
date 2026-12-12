@@ -2,6 +2,7 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.FakeDevice
+import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.LogicalLayout
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.ProcessTimeout
@@ -415,6 +416,28 @@ class RunnerTest {
         val stillReadsUnfollow = replayRunner(FakeDevice(screen("Unfollow", "3.5")))
         assertEquals(StepStatus.FAILED, stillReadsUnfollow.run(unfollow, trace = trace, mode = RunMode.REPLAY).status)
         assertEquals(StepStatus.PASSED, replayRunner(unfollowThenFollow()).run(unfollow, trace = trace, mode = RunMode.REPLAY).status)
+    }
+
+    @Test
+    fun `a pointed element that was there before the step is held by its own id, one with no id by the nearest id around it — not by what wraps the screen`() {
+        fun ranking(vararg inTheList: LogicalElement) = layout(
+            el(null, resourceId = "refresh_layout", id = 0, center = Point(360, 700)),
+            el(null, resourceId = "ranking_list", interactions = listOf("scrollable"), id = 1, center = Point(360, 700), parentId = 0),
+            *inTheList,
+        )
+        val cell = el(null, resourceId = "ranking_item", id = 2, center = Point(360, 420), parentId = 1)
+        val title = el("Dune", id = 3, center = Point(400, 420), parentId = 2)
+        val withRankNumbers = ranking(cell, title, el("1", resourceId = "ranking_number", id = 4, center = Point(60, 420), parentId = 2))
+        val look = Scenario("r", emptyList(), null, listOf("Verify the first film shows its rank and its title"))
+
+        val h = Harness(FakeDevice(withRankNumbers)) { _, _ -> OK }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "ranking_number"), lineOf(numbered, "Dune")) }
+        val trace = assertNotNull(h.runner.run(look, trace = null, mode = RunMode.LLM).updatedTrace)
+        assertEquals(listOf("ranking_number", "ranking_item"), trace.steps[0].evidence)
+
+        assertEquals(StepStatus.PASSED, replayRunner(FakeDevice(withRankNumbers)).run(look, trace = trace, mode = RunMode.REPLAY).status)
+        val listStillThereWithoutRankNumbers = replayRunner(FakeDevice(ranking(cell, title)))
+        assertEquals(StepStatus.FAILED, listStillThereWithoutRankNumbers.run(look, trace = trace, mode = RunMode.REPLAY).status)
     }
 
     @Test

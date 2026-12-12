@@ -124,8 +124,8 @@ internal fun replayEvidenceOf(
     val wordsItCameToRead = pointed.label?.takeIf { words -> pointed.resourceId != null && screenBefore.none { it.label == words } }
     if (wordsItCameToRead != null) return listOf(because(wordsItCameToRead, pointed))
 
-    val outermost = idsAroundInnermostFirst.lastOrNull() ?: pointed.label?.let { it to pointed }
-    return listOfNotNull(outermost?.let { (name, element) -> because(name, element) })
+    val ownIdOrNearestAround = idsAroundInnermostFirst.firstOrNull() ?: pointed.label?.let { it to pointed }
+    return listOfNotNull(ownIdOrNearestAround?.let { (name, element) -> because(name, element) })
 }
 
 internal fun PointedElement.asStateEvidence(): StateEvidence? =

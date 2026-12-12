@@ -18,14 +18,15 @@ stops the video with the element outlined: what is drawn there is what a replay 
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again);
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
   - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words;
-  - else the outermost resourceId around it, and its own label only when there is no id there.
+  - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
+    when it has none, and its own label only when there is no id there.
 
   A step that scrolled keeps to its quoted scroll target: where a scroll stops differs every time.
 
 **Evidence is only as good as the app's ids.** A resourceId (a Compose `testTag`, a view id) names a view whatever it shows, so evidence
-written down as an id says which view the step brought and holds on another day's data: a rating in a list cell becomes the list's id.
-Without an id the evidence is words as they read (a count, a title), and a replay breaks on the day they read otherwise; for an element
-with no name it is nothing. Putting testTags in the app is part of writing the scenario, not something to ask for afterwards.
+written down as an id says which view the step brought and holds on another day's data: a rating with no id of its own becomes the id
+of the cell it is in, or of the list. Without an id the evidence is words as they read (a count, a title), and a replay breaks on the
+day they read otherwise; for an element with no name it is nothing. Putting testTags in the app is part of writing the scenario, not something to ask for afterwards.
 
 When writing, it follows that:
 
