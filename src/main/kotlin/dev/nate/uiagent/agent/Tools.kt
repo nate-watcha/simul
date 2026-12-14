@@ -12,7 +12,6 @@ import dev.nate.uiagent.agent.tools.ScrollTool
 import dev.nate.uiagent.agent.tools.TapTool
 import dev.nate.uiagent.agent.tools.ToolContext
 import dev.nate.uiagent.agent.tools.TypeTool
-import dev.nate.uiagent.agent.tools.WaitForChangeTool
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.RemoteController
 
@@ -42,7 +41,6 @@ private fun touchTools(ctx: ToolContext) = ToolRegistry {
     tool(ScrollToFindTool(ctx))
     tool(ScrollTool(ctx))
     tool(BackTool(ctx))
-    tool(WaitForChangeTool(ctx))
     tool(LayoutTool(ctx))
     tool(ReportTool(ctx))
 }
@@ -51,7 +49,6 @@ private fun remoteTools(ctx: ToolContext, remote: RemoteController) = ToolRegist
     tool(FocusTool(ctx, remote))
     tool(PressTool(ctx, remote))
     tool(RemoteTypeTool(ctx, remote))
-    tool(WaitForChangeTool(ctx))
     tool(LayoutTool(ctx))
     tool(ReportTool(ctx))
 }
