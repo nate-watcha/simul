@@ -28,8 +28,6 @@ import org.junit.platform.engine.support.descriptor.EngineDescriptor
 import org.junit.platform.engine.support.descriptor.FileSource
 import org.opentest4j.TestAbortedException
 import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 class SimulTestEngine internal constructor(
@@ -86,7 +84,7 @@ class SimulTestEngine internal constructor(
         val reportDirOfTheSuite = suiteReportDir(agpInputs())
         try {
             for ((tree, itsTests) in testsOfEachTree) {
-                val reportDir = reportDirOfTheSuite?.let { if (testsOfEachTree.size > 1) File(it, tree.form.moduleDir) else it }
+                val reportDir = reportDirOfTheSuite?.let { if (testsOfEachTree.size > 1) File(it, tree.form.reportName) else it }
                 val outcomes = runner.run(tree, itsTests.map { it.md to it.scenario }, reportDir, progress::started, progress::ended)
                 itsTests.forEachIndexed { i, test ->
                     if (!progress.hasEnded(test)) {
@@ -192,8 +190,6 @@ class SimulTestEngine internal constructor(
     }
 
     internal object OnDevices : Runner {
-        private val REPORT_DIR_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
-
         override fun run(
             project: SimulProject,
             runs: List<Pair<File, Scenario>>,
@@ -223,7 +219,7 @@ class SimulTestEngine internal constructor(
             devices.singleOrNull()?.let { onlyDevice -> failIfItCannotRun(onlyDevice, project.config.app) }
             if (devices.size > 1) println("devices: ${devices.size} — ${devices.mapNotNull { it.serial }.joinToString(", ")}")
 
-            val reportDir = (suiteReportDir?.emptied() ?: File(project.reportsDir, LocalDateTime.now().format(REPORT_DIR_STAMP))).apply { mkdirs() }
+            val reportDir = (suiteReportDir ?: project.reportDir).emptied().apply { mkdirs() }
             val mode = RunMode.REPLAY
             val llm = project.config.llm
             val began = System.currentTimeMillis()

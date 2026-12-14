@@ -78,7 +78,7 @@ as many times as there are.
 **Only the scenarios written or changed are run.** Do not run all the scenarios on your own. It takes long, so even when you want to check
 everything while wrapping up, or changed the app and worry about other scenarios, ask first whether to run them.
 
-When it fails, look in `<dir>` (`.simul/reports/<name>-<stamp>/`):
+When it fails, look in `<dir>` (`build/reports/simul/runs/mobile/<name>-<stamp>/`; a TV scenario's is under `runs/tv/`):
 
 - `result.json` — `status`, `reason` (the reason the model wrote, in a line) and `evidence_expected`/`evidence_found` of `steps[]`. Which
   step it stopped at and what the model saw ends here. A replay's `reason` of `replay broken: evidence not on screen: …` means that what was

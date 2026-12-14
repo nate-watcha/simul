@@ -40,7 +40,7 @@ internal fun initCommand(args: List<String>, cwd: File): Int = exitCodeOf {
              (the guide is .claude/skills/simul-scenarios/SKILL.md — a coding agent in this repo reads it by itself)
           3. simul run <screen>/<name>.md --mode both   record it with the model, then replay the recording without it
           4. commit the scenario and its trace: <module>/src/simulTest/traces/<screen>/<name>.trace.json
-          5. simul report                               every scenario: record → replay → .simul/reports/<stamp>/index.html
+          5. simul report                               every scenario: record → replay → build/reports/simul/mobile/index.html
         """.trimIndent()
     )
     0

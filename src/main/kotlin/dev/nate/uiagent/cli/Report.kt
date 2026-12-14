@@ -1,14 +1,14 @@
 package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.agent.LlmStats
+import dev.nate.uiagent.device.AdbOps
+import dev.nate.uiagent.device.DeviceTools
 import dev.nate.uiagent.humanDuration
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 private const val DEFAULT_TITLE = "simul report"
 private const val SCENARIO_SUFFIX = ".md"
@@ -99,11 +99,32 @@ private fun looksQuotedByGit(arg: String): Boolean = arg.length > 1 && arg.start
 
 private fun recordReplayAndReport(cwd: File, scenarios: List<String>, record: Boolean): Int {
     val project = projectFrom(cwd)
-    val dir = File(project.reportsDir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")))
+    val askedOfEachTree = pathsOfEachTree(project, cwd, scenarios)
+    if (askedOfEachTree.isEmpty()) fail("no scenarios to report — they are read from `<module>/src/${Form.TOUCH.moduleDir}/` and `<module>/src/${Form.TV.moduleDir}/`")
+    DeviceTools.missing()?.let { fail(it) }
+    val serials = try {
+        Devices.forRun(project.config.app)
+    } catch (e: IllegalStateException) {
+        fail(e.message ?: "no device")
+    }
+    val formsAttached = serials.map { formOf(AdbOps(statesDir = project.statesDir, serial = it)) }.toSet()
+    val (reported, leftOut) = askedOfEachTree.entries.partition { (tree, _) -> tree.form in formsAttached }
+    for ((tree, _) in leftOut) println("${tree.form.reportName}: not run — no ${tree.form.device} is attached, and no report is written for it")
+    if (reported.isEmpty()) return EXIT_ERROR
+    val exitCodes = reported.map { (tree, asked) ->
+        if (reported.size > 1) println("══ ${tree.form.reportName}: the scenarios of a ${tree.form.device} ══")
+        reportOfOneForm(tree, cwd, asked, record).also { if (reported.size > 1) println() }
+    }
+    return exitCodes.firstOrNull { it != EXIT_OK } ?: EXIT_OK
+}
+
+private fun reportOfOneForm(tree: SimulProject, cwd: File, scenarios: List<String>, record: Boolean): Int {
+    val dir = tree.reportDir
+    dir.deleteRecursively()
     dir.mkdirs()
     val scope = scenarios.ifEmpty { listOf("--all") }
     val what = if (scenarios.isEmpty()) "every scenario" else scenarios.joinToString(", ")
-    fun exitCodeOfPhase(name: String, args: List<String>): Int = runCatching { runCommand(scope + args, cwd) }.getOrElse { e ->
+    fun exitCodeOfPhase(name: String, args: List<String>): Int = runCatching { runCommand(scope + args, cwd, only = tree.form) }.getOrElse { e ->
         System.err.println("error: the $name run died: $e")
         e.printStackTrace()
         EXIT_FAILED

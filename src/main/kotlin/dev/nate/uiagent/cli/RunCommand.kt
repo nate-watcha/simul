@@ -81,14 +81,14 @@ private class BatchTally {
     }
 }
 
-internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
+internal fun runCommand(args: List<String>, cwd: File, only: Form? = null): Int = exitCodeOf {
     val options = RunOptions().apply { parse(args) }
     val mode = options.mode
 
     val project = SimulProject.find(cwd)
         ?: fail("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
-    val trees = project.ofEveryForm
+    val trees = project.ofEveryForm.filter { only == null || it.form == only }
     trees.forEach { tree -> tree.strayTracesNote()?.let { println("note: $it") } }
 
     val targetsOfEachTree: List<Pair<SimulProject, List<Pair<File, Scenario>>>> = when {
@@ -122,18 +122,18 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
         fail(e.message ?: "no device")
     }
     val devices = serials.map { AdbOps(statesDir = project.statesDir, serial = it) }
-    val tvs = if (touchesDevice) devices.filter { it.isTv() } else emptyList()
-    fun devicesOf(form: Form): List<AdbOps> = when {
-        !touchesDevice -> devices
-        form == Form.TV -> tvs
-        else -> devices - tvs.toSet()
-    }
+    val devicesOfEachForm = if (touchesDevice) devices.groupBy(::formOf) else emptyMap()
+    fun devicesOf(form: Form): List<AdbOps> = if (touchesDevice) devicesOfEachForm[form].orEmpty() else devices
     if (devices.size > 1) println("devices: ${devices.size} — ${serials.joinToString(", ")}")
+    val aReportHoldsOneForm = runsOfEachTree.size > 1
+    fun runsDirOf(tree: SimulProject): File? = runsDir?.let { if (aReportHoldsOneForm) File(it, tree.form.reportName) else it }
 
     val tally = BatchTally()
+    val outcomesOfEachTree = mutableListOf<Pair<SimulProject, List<ScenarioOutcome>>>()
     for ((tree, runs) in runsOfEachTree) {
         val itsDevices = devicesOf(tree.form)
         val onlyDevice = itsDevices.singleOrNull()
+        val outcomesBefore = tally.outcomes.size
         when {
             itsDevices.isEmpty() -> for ((md, scenario) in runs) {
                 val why = "not run — no ${tree.form.device} is attached"
@@ -141,11 +141,11 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
                 tally.add(BatchResult(outcomeWithout(tree, md, scenario, OutcomeStatus.SKIPPED, why), null))
             }
             onlyDevice == null ->
-                runOverDevices(tree, runs, itsDevices, mode, llm, options.video, runsDir, thenReplay = options.replayAfterRecording)
+                runOverDevices(tree, runs, itsDevices, mode, llm, options.video, runsDirOf(tree), thenReplay = options.replayAfterRecording)
                     .forEach(tally::add)
             else -> {
                 if (touchesDevice) tree.config.app?.let { app -> onlyDevice.notInstalled(app)?.let { fail(it) } }
-                BatchSession(tree, onlyDevice, ::println, runsDir).use { batch ->
+                BatchSession(tree, onlyDevice, ::println, runsDirOf(tree)).use { batch ->
                     batch.pin()
                     for ((md, scenario) in runs) {
                         val result = batch.run(md, scenario, mode, llm, options.video)
@@ -157,17 +157,34 @@ internal fun runCommand(args: List<String>, cwd: File): Int = exitCodeOf {
                 }
             }
         }
+        outcomesOfEachTree += tree to tally.outcomes.drop(outcomesBefore)
     }
 
     if (!tally.anyRan) println("warning: no scenario was executed (all skipped)")
     if (tally.outcomes.size > 1) recap(tally.outcomes).forEach(::println)
     if (tally.results.size > 1) println(batchTimeLine(System.currentTimeMillis() - batchStart, tally.results, devices.size))
-    if (options.writesSummary) {
-        val summary = summaryOf(project, options.label ?: mode.name.lowercase(), mode, batchStart, tally.outcomes, devices)
-        writeSummary(summary, project, cwd, mode, options.summaryPath, runsDir)
+    val label = options.label ?: mode.name.lowercase()
+    fun shown(file: File) = file.relativeToOrSelf(cwd).path.let { if (it.startsWith("..")) file.absolutePath else it }
+    options.summaryPath?.let { path ->
+        val ofOneForm = trees.singleOrNull()?.takeIf { only != null }
+        val whole = summaryOf(ofOneForm ?: project, label, mode, batchStart, tally.outcomes, ofOneForm?.let { devicesOf(it.form) }.orEmpty().ifEmpty { devices })
+        val file = resolvePath(cwd, path)
+        RunSummaryJson.write(ofOneForm?.let(whole::asWrittenIn) ?: whole, file)
+        println("summary: ${shown(file)} ${passedLine(tally.outcomes)}")
+    }
+    if (runsDir != null) for ((tree, outcomes) in outcomesOfEachTree) {
+        val dir = checkNotNull(runsDirOf(tree))
+        println("runs: ${shown(dir)} ${passedLine(outcomes)}")
+        writeRuns(tree, dir, summaryOf(tree, label, mode, batchStart, outcomes, devicesOf(tree.form).ifEmpty { devices }), mode, ::shown)
     }
     if (tally.anyFailed) EXIT_FAILED else EXIT_OK
 }
+
+internal fun formOf(device: AdbOps): Form = if (device.isTv()) Form.TV else Form.TOUCH
+
+internal fun pathsOfEachTree(project: SimulProject, cwd: File, paths: List<String>): Map<SimulProject, List<String>> =
+    if (paths.isEmpty()) project.ofEveryForm.filter { it.scenarios().isNotEmpty() }.associateWith { emptyList() }
+    else paths.flatMap { path -> filesAt(project.ofEveryForm, cwd, path).map { (tree, _) -> tree to path } }.groupBy({ it.first }, { it.second })
 
 private fun filesAt(trees: List<SimulProject>, cwd: File, path: String): List<Pair<SimulProject, File>> {
     resolvePath(cwd, path).takeIf { it.isFile }?.let { file -> return listOf((trees.firstOrNull { it.owns(file) } ?: trees.first()) to file) }
@@ -253,22 +270,13 @@ private fun batchTimeLine(wallMs: Long, results: List<ScenarioRunResult>, device
     return "wall ${humanDuration(wallMs)} on $deviceCount devices — device " + timeLine(timeOnDevicesMs, results, ::humanDuration)
 }
 
-private fun writeSummary(summary: RunSummary, project: SimulProject, cwd: File, mode: RunMode, summaryPath: String?, runsDir: File?) {
-    val outcomes = summary.scenarios
+private fun passedLine(outcomes: List<ScenarioOutcome>): String {
     val unverifiable = outcomes.sumOf { it.unverifiableSteps }
-    val passedLine = "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
+    return "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
         (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") + ")"
-    fun shown(file: File) = file.relativeToOrSelf(cwd).path.let { if (it.startsWith("..")) file.absolutePath else it }
-    summaryPath?.let { path ->
-        val file = resolvePath(cwd, path)
-        RunSummaryJson.write(summary, file)
-        println("summary: ${shown(file)} $passedLine")
-    }
-    runsDir?.let { dir ->
-        println("runs: ${shown(dir)} $passedLine")
-        writeRuns(project, dir, summary, mode, ::shown)
-    }
 }
+
+private fun RunSummary.asWrittenIn(tree: SimulProject): RunSummary = copy(scenarios = scenarios.map { it.copy(path = tree.inThisTree(it.path)) })
 
 internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batchStart: Long, outcomes: List<ScenarioOutcome>, devices: List<DeviceOps>): RunSummary {
     val ended = System.currentTimeMillis()
@@ -289,7 +297,7 @@ internal fun summaryOf(project: SimulProject, label: String, mode: RunMode, batc
 }
 
 internal fun writeRuns(project: SimulProject, dir: File, summary: RunSummary, mode: RunMode, shown: (File) -> String = { it.path }): File? {
-    RunSummaryJson.write(summary, File(dir, "run.json"))
+    RunSummaryJson.write(summary.asWrittenIn(project), File(dir, "run.json"))
     val recordingIsHalfOfAReport = mode == RunMode.LLM
     if (recordingIsHalfOfAReport) return null
     return runCatching { SitePages.build(dir, dir, SitePages.Options(text = project.config.reportText)) }
@@ -354,7 +362,7 @@ internal fun executeScenario(
     val startedAt = System.currentTimeMillis()
     val config = project.config
     val reportDir = if (runsDir != null) ReportDirs.inRuns(runsDir, project, md, scenario)
-                    else ReportDirs.create(project.reportsDir, scenario.name)
+                    else ReportDirs.create(project.runsDir, scenario.name)
 
     val listener = SwitchableListener()
     var recording: ScreenRecorder.Recording? = null
@@ -424,7 +432,7 @@ internal fun executeScenario(
 }
 
 private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, result: ScenarioRunResult, traceFile: File, ops: DeviceOps): ResultJson.Meta {
-    val relPath = project.shown(project.relOf(md))
+    val relPath = project.relOf(md)
     val nameWithoutItsMode = if (scenario.perMode) scenario.name.removeSuffix("@${scenario.mode}") else scenario.name
     val app = project.config.app
     return ResultJson.Meta(
@@ -437,12 +445,12 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
         title = scenario.title ?: nameWithoutItsMode,
         owner = scenario.owner,
         description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
-        mentions = scenario.mentions.map(project::shownScreen),
-        screens = project.layoutsFor(project.screenOf(md)).mapKeys { (screen, _) -> project.shown(screen) },
+        mentions = scenario.mentions,
+        screens = project.layoutsFor(project.screenOf(md)),
         traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
         env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
         traceOs = traceOs(traceFile),
-        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf)?.let(project::shown), scenario.entryKey?.let(Modes::modeOf)) },
+        setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
         screenMode = scenario.mode,
         modeData = scenario.modeValues,
         perMode = scenario.perMode,
@@ -466,11 +474,11 @@ private fun traceRecordedAt(traceFile: File, appRoot: File): String? {
 object ReportDirs {
     private const val STAMP = "yyyyMMdd-HHmmss"
 
-    fun create(reportsDir: File, scenario: String): File =
-        File(reportsDir, "$scenario-${SimpleDateFormat(STAMP).format(Date())}").also { it.mkdirs() }
+    fun create(runsDir: File, scenario: String): File =
+        File(runsDir, "$scenario-${SimpleDateFormat(STAMP).format(Date())}").also { it.mkdirs() }
 
     fun inRuns(runsDir: File, project: SimulProject, md: File, scenario: Scenario): File {
-        val relPath = project.shown(project.relOf(md))
+        val relPath = project.relOf(md)
         val runName = md.nameWithoutExtension + (scenario.run?.let { ".$it" } ?: "")
         val dir = File(runsDir, listOf(areaOf(relPath), runName).filter { it.isNotEmpty() }.joinToString("/"))
         if (dir.isDirectory) dir.deleteRecursively()
@@ -478,15 +486,15 @@ object ReportDirs {
         return dir
     }
 
-    fun latest(reportsDir: File, scenario: String): File? {
+    fun latest(runsDir: File, scenario: String): File? {
         val stampedDirOfScenario = Regex("^${Regex.escape(scenario)}-\\d{8}-\\d{6}$")
-        return reportsDir.listFiles { f -> f.isDirectory && stampedDirOfScenario.matches(f.name) }?.maxByOrNull { it.name }
+        return runsDir.listFiles { f -> f.isDirectory && stampedDirOfScenario.matches(f.name) }?.maxByOrNull { it.name }
     }
 }
 
-fun writeCrashLog(reportsDir: File, name: String, t: Throwable): File {
-    reportsDir.mkdirs()
-    val file = File(reportsDir, "$name-crash-${System.currentTimeMillis()}.log")
+fun writeCrashLog(runsDir: File, name: String, t: Throwable): File {
+    runsDir.mkdirs()
+    val file = File(runsDir, "$name-crash-${System.currentTimeMillis()}.log")
     file.writeText(buildString {
         appendLine("crash while running '$name' at ${ZonedDateTime.now()}")
         appendLine(t.stackTraceToString())
