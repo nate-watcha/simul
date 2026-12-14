@@ -184,6 +184,20 @@ class SiteTest {
     }
 
     @Test
+    fun `a pointed element held by the row it is in says which row on its chip`() {
+        val inTheFirstRow = PointedElement("coupon_list_item", Bounds(0, 0, 100, 50), 0, "checked", InItem("coupon_row", 0))
+        scenario("2026-12-12", "coupon", "list", null, StepStatus.PASSED, listOf(screenA, screenB), video = true) {
+            if (it.index == 2) it.copy(pointedAt = listOf(inTheFirstRow)) else it
+        }
+        val day = File(runs, "2026-12-12")
+        assertEquals(listOf(InItem("coupon_row", 0)), readResult(File(day, "coupon/list")).steps[1].points.map { it.item })
+
+        SitePages.build(day, day)
+
+        assertTrue(">coupon_row #1 › coupon_list_item=checked</button>" in File(day, "coupon/list.html").readText())
+    }
+
+    @Test
     fun `a trace replayed on another OS version than it was recorded on says so on its page, small`() {
         scenario("2026-11-27", "share", "other", null, StepStatus.FAILED, listOf(screenA, screenB), os = "API 35", traceOs = "API 37")
         scenario("2026-11-27", "share", "same", null, StepStatus.PASSED, listOf(screenA, screenB), os = "API 35", traceOs = "API 35")

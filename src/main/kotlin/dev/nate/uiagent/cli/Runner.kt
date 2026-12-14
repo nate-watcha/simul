@@ -451,9 +451,11 @@ class ScenarioRunner(
                     anchorsNotOnScreen.joinToString(", ") { "\"$it\"" } + " — replay could not gate this"
 
             val sawNothingAReplayCouldHoldItBy = status == StepStatus.UNVERIFIABLE && !acted
+            val turnedOffAndStillSo =
+                if (onlyLookedAndPassed) leftByLastAction.turnedOff.filter { statePresent(after, it) } else evidence.turnedOff
             val why =
                 if (status == StepStatus.PASSED && after.isNotEmpty())
-                    WhyQuestion(text, reason, numberedScreen(before, after), after, before, evidence, scrolled)
+                    WhyQuestion(text, reason, numberedScreen(before, after), after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled)
                 else null
             val report = StepReport(
                 n, text, status, BY_MODEL, recorder.actions.toList(),
@@ -529,7 +531,7 @@ class ScenarioRunner(
             }
             listener.delegate = null
 
-            val expected = step.evidence + step.stateEvidence.map { it.toString() }
+            val expected = heldBy(step.evidence, step.stateEvidence, step.pointedAt)
             if (replay.broken != null) {
                 return StepOutcome(StepReport(
                     n, text, StepStatus.FAILED, BY_REPLAY, emptyList(), expected - replay.missing.toSet(),
@@ -566,8 +568,9 @@ class ScenarioRunner(
             log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen (${secs(System.currentTimeMillis() - startedAt)})")
             for (asked in whyQuestions) {
                 val report = reports[asked.reportIndex]
-                val heldBy = (report.evidence + report.stateEvidence.map { it.toString() }).distinct()
+                val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt)
                 log("    step ${report.index} held by: ${heldBy.joinToString(", ").ifEmpty { "nothing" }}")
+                report.stateEvidence.mapNotNull { whyItDoesNotSayWhich(it, asked.question.screen) }.forEach { log("      $it") }
             }
         }
 
@@ -692,7 +695,7 @@ class ScenarioRunner(
 
     private fun restoreAfterProcessDeath(lastStepOfWayIn: TraceStep, scenarioStartedAtMs: Long, appCrashes: AppCrashes): RestoreReport {
         var startedAt = System.currentTimeMillis()
-        val expected = lastStepOfWayIn.evidence + lastStepOfWayIn.stateEvidence.map { it.toString() }
+        val expected = heldBy(lastStepOfWayIn.evidence, lastStepOfWayIn.stateEvidence, lastStepOfWayIn.pointedAt)
         val aTvHasNoRecentApps = controller.remote != null
         val back = if (aTvHasNoRecentApps) WayBack.TASK else WayBack.RECENT_APPS
         fun report(status: StepStatus, reason: String?, missing: List<String> = emptyList(), screenshot: String? = null, screen: List<String> = emptyList()) =
@@ -739,7 +742,7 @@ class ScenarioRunner(
             else lines
                 .flatMap { replayEvidenceOf(question.screen[it - 1], question.screen, question.screenBefore, question.diffEvidence.turnedOff) }
                 .filterNot { it.ref in volatileRefs }
-                .distinctBy { it.ref to it.state }
+                .distinctBy { Triple(it.ref, it.state, it.item) }
         return report.copy(
             pointedLines = lines,
             pointedAt = points,

@@ -195,8 +195,9 @@ private fun SiteKit.evidenceBoxes(r: ResultJson.Result, s: ResultJson.Step): Lis
     for (evidence in s.found) {
         val stateIsOff = STATE_IS_NOT in evidence
         val separator = if (stateIsOff) STATE_IS_NOT else STATE_IS
-        val name = evidence.substringBefore(separator)
-        val state = evidence.substringAfter(separator, "").ifEmpty { null }
+        val whatItIs = evidence.substringAfter(InItem.HOLDS)
+        val name = whatItIs.substringBefore(separator)
+        val state = whatItIs.substringAfter(separator, "").ifEmpty { null }
         val node = nodes.firstOrNull { isNamed(it, name) && (state == null || (state in it.state) != stateIsOff) }
             ?: nodes.firstOrNull { isNamed(it, name) }
             ?: nodes.firstOrNull { it.label?.contains(name, true) == true } ?: continue

@@ -40,10 +40,26 @@ data class TraceStep(
     val pointedAt: List<PointedElement> = emptyList(),
 )
 
-data class PointedElement(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null)
+data class InItem(val id: String, val nth: Int) {
+    fun holding(what: String) = "$id #${nth + 1}$HOLDS$what"
 
-data class StateEvidence(val ref: String, val state: String, val on: Boolean = true) {
+    companion object {
+        const val HOLDS = " › "
+    }
+}
+
+internal fun heldBy(evidence: List<String>, states: List<StateEvidence>, pointedAt: List<PointedElement>): List<String> {
+    val whereThePointedAre = pointedAt.filter { it.state == null }.groupBy({ it.ref }, { it.whereItIs })
+    return (evidence.flatMap { whereThePointedAre[it] ?: listOf(it) } + states.map { it.whereItIs }).distinct()
+}
+
+data class PointedElement(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null, val item: InItem? = null) {
+    val whereItIs: String get() = item?.holding(ref) ?: ref
+}
+
+data class StateEvidence(val ref: String, val state: String, val on: Boolean = true, val item: InItem? = null) {
     override fun toString() = if (on) "$ref=$state" else "$ref≠$state"
+    val whereItIs: String get() = item?.holding(toString()) ?: toString()
 }
 
 data class TraceAction(
@@ -67,6 +83,7 @@ internal fun JsonObject.objectsOrSingleObject(listKey: String, singleObjectKey: 
 object TraceJson {
 
     private val STATE_EVIDENCE_KEYS = listOf("states" to true, "off" to false)
+    private const val IN_ITEM = "in"
 
     fun render(t: TraceFile): String = prettyJson.encodeToString(JsonObject.serializer(), toJson(t)) + "\n"
 
@@ -105,6 +122,7 @@ object TraceJson {
     private fun becauseJson(b: PointedElement): JsonObject = buildJsonObject {
         put("ref", b.ref)
         b.state?.let { put("state", it) }
+        b.item?.let { put(IN_ITEM, itemJson(it)) }
         b.bounds?.let { put("bounds", it.cornersJson()) }
         if (b.inside > 0) put("inside", b.inside)
     }
@@ -112,6 +130,17 @@ object TraceJson {
     private fun stateEvidenceJson(e: StateEvidence): JsonObject = buildJsonObject {
         put("ref", e.ref)
         put("state", e.state)
+        e.item?.let { put(IN_ITEM, itemJson(it)) }
+    }
+
+    private fun itemJson(item: InItem): JsonObject = buildJsonObject {
+        put("id", item.id)
+        put("nth", item.nth)
+    }
+
+    private fun parseItem(o: JsonObject): InItem? {
+        val item = o.obj(IN_ITEM) ?: return null
+        return InItem(item.str("id") ?: return null, item.str("nth")?.toIntOrNull() ?: return null)
     }
 
     fun actionJson(a: TraceAction): JsonObject = buildJsonObject {
@@ -165,12 +194,12 @@ object TraceJson {
     private fun parseStateEvidence(o: JsonObject, on: Boolean): StateEvidence? {
         val ref = o.str("ref") ?: return null
         val state = o.str("state") ?: return null
-        return StateEvidence(ref, state, on)
+        return StateEvidence(ref, state, on, parseItem(o))
     }
 
     private fun parseBecause(o: JsonObject): PointedElement? {
         val ref = o.str("ref") ?: return null
-        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"))
+        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o))
     }
 
     private fun parseAction(o: JsonObject): TraceAction = TraceAction(
