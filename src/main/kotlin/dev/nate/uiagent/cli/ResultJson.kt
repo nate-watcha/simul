@@ -202,7 +202,7 @@ object ResultJson {
         put("duration_ms", step.durationMs)
         if (step.status != StepStatus.SKIPPED) put("video_ms", clock.videoMs(clock.epochOf(step.startedMs)))
         put("evidence_expected", jsonStrings(step.expectedEvidence))
-        put("evidence_found", jsonStrings(step.evidence + step.stateEvidence.map { it.toString() }))
+        put("evidence_found", jsonStrings(heldBy(step.evidence, step.stateEvidence, step.pointedAt)))
         put("screenshot", step.screenshots.lastOrNull())
         put("layout", step.layout)
         put("actions", JsonArray(step.actionMarks.map { actionJson(it, clock) }))
@@ -216,6 +216,7 @@ object ResultJson {
     private fun pointJson(point: PointedElement): JsonObject = buildJsonObject {
         put("handle", point.ref)
         point.state?.let { put("state", it) }
+        point.item?.let { put("in", buildJsonObject { put("id", it.id); put("nth", it.nth) }) }
         put("inside", point.inside)
         point.bounds?.let { put("bounds", it.cornersJson()) }
     }
@@ -329,8 +330,9 @@ object ResultJson {
         val crash: List<String> = emptyList(),
     )
 
-    data class Point(val handle: String, val bounds: List<Int>, val inside: Int, val state: String? = null) {
-        val text: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
+    data class Point(val handle: String, val bounds: List<Int>, val inside: Int, val state: String? = null, val item: InItem? = null) {
+        private val whatItIs: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
+        val text: String get() = item?.holding(whatItIs) ?: whatItIs
     }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
@@ -426,7 +428,8 @@ object ResultJson {
 
     private fun readPoint(p: JsonObject): Point? {
         val handle = p.str("handle") ?: return null
-        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"))
+        val item = p.obj("in")?.let { InItem(it.str("id") ?: return@let null, it.int("nth") ?: return@let null) }
+        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item)
     }
 
     private fun readEvents(o: JsonObject, key: String): List<Event> = o.objects(key).mapNotNull { e ->

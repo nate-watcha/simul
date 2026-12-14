@@ -44,11 +44,12 @@ class Replayer(
 
     private fun missingEvidence(step: TraceStep): List<String> {
         val screen = controller.currentElements
-        val namesPointedAtWhole = step.pointedAt.filter { it.state == null }.map { it.ref }.toSet()
-        fun onScreen(name: String) =
-            if (name in namesPointedAtWhole) screen.any { it.matchesExact(name) } else labelPresent(screen, name)
-        return step.evidence.filterNot(::onScreen) +
-            step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.toString() }
+        val pointedAtWhole = step.pointedAt.filter { it.state == null }.groupBy { it.ref }
+        fun notWhereItWas(name: String): List<String> {
+            val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
+            return pointed.filterNot { whereToLook(it.item, screen)?.any { element -> element.matchesExact(name) } == true }.map { it.whereItIs }
+        }
+        return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
     }
 
     private fun replayAction(index: Int, action: TraceAction, coordUpdates: MutableMap<Int, Point>): Broken? {

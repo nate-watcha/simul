@@ -15,11 +15,16 @@ stops the video with the element outlined: what is drawn there is what a replay 
 
 - **The quotes of the step sentence.** Those that were on the screen when the step ended. The only evidence the author chooses directly.
 - **What the model pointed at**, up to three elements a step, written down as the thing about it that stays:
-  - its selected/checked state when it has one, or the state the step took from it (a like pressed again);
+  - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
+    step is held by too;
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
   - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
     when it has none, and its own label only when there is no id there.
+
+  When several on the screen share that id and it is inside a group whose id is repeated too (the wish button of every row of a
+  list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a
+  replay looks inside that row only: another row's button neither passes for it nor fails it. That takes a testTag on the row.
 
   A step that scrolled keeps to its quoted scroll target: where a scroll stops differs every time.
 
@@ -61,7 +66,10 @@ the HTML report shows the same as chips under the step. For each step ask two th
 and will it still read the same next month. `held by: nothing`, a text that is content (`4개`), an id that is the whole screen
 (`recyclerView`) or was there before the step: put a testTag on the view the step opens or changes (the sheet, the list, the section),
 build, record again and read the evidence again. A tag is named for the view (`filter_sheet`, not the scenario), and every cell of a list
-gets the same one. When everything is done, report together which element got which tag.
+gets the same one; what is each a thing of its own (the tabs of a tab row) gets a tag of its own. A state held by an id that several
+share with no row around each cannot say which of them: the recording says so under the step
+(`text1=selected does not say which: 3 on screen share the id text1 …`), and the tags are what to fix. When everything is done, report
+together which element got which tag.
 
 **When writing several, get one of each kind through the replay first.** Scenarios of the same shape (switching tabs, scrolling to find,
 typing then saving, going in and coming back) break for the same reason. Writing all of them and running them at once shows the same failure

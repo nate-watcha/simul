@@ -16,6 +16,7 @@ import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.device.DevicePins
 import dev.nate.uiagent.device.DeviceSetting
 import dev.nate.uiagent.device.WayBack
+import dev.nate.uiagent.device.syntheticHandle
 import dev.nate.uiagent.el
 import dev.nate.uiagent.layout
 import dev.nate.uiagent.tempDir
@@ -688,6 +689,105 @@ class RunnerTest {
         assertEquals(turnedOff, steps[0].stateEvidence, "the tap: the element is there without the state it had")
         assertTrue(steps[1].actions.isEmpty())
         assertEquals(turnedOff, steps[1].stateEvidence, "the look: what the tap turned off, named by the quote")
+    }
+
+    private val firstFilm = InItem("upcoming_item", 0)
+    private val wishOfFirstFilm = Point(600, 300)
+
+    private fun films(firstWished: Boolean, secondWished: Boolean): LogicalLayout {
+        fun wish(on: Boolean, at: Point, cell: Int) = el("보고싶어요", resourceId = "btnWish", interactions = listOf("clickable"),
+            state = if (on) listOf("checked") else emptyList(), center = at, parentId = cell)
+        return layout(
+            el(null, resourceId = "list", interactions = listOf("scrollable"), center = Point(360, 600)),
+            el(null, resourceId = "upcoming_item", center = Point(360, 300), parentId = 0),
+            wish(firstWished, wishOfFirstFilm, cell = 1),
+            el(null, resourceId = "upcoming_item", center = Point(360, 500), parentId = 0),
+            wish(secondWished, Point(600, 500), cell = 3),
+        )
+    }
+
+    private class DeviceWhoseTapChangesTheScreen(first: LogicalLayout, private val afterTap: (LogicalLayout) -> LogicalLayout) : Device {
+        private val shown = StaticDevice(first)
+        override fun observe(): LogicalLayout = shown.layout
+        override fun tap(x: Int, y: Int) { shown.layout = afterTap(shown.layout) }
+        override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int) {}
+        override fun inputText(text: String, resourceId: String?) {}
+        override fun keyBack() {}
+        override fun sleep(ms: Long) {}
+    }
+
+    private fun firstFilmIsWished(screen: LogicalLayout) = "checked" in screen.elements[2].state
+    private fun filmsWhereTheTapTogglesTheFirst() =
+        DeviceWhoseTapChangesTheScreen(films(firstWished = false, secondWished = true)) { films(!firstFilmIsWished(it), secondWished = true) }
+
+    private val wishThenUnwish = Scenario("wish", emptyList(), Scenario.Setup(deeplink = "app://upcoming", launch = false), listOf(
+        "Tap the first film's wish button",
+        "Verify the first film's wish button is checked",
+        "Tap the first film's wish button",
+        "Verify the first film's wish button is not checked",
+    ))
+
+    @Test
+    fun `the button of one row is held by the row it is in — another row's neither passes for it nor fails it, and the look after a turn-off keeps the state turned off`() {
+        val h = Harness(filmsWhereTheTapTogglesTheFirst()) { c, text ->
+            if (text.startsWith("Tap")) c.tap(syntheticHandle(wishOfFirstFilm))
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "btnWish")) }
+
+        val trace = assertNotNull(h.runner.run(wishThenUnwish, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        val wished = listOf(StateEvidence("btnWish", "checked", item = firstFilm))
+        val notWished = listOf(StateEvidence("btnWish", "checked", on = false, item = firstFilm))
+        assertEquals(listOf(wished, wished, notWished, notWished), trace.steps.map { it.stateEvidence }, "the second film is wished all along")
+        assertEquals("upcoming_item #1 › btnWish≠checked", notWished.single().whereItIs)
+        val reread = TraceJson.parse(TraceJson.render(trace))
+        assertEquals(trace.steps, reread.steps)
+
+        assertEquals(StepStatus.PASSED, replayRunner(filmsWhereTheTapTogglesTheFirst()).run(wishThenUnwish, trace = reread, mode = RunMode.REPLAY).status)
+        val tapThatDoesNothing = replayRunner(DeviceWhoseTapChangesTheScreen(films(firstWished = false, secondWished = true)) { it })
+            .run(wishThenUnwish, trace = reread, mode = RunMode.REPLAY)
+        assertEquals("replay broken: evidence not on screen: upcoming_item #1 › btnWish=checked", tapThatDoesNothing.failure)
+    }
+
+    @Test
+    fun `an id pointed at inside a row is looked for in that row`() {
+        fun ranking(firstHasItsNumber: Boolean) = layout(
+            el(null, resourceId = "ranking_item", center = Point(360, 300)),
+            if (firstHasItsNumber) el("1", resourceId = "ranking_number", center = Point(60, 300), parentId = 0) else el("Dune", center = Point(60, 300), parentId = 0),
+            el(null, resourceId = "ranking_item", center = Point(360, 500)),
+            el("2", resourceId = "ranking_number", center = Point(60, 500), parentId = 2),
+        )
+        val look = Scenario("r", emptyList(), null, listOf("Verify the first film shows its rank"))
+        val h = Harness(FakeDevice(ranking(firstHasItsNumber = true))) { _, _ -> OK }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "ranking_number")) }
+
+        val trace = assertNotNull(h.runner.run(look, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf("ranking_number"), trace.steps[0].evidence)
+        assertEquals(listOf(InItem("ranking_item", 0)), trace.steps[0].pointedAt.map { it.item })
+        assertEquals(StepStatus.PASSED, replayRunner(FakeDevice(ranking(firstHasItsNumber = true))).run(look, trace = trace, mode = RunMode.REPLAY).status)
+        val onlyTheSecondHasOne = replayRunner(FakeDevice(ranking(firstHasItsNumber = false))).run(look, trace = trace, mode = RunMode.REPLAY)
+        assertEquals("replay broken: evidence not on screen: ranking_item #1 › ranking_number", onlyTheSecondHasOne.failure)
+    }
+
+    @Test
+    fun `a state on an id that several share with no row around each is recorded as it is, and the recording says it does not tell them apart`() {
+        fun tabs(selected: Int) = layout(
+            el("Films", resourceId = "text1", interactions = listOf("clickable"), state = if (selected == 0) listOf("selected") else emptyList(), center = Point(120, 100)),
+            el("Books", resourceId = "text1", interactions = listOf("clickable"), state = if (selected == 1) listOf("selected") else emptyList(), center = Point(360, 100)),
+        )
+        val log = mutableListOf<String>()
+        val h = Harness(DeviceWhoseTapChangesTheScreen(tabs(selected = 0)) { tabs(selected = 1) }, log = { log += it }) { c, _ ->
+            c.tap("Books")
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "\"Books\"")) }
+
+        val trace = assertNotNull(h.runner.run(Scenario("t", emptyList(), null, listOf("Tap the Books tab")), trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf(StateEvidence("text1", "selected")), trace.steps[0].stateEvidence)
+        assertTrue(log.any { "text1=selected does not say which: 2 on screen share the id text1, so any one of them selected passes" in it }, log.joinToString("\n"))
     }
 
     @Test

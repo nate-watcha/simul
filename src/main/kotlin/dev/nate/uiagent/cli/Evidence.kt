@@ -23,7 +23,7 @@ fun labelPresent(elements: List<LogicalElement>, label: String): Boolean =
     elements.any { it.matchesExact(label) || it.matchesLoose(label) }
 
 fun statePresent(elements: List<LogicalElement>, evidence: StateEvidence): Boolean {
-    val named = elements.filter { it.matchesExact(evidence.ref) }
+    val named = (whereToLook(evidence.item, elements) ?: return false).filter { it.matchesExact(evidence.ref) }
     return if (evidence.on) named.any { evidence.state in it.state }
     else named.isNotEmpty() && named.none { evidence.state in it.state }
 }
@@ -45,12 +45,39 @@ data class Evidence(
     val turnedOff: List<StateEvidence> = emptyList(),
 )
 
-private fun stableStatesOf(element: LogicalElement): List<StateEvidence> {
+private fun stableStatesOf(element: LogicalElement, screen: List<LogicalElement>): List<StateEvidence> {
     val ref = element.resourceId ?: element.label ?: return emptyList()
-    return element.state.filter { it in STABLE_STATES }.map { StateEvidence(ref, it) }
+    val stable = element.state.filter { it in STABLE_STATES }.ifEmpty { return emptyList() }
+    val item = itemHolding(element, ref, screen)
+    return stable.map { StateEvidence(ref, it, item = item) }
 }
 
-private fun stableStatesOn(screen: List<LogicalElement>): Set<StateEvidence> = screen.flatMap(::stableStatesOf).toSet()
+private fun stableStatesOn(screen: List<LogicalElement>): Set<StateEvidence> = screen.flatMap { stableStatesOf(it, screen) }.toSet()
+
+internal fun itemHolding(element: LogicalElement, namedBy: String, screen: List<LogicalElement>): InItem? {
+    val severalAreNamedSo = screen.count { it.matchesExact(namedBy) } > 1
+    if (!severalAreNamedSo) return null
+    val item = selfAndAncestors(element, screen).drop(1).firstOrNull { around -> around.resourceId?.let { sharing(it, screen).size > 1 } == true } ?: return null
+    val id = item.resourceId ?: return null
+    return InItem(id, sharing(id, screen).indexOfFirst { it.id == item.id })
+}
+
+internal fun whereToLook(item: InItem?, screen: List<LogicalElement>): List<LogicalElement>? {
+    if (item == null) return screen
+    val theItem = sharing(item.id, screen).getOrNull(item.nth) ?: return null
+    return descendantsOf(theItem, screen)
+}
+
+internal fun whyItDoesNotSayWhich(evidence: StateEvidence, screen: List<LogicalElement>): String? {
+    val sharingItsId = (whereToLook(evidence.item, screen) ?: return null).count { it.resourceId == evidence.ref }
+    if (sharingItsId < 2) return null
+    val where = evidence.item?.let { "in ${it.id} #${it.nth + 1}" } ?: "on screen"
+    val whatPasses = if (evidence.on) "any one of them ${evidence.state} passes" else "it fails while any one of them is ${evidence.state}"
+    return "${evidence.whereItIs} does not say which: $sharingItsId $where share the id ${evidence.ref}, so $whatPasses. " +
+        "Give each its own testTag, or the cell each is in one."
+}
+
+private fun sharing(resourceId: String, screen: List<LogicalElement>): List<LogicalElement> = screen.filter { it.resourceId == resourceId }
 
 private fun LogicalElement.isNamed(quoted: String): Boolean =
     label?.equals(quoted, ignoreCase = true) == true || resourceId?.equals(quoted, ignoreCase = true) == true
@@ -67,7 +94,7 @@ fun extractEvidence(
     val volatileRefs = volatileRefsOn(before + after, volatileKeys)
 
     val gained = stableStatesOn(after) - stableStatesOn(before)
-    val quotedStates = quotedOnScreen.flatMap { quoted -> after.filter { it.isNamed(quoted) }.flatMap(::stableStatesOf) }
+    val quotedStates = quotedOnScreen.flatMap { quoted -> after.filter { it.isNamed(quoted) }.flatMap { stableStatesOf(it, after) } }
     val turnedOff = if (scrolled) emptyList() else (stableStatesOn(before) - stableStatesOn(after))
         .filter { lost -> gained.none { it.state == lost.state } }
         .map { it.copy(on = false) }
@@ -111,10 +138,12 @@ internal fun replayEvidenceOf(
     turnedOff: List<StateEvidence>,
 ): List<PointedElement> {
     fun because(ref: String, element: LogicalElement, state: String? = null) =
-        PointedElement(ref, element.bounds, descendantCount(element, screen), state)
+        PointedElement(ref, element.bounds, descendantsOf(element, screen).size, state, itemHolding(element, ref, screen))
 
     val ref = pointed.resourceId ?: pointed.label
-    val states = stableStatesOf(pointed).map { it.state } + turnedOff.filter { it.ref == ref }.map { TURNED_OFF_PREFIX + it.state }
+    val itsItem = ref?.let { itemHolding(pointed, it, screen) }
+    val states = stableStatesOf(pointed, screen).map { it.state } +
+        turnedOff.filter { it.ref == ref && it.item == itsItem }.map { TURNED_OFF_PREFIX + it.state }
     if (ref != null && states.isNotEmpty()) return states.map { because(ref, pointed, it) }
 
     val idsAroundInnermostFirst = selfAndAncestors(pointed, screen).mapNotNull { element -> element.resourceId?.let { it to element } }
@@ -129,12 +158,13 @@ internal fun replayEvidenceOf(
 }
 
 internal fun PointedElement.asStateEvidence(): StateEvidence? =
-    state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX)) }
+    state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX), item = item) }
 
 private fun selfAndAncestors(element: LogicalElement, screen: List<LogicalElement>): List<LogicalElement> =
     generateSequence(element) { inner -> inner.parentId?.let { parentId -> screen.firstOrNull { it.id == parentId } } }.toList()
 
-private fun descendantCount(element: LogicalElement, screen: List<LogicalElement>): Int =
-    generateSequence(listOf(element.id)) { parents -> screen.filter { it.parentId in parents }.map { it.id }.ifEmpty { null } }
+private fun descendantsOf(element: LogicalElement, screen: List<LogicalElement>): List<LogicalElement> =
+    generateSequence(listOf(element)) { parents -> parents.map { it.id }.let { ids -> screen.filter { it.parentId in ids } }.ifEmpty { null } }
         .drop(1)
-        .sumOf { it.size }
+        .flatten()
+        .toList()
