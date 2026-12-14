@@ -144,8 +144,9 @@ Commit the scenario and its trace, `app/src/simulTest/traces/Onboarding/pick top
 simul report
 ```
 
-Records every scenario, replays what was recorded, and writes `.simul/reports/<timestamp>/index.html`. Open it in a
-browser; the directory is self-contained and can be uploaded as a CI artifact as it is.
+Records every scenario, replays what was recorded, and writes `build/reports/simul/mobile/index.html` (for the
+screens of a TV, `build/reports/simul/tv/`). Open it in a browser; the directory is self-contained and can be
+uploaded as a CI artifact as it is. The next run replaces it.
 
 Running `simul` with no arguments inside the repository opens an interactive view of your scenarios — run, record,
 watch and open reports from there.
@@ -171,10 +172,10 @@ screen" and it follows the guide. In short:
   the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across
   screens, a bundle for an issue — goes in the app module (`app/src/simulTest/…`). simul finds those directories by
   itself and reads them all as one tree. Their traces are in the module too, under `src/simulTest/traces/`. `.simul/`
-  holds the config and the account snapshots, and the CLI's reports, which are not committed.
+  holds the config and the account snapshots. Reports are outputs of the build, under `build/reports/simul/` of the repository.
 - **A TV is a tree of its own.** The screens an app shows on a TV are under `src/simulTestTv/` of the same modules. simul tells a
   TV from a phone by itself, sends those scenarios to the TVs that are attached and the others to the phones, and gives the model a
-  focus to move and keys to press instead of taps. In lists and reports they are shown under `TV/`.
+  focus to move and keys to press instead of taps. In lists they are shown under `TV/`, and they have a report of their own.
 - **Signed-in states are snapshots.** Sign in once by hand, then `simul state save member`; scenarios that say
   `appState: member` start from that snapshot instead of signing in through the UI (needs a debuggable build).
 - **What simul does not check** is how a value is drawn — colours, spacing, number formatting. It tests behaviour.
@@ -223,10 +224,11 @@ Details and examples: [config.md](src/main/resources/simul/config.md).
 simul is meant to run every night, not once.
 
 ```bash
-simul report                                    # record → replay → .simul/reports/<stamp>/
-simul report <stamp>/record.json <stamp>/run.json --format md      # summary for a job page or a pull request
-simul report <stamp>/record.json <stamp>/run.json --format junit   # for test reporters
-simul report <stamp>/record.json <stamp>/run.json --check          # exit 1 on a regression
+simul report                                    # record → replay → build/reports/simul/mobile/ (a TV's: …/tv/)
+R=build/reports/simul/mobile
+simul report $R/record.json $R/run.json --format md      # summary for a job page or a pull request
+simul report $R/record.json $R/run.json --format junit   # for test reporters
+simul report $R/record.json $R/run.json --check          # exit 1 on a regression
 ```
 
 - **Nightly:** `simul report` re-records every scenario against today's build and replays the result. Traces that

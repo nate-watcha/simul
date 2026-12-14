@@ -62,7 +62,7 @@ in one `app/src/simulTest/`; in the app's own repository each screen would be in
    ```bash
    llama-server -m <a Qwen 3.8 or Gemma 4 GGUF> --jinja --port 8080     # in another terminal
    simul report
-   open .simul/reports/*/index.html
+   open build/reports/simul/mobile/index.html
    ```
 
    `config.yaml` points at `http://localhost:8080`; change `llm.url` and `llm.model` there to use another endpoint.

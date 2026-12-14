@@ -29,7 +29,7 @@ class StatusTest {
     }
 
     private fun report(p: SimulProject, name: String, stamp: String, status: String, mode: String = "replay") {
-        val dir = File(p.reportsDir, "$name-$stamp")
+        val dir = File(p.runsDir, "$name-$stamp")
         dir.mkdirs()
         File(dir, "result.json").writeText("""{"scenario":"$name","status":"$status","mode":"$mode","duration_ms":1234,"steps":[]}""")
     }

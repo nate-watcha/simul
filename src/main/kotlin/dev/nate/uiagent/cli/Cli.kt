@@ -73,10 +73,11 @@ private fun printUsage() {
 
         continuous runs (wired into the app repo's CI — see docs/ci.md):
           simul report                        re-record every scenario with the LLM, replay the recordings without it,
-                                              write .simul/reports/<stamp>/ (index.html + record.json + run.json)
-          simul report <stamp>/record.json <stamp>/run.json --format md|junit [--check]   # job summary / trace PR body / gate
+                                              write build/reports/simul/mobile/ (index.html + record.json + run.json);
+                                              the screens of a TV have a report of their own, build/reports/simul/tv/
+          simul report <report>/record.json <report>/run.json --format md|junit [--check]   # job summary / trace PR body / gate
           simul report <scenario.md>...       the same record → replay → HTML for those scenarios only; prints their pages
-                                              (<stamp>/<feature>/<name>.<state>.html) — the try-out of a newly written scenario
+                                              (<report>/<feature>/<name>.<state>.html) — the try-out of a newly written scenario
           simul report <trace.json>...        replay → HTML of those committed traces as they are, no recording and no LLM —
                                               the report of the scenarios a feature branch changed
         """.trimIndent()

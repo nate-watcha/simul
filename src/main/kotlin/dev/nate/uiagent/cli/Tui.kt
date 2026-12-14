@@ -63,7 +63,7 @@ class Tui(private val project: SimulProject) {
                     val quit = handle(event)
                     if (quit) return EXIT_OK
                 } catch (t: Throwable) {
-                    val crashLog = runCatching { writeCrashLog(project.reportsDir, "tui", t) }.getOrNull()
+                    val crashLog = runCatching { writeCrashLog(project.runsDir, "tui", t) }.getOrNull()
                     message = red("crash: ${t.javaClass.simpleName}: ${(t.message ?: "").take(60)}") +
                         (crashLog?.let { dim("  → ${it.name}") } ?: "")
                 }
@@ -491,7 +491,7 @@ class Tui(private val project: SimulProject) {
 
     private fun openReport() {
         val s = items.getOrNull(selected) ?: return
-        val dir = ReportDirs.latest(project.reportsDir, s.name)
+        val dir = ReportDirs.latest(project.runsDir, s.name)
         message = if (dir == null) dim("no report for ${s.name}")
         else { runCatching { runProcess(listOf("open", dir.path)) }; dim("opened ${dir.name}") }
     }

@@ -130,7 +130,7 @@ class BatchSession(
     }
 
     private fun crashed(md: File, scenario: Scenario, t: Throwable): BatchResult {
-        val crashLog = writeCrashLog(project.reportsDir, scenario.name, t)
+        val crashLog = writeCrashLog(project.runsDir, scenario.name, t)
         val what = "${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
         log("CRASH ${scenario.name}: $what")
         log("  stack trace → ${crashLog.relativeTo(project.appRoot)}")

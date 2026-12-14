@@ -7,11 +7,12 @@ kept apart from them, and run only on a TV.
 
 `<module>/src/simulTestTv/<screen>/<name>.md`, beside the module's `src/simulTest/`, with their traces under `src/simulTestTv/traces/`.
 The runner reads every module's `src/simulTestTv/` as one tree of its own, so a TV screen may have the name a phone screen has
-(`Settings` in both), and `@screen`, `entry:` and `shows:` in a TV scenario name TV screens. In `simul list`, in results and in the report
-a TV scenario is shown under `TV/` (`TV/Settings/terms.md`), and `simul run TV/Settings/terms.md` runs it.
+(`Settings` in both), and `@screen`, `entry:` and `shows:` in a TV scenario name TV screens. In `simul list` and in what a run prints
+a TV scenario is shown under `TV/` (`TV/Settings/terms.md`), and `simul run TV/Settings/terms.md` runs it. The TV's screens have a report of
+their own (`build/reports/simul/tv/`), where they are named as they are written (`Settings/terms.md`).
 
 The runner tells a TV from a phone by itself. Scenarios under `src/simulTestTv/` go to the TVs that are attached and the others to the
-phones. When no device of that kind is attached they are not run, and the result says so.
+phones. When no device of that kind is attached they are not run, and the run says so.
 
 ## What a step can do
 

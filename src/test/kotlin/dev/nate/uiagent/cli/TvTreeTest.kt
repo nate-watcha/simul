@@ -126,6 +126,69 @@ class TvTreeTest {
     }
 
     @Test
+    fun `the phone and the TV have a report each under the build's reports, and the runs of single scenarios beside them`() {
+        val root = projectWithBothTrees()
+        val (touch, tv) = trees(root)
+
+        assertEquals(File(root, "build/reports/simul/mobile").canonicalFile, touch.reportDir.canonicalFile)
+        assertEquals(File(root, "build/reports/simul/tv").canonicalFile, tv.reportDir.canonicalFile)
+        assertEquals(File(root, "build/reports/simul/runs/mobile").canonicalFile, touch.runsDir.canonicalFile)
+        assertEquals(File(root, "build/reports/simul/runs/tv").canonicalFile, tv.runsDir.canonicalFile)
+    }
+
+    @Test
+    fun `a report holds one tree, so what is written in it names a scenario as its tree does`() {
+        val (_, tv) = trees(projectWithBothTrees())
+        val md = tv.fileAt("Settings/terms.md")
+        val scenario = tv.load(md)
+        val saidAmongBothTrees = outcomeWithout(tv, md, scenario, "PASSED", "")
+        assertEquals("TV/Settings/terms.md", saidAmongBothTrees.path)
+
+        assertEquals(File(tv.reportDir, "Settings/terms"), ReportDirs.inRuns(tv.reportDir, tv, md, scenario))
+        val summary = RunSummary("record", "llm", "2026-12-14T02:00:00+09:00", 1000, "0.5.0", null, null, listOf(saidAmongBothTrees))
+        writeRuns(tv, tv.reportDir, summary, RunMode.LLM)
+
+        assertEquals(listOf("Settings/terms.md"), RunSummaryJson.read(File(tv.reportDir, "run.json")).scenarios.map { it.path })
+    }
+
+    @Test
+    fun `report takes each tree's part of what it was asked for`() {
+        val root = projectWithBothTrees()
+        val (touch, tv) = trees(root)
+        val project = checkNotNull(SimulProject.find(root))
+        fun asked(vararg paths: String) = pathsOfEachTree(project, root, paths.toList()).mapKeys { (tree, _) -> tree.form }
+
+        assertEquals(mapOf(Form.TOUCH to emptyList(), Form.TV to emptyList<String>()), asked())
+        assertEquals(mapOf(Form.TOUCH to listOf("Settings/terms.md"), Form.TV to listOf("Settings/terms.md")), asked("Settings/terms.md"))
+        assertEquals(mapOf(Form.TV to listOf("TV/Settings/terms.md", "TV/Episodes/season.md")), asked("TV/Settings/terms.md", "TV/Episodes/season.md"))
+        assertEquals(mapOf(Form.TOUCH to listOf(touch.fileAt("Settings/terms.md").path)), asked(touch.fileAt("Settings/terms.md").path))
+        assertEquals(listOf(Form.TOUCH, Form.TV), listOf(touch.form, tv.form))
+    }
+
+    @Test
+    fun `a suite of both trees writes a report for each`() {
+        val root = projectWithBothTrees()
+        val reportOf = mutableMapOf<Form, File?>()
+        val runner = SimulTestEngine.Runner { tree, runs, suiteReportDir, start, end ->
+            reportOf[tree.form] = suiteReportDir
+            runs.map { (md, scenario) ->
+                start(md, scenario)
+                outcomeWithout(tree, md, scenario, "PASSED", "").also { end(md, scenario, it) }
+            }
+        }
+        val task = "testDebugSimulTestDefaultTestSuite"
+        val pointedAt = mapOf(
+            SimulTestEngine.AGP_SOURCE_FOLDERS_KEY to listOf("app/src/simulTest", "app/src/simulTestTv").joinToString(File.pathSeparator) { File(root, it).path },
+            SimulTestEngine.AGP_RESULTS_DIR_KEY to File(root, "app/build/intermediates/debug/$task/results").path,
+        )
+
+        EngineTestKit.engine(SimulTestEngine({ pointedAt }, runner)).execute()
+
+        val reports = File(root, "app/build/reports/simul/$task").absoluteFile
+        assertEquals(mapOf(Form.TOUCH to File(reports, "mobile"), Form.TV to File(reports, "tv")), reportOf.toMap())
+    }
+
+    @Test
     fun `a project with no TV scenarios has an empty TV tree and runs as before`() {
         val root = tempDir()
         root.write(".simul/config.yaml", "app: com.example.app\n")

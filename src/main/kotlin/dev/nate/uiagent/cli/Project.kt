@@ -16,14 +16,15 @@ val AGENT_COMMIT: String = buildInfo.getProperty("commit", "")
 fun versionLine(version: String = AGENT_VERSION, commit: String = AGENT_COMMIT): String =
     "simul $version" + if (commit.isEmpty()) "" else " ($commit)"
 
-enum class Form(val moduleDir: String, val shownUnder: String, val device: String) {
-    TOUCH("simulTest", "", "phone or tablet"),
-    TV("simulTestTv", "TV/", "TV"),
+enum class Form(val moduleDir: String, val shownUnder: String, val device: String, val reportName: String) {
+    TOUCH("simulTest", "", "phone or tablet", "mobile"),
+    TV("simulTestTv", "TV/", "TV", "tv"),
 }
 
 class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
     val dir = File(appRoot, PROJECT_DIR)
-    val reportsDir = File(dir, "reports")
+    val reportDir = File(appRoot, "$REPORTS_DIR/${form.reportName}")
+    val runsDir = File(appRoot, "$REPORTS_DIR/runs/${form.reportName}")
     val statesDir = File(dir, "states")
     val config: SimulConfig = SimulConfig.load(File(dir, "config.yaml")).on(form)
 
@@ -34,8 +35,6 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
     fun owns(file: File): Boolean = roots.any { pathUnder(it, file) != null }
 
     fun shown(relPath: String): String = form.shownUnder + relPath
-
-    fun shownScreen(key: String): String = if (form.shownUnder.isEmpty()) key else Mentions.norm(form.shownUnder + key)
 
     fun inThisTree(pathAsShownOrAsWritten: String): String = pathAsShownOrAsWritten.removePrefix(form.shownUnder)
 
@@ -505,6 +504,7 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
         const val ENTRY_STEM = "_entry"
 
         private const val PROJECT_DIR = ".simul"
+        const val REPORTS_DIR = "build/reports/simul"
         private const val MODULE_SEARCH_DEPTH = 4
         private const val ENTRY_NAME_WORD = " entry"
         private const val ENTRY_NAME_WORD_IN_KOREAN_RESULTS = " 진입"

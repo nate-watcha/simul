@@ -50,7 +50,7 @@ fun collectStatus(project: SimulProject): StatusReport {
             tags = scenario.tags,
             trace = project.traceState(md, scenario),
             precondition = scenario.precondition,
-            lastRun = latestRun(project.reportsDir, scenario.name),
+            lastRun = latestRun(project.runsDir, scenario.name),
             state = scenario.run,
         )
     }
@@ -60,8 +60,8 @@ fun collectStatus(project: SimulProject): StatusReport {
     return StatusReport(scenarios, states, project.strayTraces().map(project::traceShown))
 }
 
-private fun latestRun(reportsDir: File, scenarioName: String): LastRun? =
-    ReportDirs.latest(reportsDir, scenarioName)?.let { File(it, ResultJson.FILE) }?.takeIf { it.isFile }?.let(ResultJson::readLastRun)
+private fun latestRun(runsDir: File, scenarioName: String): LastRun? =
+    ReportDirs.latest(runsDir, scenarioName)?.let { File(it, ResultJson.FILE) }?.takeIf { it.isFile }?.let(ResultJson::readLastRun)
 
 private const val NO_PRECONDITION = "-"
 
