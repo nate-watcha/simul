@@ -584,13 +584,6 @@ class DeviceControllerTest {
     }
 
     @Test
-    fun `waitForChange waits past a pager that keeps turning`() {
-        val c = observing(pagerTurningOnEveryPoll(polls = 30))
-
-        assertContains(c.waitForChange(), "NO CHANGE")
-    }
-
-    @Test
     fun `a list that reloads once after an action is not taken for a rolling area`() {
         fun listOf3(vararg labels: String) = layout(
             list,
@@ -661,16 +654,6 @@ class DeviceControllerTest {
         c.layoutTool()
 
         assertEquals(10, c.meter.cost.dumps)
-    }
-
-    @Test
-    fun `waitForChange settles on the change from fresh dumps`() {
-        val c = observing(FakeDevice(ratingClosed, ratingClosed, ratingOpen, ratingOpen, ratingOpen))
-
-        val result = c.waitForChange()
-
-        assertContains(result, "+ {\"label\":\"평가하기\"")
-        assertEquals(5, c.meter.cost.dumps)
     }
 
     @Test

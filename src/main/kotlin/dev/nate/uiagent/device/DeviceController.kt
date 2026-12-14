@@ -191,21 +191,6 @@ class DeviceController(
         "Pressed back.\n" + settleAndDiff("back")
     }
 
-    fun waitForChange(): String = traced("waitForChange") {
-        val before = grounding ?: return@traced fullLayout()
-        repeat(maxSettlePolls) {
-            pause(settleIntervalMs)
-            val now = dump()
-            if (!rolling.alikeApartFromWhatRolls(now.elements, before.elements)) {
-                settledWithNothingDoneSince = null
-                val settled = observeSettled()
-                if (before.hasWeb || settled.hasWeb) return@traced webObservation(settled)
-                return@traced renderDiff(diffApartFromWhatRolls(before, settled)) + webNoteLine(settled)
-            }
-        }
-        "NO CHANGE — the screen did not change while waiting."
-    }
-
     fun waitUntil(condition: (List<LogicalElement>) -> Boolean): Boolean {
         var polls = 0
         var met = false

@@ -115,7 +115,6 @@ class Replayer(
                 )
             )
             TraceTool.BACK -> brokenIfRejected(controller.back())
-            TraceTool.WAIT_FOR_CHANGE -> brokenIfRejected(controller.waitForChange())
             else -> Broken(index, "unknown tool '${action.tool}' in trace")
         }
     }

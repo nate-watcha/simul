@@ -13,9 +13,8 @@ internal object TraceTool {
     const val FOCUS = "focus"
     const val PRESS = "press"
     const val BACK = "back"
-    const val WAIT_FOR_CHANGE = "waitForChange"
 
-    val ALL = setOf(TAP, TYPE, SCROLL, SCROLL_TO_FIND, BACK, WAIT_FOR_CHANGE, FOCUS, PRESS)
+    val ALL = setOf(TAP, TYPE, SCROLL, SCROLL_TO_FIND, BACK, FOCUS, PRESS)
 }
 
 internal val TraceAction.scrolls: Boolean get() = tool == TraceTool.SCROLL || tool == TraceTool.SCROLL_TO_FIND
