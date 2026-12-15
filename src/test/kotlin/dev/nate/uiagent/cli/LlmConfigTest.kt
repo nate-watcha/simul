@@ -1,5 +1,8 @@
 package dev.nate.uiagent.cli
 
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,17 +48,19 @@ class LlmConfigTest {
 
     @Test
     fun `an endpoint nothing listens on is said in one message that names it and what to do - any answer counts as there`() {
-        val closed = java.net.ServerSocket(0).use { it.localPort }
-        val said = LlmConfig(url = "http://127.0.0.1:$closed").unreachable(timeoutMs = 1000)
+        val closedPort = ServerSocket(0).use { it.localPort }
+        val said = LlmConfig(url = "http://127.0.0.1:$closedPort").unreachable(timeoutMs = 1000)
         assertNotNull(said)
-        assertEquals(true, said.startsWith("no model answers at http://127.0.0.1:$closed"), said)
+        assertEquals(true, said.startsWith("no model answers at http://127.0.0.1:$closedPort"), said)
         assertEquals(true, "llama-server" in said && "--mode replay" in said, said)
 
-        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { it.sendResponseHeaders(404, -1); it.close() }
         server.start()
         try {
             assertNull(LlmConfig(url = "http://127.0.0.1:${server.address.port}").unreachable(), "a 404 is still a server: only the connection is asked about")
-        } finally { server.stop(0) }
+        } finally {
+            server.stop(0)
+        }
     }
 }

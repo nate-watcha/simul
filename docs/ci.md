@@ -23,8 +23,14 @@ simul report
 
 It records every scenario again with the model (the product is the traces), then replays those traces without the
 model while recording the screen (which is why it is fast), and writes the HTML report to
-`.simul/reports/<stamp>/`. That directory is the artifact: `index.html`, `record.json`, `record/`, `run.json` and a
-directory per scenario.
+`build/reports/simul/mobile/` of the repository. That directory is the artifact: `index.html`, `record.json`,
+`record/`, `run.json` and a directory per scenario. It is an output of the build like any other under `build/`: the
+next `simul report` replaces it, and `clean` removes it.
+
+The screens of a TV (`src/simulTestTv/`) have a report of their own, `build/reports/simul/tv/`, with the same files.
+The two are written apart and neither knows of the other: each has its own tally, its own `record.json` and
+`run.json`, and so its own summary and gate. A report is written for the kind of device that is attached — with no
+TV attached there is no `tv/`, and the run says so in a line.
 
 A scenario whose recording failed — the agent could not do it on today's build, or the model endpoint returned an
 error — is reported as **failed** even when its committed trace still replays. Its page shows the recording's own
@@ -35,8 +41,8 @@ the rest skipped) and the recording's video; the replay of the committed trace i
 (`continue-on-error: true` on GitHub Actions) and gate afterwards:
 
 ```bash
-simul report                                   # record → replay → .simul/reports/<stamp>/
-V=$(ls -d .simul/reports/[0-9]*/ | sort | tail -1)
+simul report                                   # record → replay → build/reports/simul/mobile/
+V=build/reports/simul/mobile                   # a TV's: build/reports/simul/tv
 
 # a summary for $GITHUB_STEP_SUMMARY or the body of the trace pull request
 simul report $V/record.json $V/run.json --title "simul nightly $(date +%F)" --link "Run=$RUN_URL" --format md --out $V/report.md
@@ -64,8 +70,8 @@ simul report auth/login.trace.json "Edit profile/save@member.trace.json"
 
 Nothing is recorded and no model is called (the one exception: a scenario with a `setup: ensure` block has its
 starting state looked at by the model). The traces are replayed as committed and the same report structure is
-written to `.simul/reports/<stamp>/`, without `record.json` and `record/`. The last line printed is the path of
-`index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only. A trace is named as git lists
+written to `build/reports/simul/mobile/` (`…/tv/` for the traces of a TV), without `record.json` and `record/`. The
+last line printed for each is the path of its `index.html`. One trace is one run; `<name>@<state>.trace.json` is that state only. A trace is named as git lists
 it (`feature/auth/src/simulTest/traces/auth/login.trace.json`) or by its path under its `traces/`
 (`auth/login.trace.json`).
 
@@ -80,7 +86,7 @@ git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origi
 - `core.quotePath=false`: without it, non-ASCII directory names are printed escaped and simul does not find the
   files. Read the output one path per line; do not split it on spaces.
 
-The verdict and the Slack blocks come from `simul report <stamp>/run.json --format md|slack [--check]`.
+The verdict and the Slack blocks come from `simul report build/reports/simul/mobile/run.json --format md|slack [--check]`.
 
 ## Where the scenarios and the traces are
 
@@ -102,6 +108,11 @@ simul looks for `src/simulTest/` in the directories under the repository's root 
 from the screen (`Profile/Home/header.md`) in a run's arguments, the summaries and the report, whichever module it
 is in. A screen is in one place with everything under it: the same top directory in two modules stops the run with
 both named.
+
+An app that also runs on a TV keeps the TV's screens under `src/simulTestTv/` of the same modules, with `src/simulTestTv/traces/` for
+their traces. They are found the same way and run only on a TV: with no TV attached `simul report` leaves them out and writes no
+report for them, and so with the phone's when no phone is attached. A job that reports both starts an emulator of each kind, and
+has two reports to publish and two gates.
 
 `<module>/src/simulTest/<screen>/<name>.md` has its trace at
 `<module>/src/simulTest/traces/<screen>/<name>.trace.json`: the scenarios are read and reviewed by people, the traces
@@ -181,7 +192,8 @@ test is still the `app` of `.simul/config.yaml`, installed beforehand: the suite
 or install it.
 
 The suite's report is an output of that build: `feature/profile/build/reports/simul/<task>/index.html`, beside what
-Gradle reports of the same task under `build/reports/tests/`. The next run replaces it, and `clean` removes it. The
+Gradle reports of the same task under `build/reports/tests/`. The next run replaces it, and `clean` removes it. A
+suite that has both a module's `src/simulTest/` and its `src/simulTestTv/` writes `<task>/mobile/` and `<task>/tv/`. The
 traces it replays are not an output: they are recorded and committed, in the module's `src/simulTest/traces/`.
 
 In any Gradle build (9.4 or newer) a `Test` task can hand it a directory of scenarios:
@@ -198,8 +210,8 @@ tasks.test {
 ```
 
 A launcher that selects neither a directory nor a file points it with the configuration parameter `simul.scenarios`.
-Pointed at nothing, the engine has no tests. Run this way the report is written under `.simul/reports/<stamp>/`, as
-the CLI writes it.
+Pointed at nothing, the engine has no tests. Run this way the report is written where the CLI writes it
+(`build/reports/simul/mobile/`, or `…/tv/`).
 
 ## Trying out one scenario
 
@@ -210,7 +222,7 @@ simul report auth/login.md
 ```
 
 records and replays that file only, and prints the path of the scenario's own page
-(`.simul/reports/<stamp>/auth/login.html`; one per state when the scenario declares `states:`). That page, with the
+(`build/reports/simul/mobile/auth/login.html`; one per state when the scenario declares `states:`). That page, with the
 `replay.mp4` and the step screenshots beside it, is the feedback to give whoever asked for the scenario.
 
 The argument decides what happens: a `.md` is recorded first, a `.trace.json` is only replayed. They cannot be mixed.
@@ -243,7 +255,7 @@ A self-hosted runner: hosted runners have neither an emulator with hardware acce
   launch counts. Without the signal simul waits 15 seconds, prints a warning and goes on.
 - **Account snapshots** (`.simul/states/*.tar`) are not committed — they hold a signed-in account. Keep them in a
   directory on the runner and copy them in after checkout.
-- When the run is over: `adb emu kill`, and upload `.simul/reports/<stamp>/` whole.
+- When the run is over: `adb emu kill`, and upload `build/reports/simul/mobile/` whole (and `…/tv/`, to a place of its own).
 
 ## Several devices
 
@@ -301,8 +313,8 @@ looked at the screen stops on the frame it read, with what it was held by outlin
 
 **`<screen>/_entry.restore.html` — the restore check.** Written when a way in was replayed as the scenario it is:
 the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
-reopened — what was expected and what was there when it was not — beside the way in's recording, played from its
-first step. `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
+reopened — what was expected and what was there when it was not — beside its own recording (`restore.mp4`: the
+kill and the return; the way in's `replay.mp4` ends where its steps do). `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
 did not return to the front), which says nothing about the app. The check is the screen's and not the way in's: it
 does not hold back the scenarios that start there, and it is not in `run.json`, the `md` and `junit` summaries or
 the exit code. `processDeath: false` in config.yaml leaves it out.

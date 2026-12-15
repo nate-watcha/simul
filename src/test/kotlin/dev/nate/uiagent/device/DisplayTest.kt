@@ -3,21 +3,21 @@ package dev.nate.uiagent.device
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class DisplayTest {
 
     @Test
     fun `size classes resolve to canonical profiles inside the target-app dp ranges`() {
-        // size-class boundaries: SMALL <600dp, MEDIUM 600..799dp, LARGE >=800dp
-        val small = DisplayProfile.fromConfig("small", null, null)!!
+        val small = assertNotNull(DisplayProfile.fromConfig("small", null, null))
         assertEquals(DisplayProfile(720, 1280, 320), small)
         assertEquals(360, small.dpWidth)
         assertEquals("720x1280@320", small.toString())
 
-        val medium = DisplayProfile.fromConfig("medium", null, null)!!.dpWidth
+        val medium = assertNotNull(DisplayProfile.fromConfig("medium", null, null)).dpWidth
         assertEquals(true, medium in 600..799, "medium=$medium")
-        val large = DisplayProfile.fromConfig("large", null, null)!!.dpWidth
+        val large = assertNotNull(DisplayProfile.fromConfig("large", null, null)).dpWidth
         assertEquals(true, large >= 800, "large=$large")
     }
 
@@ -30,12 +30,10 @@ class DisplayTest {
     fun `absent block resolves to null, malformed blocks fail loudly`() {
         assertNull(DisplayProfile.fromConfig(null, null, null))
         assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig("phone", null, null) }
-        assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig(null, "720x1280", null) } // density missing
+        assertFailsWith<IllegalArgumentException>("density missing") { DisplayProfile.fromConfig(null, "720x1280", null) }
         assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig(null, "wide", "320") }
         assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig(null, "720x1280", "-1") }
     }
-
-    // ------------------------------------------------------------ wm output parsing
 
     @Test
     fun `wm outputs parse, override wins over physical`() {
@@ -52,7 +50,4 @@ class DisplayTest {
         )
         assertNull(AdbOps.parseWm("garbage", "Physical density: 320"))
     }
-
-    // ------------------------------------------------------------ trace stamp
-
 }

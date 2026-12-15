@@ -20,7 +20,6 @@ class ProcessTest {
         assertTrue(took < 10_000, "returned after ${took}ms")
     }
 
-    // the shape that held stone run 42039775943 for 65 minutes: the output stays open and nothing ever closes it
     @Test
     fun `a command whose output is held open by something it started still returns`() {
         val took = elapsed { assertEquals("hi", runProcess(listOf("sh", "-c", "sleep 30 & echo hi"), timeoutMs = 5_000).trim()) }

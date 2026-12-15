@@ -18,15 +18,17 @@ class RunSummaryTest {
         return SimulProject(root)
     }
 
+    private fun scenarioFile(p: SimulProject, rel: String, text: String): File = File(p.scenariosDir, rel).apply { writeText(text) }
+
     private fun step(i: Int, status: StepStatus, mode: String?, reason: String? = null, shots: List<String> = emptyList(), screen: List<String> = emptyList()) =
-        StepReport(i, "step $i \"x\"", status, mode, emptyList(), emptyList(), reason, 1000, shots, screen = screen)
+        StepReport(i, "step $i \"x\"", status, mode, emptyList(), emptyList(), reason, 1000, shots, screenWhenFailed = screen)
 
     @Test
     fun `outcome maps a failed run to its first failed step and screenshot under the report dir`() {
         val p = project()
-        val md = File(p.scenariosDir, "nav/basic.md").apply { writeText("---\nname: nav-basic\ntags: [smoke]\n---\n1. a\n2. b\n3. c\n") }
+        val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\ntags: [smoke]\n---\n1. a\n2. b\n3. c\n")
         val scenario = ScenarioMd.parse(md)
-        val reportDir = File(p.reportsDir, "nav-basic-20260919-020000")
+        val reportDir = File(p.runsDir, "nav-basic-20260919-020000")
         val result = ScenarioRunResult(
             "nav-basic", StepStatus.FAILED,
             listOf(
@@ -41,11 +43,11 @@ class RunSummaryTest {
         assertEquals("nav/basic.md", o.path)
         assertEquals("FAILED", o.status)
         assertEquals("replay", o.mode)
-        assertEquals(".simul/reports/nav-basic-20260919-020000", o.reportDir)
+        assertEquals("build/reports/simul/runs/mobile/nav-basic-20260919-020000", o.reportDir)
         assertEquals(Triple(1, 1, 1), Triple(o.passedSteps, o.failedSteps, o.skippedSteps))
         val f = assertNotNull(o.failedStep)
         assertEquals(2, f.index)
-        assertEquals(".simul/reports/nav-basic-20260919-020000/screenshots/step2-1-tap-after.png", f.screenshot)
+        assertEquals("build/reports/simul/runs/mobile/nav-basic-20260919-020000/screenshots/step2-1-tap-after.png", f.screenshot)
         assertEquals(listOf("로그인", "닫기"), f.screen)
         assertTrue(!o.traceUpdated)
         assertEquals(null, o.video, "no recording → no video field")
@@ -54,7 +56,7 @@ class RunSummaryTest {
     @Test
     fun `setup failure surfaces as the failed step even though every step is SKIPPED`() {
         val p = project()
-        val md = File(p.scenariosDir, "nav/basic.md").apply { writeText("---\nname: nav-basic\n---\n1. a\n") }
+        val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\n---\n1. a\n")
         val result = ScenarioRunResult(
             "nav-basic", StepStatus.FAILED,
             listOf(step(1, StepStatus.SKIPPED, null, "setup failed: deeplink not handled by app")),
@@ -68,7 +70,7 @@ class RunSummaryTest {
     @Test
     fun `llm record reports mode llm and the trace update`() {
         val p = project()
-        val md = File(p.scenariosDir, "nav/basic.md").apply { writeText("---\nname: nav-basic\n---\n1. a\n2. b\n") }
+        val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\n---\n1. a\n2. b\n")
         val trace = TraceFile("nav-basic", AGENT_VERSION, "5.4.0", emptyList())
         val result = ScenarioRunResult(
             "nav-basic", StepStatus.PASSED,
@@ -84,13 +86,13 @@ class RunSummaryTest {
     @Test
     fun `summary json round-trips and omits absent fields`() {
         val p = project()
-        val md = File(p.scenariosDir, "nav/basic.md").apply { writeText("---\nname: nav-basic\n---\n\n탭 바로 화면을 오간다.\n\n1. a\n") }
-        val bare = File(p.scenariosDir, "nav/bare.md").apply { writeText("---\nname: nav-bare\n---\n1. a\n") }
+        val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\n---\n\n탭 바로 화면을 오간다.\n\n1. a\n")
+        val bare = scenarioFile(p, "nav/bare.md", "---\nname: nav-bare\n---\n1. a\n")
         val skipped = outcomeWithout(p, md, ScenarioMd.parse(md), "SKIPPED", "no trace")
-        val crashed = outcomeWithout(p, bare, ScenarioMd.parse(bare), "CRASH", "OutOfMemoryError: boom", crashLog = File(p.reportsDir, "nav-basic-crash-1.log"))
+        val crashed = outcomeWithout(p, bare, ScenarioMd.parse(bare), "CRASH", "OutOfMemoryError: boom", crashLog = File(p.runsDir, "nav-basic-crash-1.log"))
         val s = RunSummary("record", "llm", "2026-09-19T02:00:00+09:00", 5000, AGENT_VERSION, null, "emu", listOf(skipped, crashed), androidCli = "1.0.16261425")
 
-        val file = File(p.reportsDir, "nightly/record.json")
+        val file = File(p.runsDir, "nightly/record.json")
         RunSummaryJson.write(s, file)
         val text = file.readText()
         assertTrue("\"failedStep\"" !in text, "absent failedStep must be omitted\n$text")
@@ -100,13 +102,13 @@ class RunSummaryTest {
         val back = RunSummaryJson.read(file)
         assertEquals(s, back)
         assertEquals("탭 바로 화면을 오간다.", back.scenarios[0].description)
-        assertEquals(".simul/reports/nav-basic-crash-1.log", back.scenarios[1].reportDir)
+        assertEquals("build/reports/simul/runs/mobile/nav-basic-crash-1.log", back.scenarios[1].reportDir)
     }
 
     @Test
     fun `llm stats of a recording round-trip through the summary and are absent for replay`() {
         val p = project()
-        val md = File(p.scenariosDir, "nav/basic.md").apply { writeText("---\nname: nav-basic\n---\n1. a\n2. b\n") }
+        val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\n---\n1. a\n2. b\n")
         val cost = LlmStats(5, 30_000, 120_000, 900, 14_000)
         val recorded = ScenarioRunResult("nav-basic", StepStatus.PASSED,
             listOf(step(1, StepStatus.PASSED, "llm").copy(llm = cost), step(2, StepStatus.PASSED, "llm")),
@@ -119,7 +121,7 @@ class RunSummaryTest {
         assertEquals(cost, s.scenarios[0].llm)
         assertNull(s.scenarios[1].llm)
 
-        val file = File(p.reportsDir, "nightly/record.json")
+        val file = File(p.runsDir, "nightly/record.json")
         RunSummaryJson.write(s, file)
         val text = file.readText()
         assertEquals(1, Regex("\"llm\": \\{").findAll(text).count(), text)

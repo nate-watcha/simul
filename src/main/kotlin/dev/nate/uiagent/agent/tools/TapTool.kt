@@ -9,7 +9,7 @@ internal class TapTool(ctx: ToolContext) : DeviceTool<TapTool.Args>(DESCRIPTOR, 
 
     override fun decode(raw: JSONObject) = Args(target = raw.required("target"))
     override fun encode(args: Args) = json("target" to args.target)
-    override fun primaryArg(args: Args) = args.target
+    override fun loggedArg(args: Args) = args.target
     override fun run(args: Args) = controller.tap(args.target)
 
     companion object {

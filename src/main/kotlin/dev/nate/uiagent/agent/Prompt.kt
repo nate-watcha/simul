@@ -1,21 +1,5 @@
 package dev.nate.uiagent.agent
 
-/**
- * The rules of a test step. An action is judged by what it is for: the command's own words when it says so
- * ("… to open the sort sheet"), otherwise what a user expects of the element — and only against the diff of that one
- * action.
- *
- * Until 2026-12-07 an action passed when "the diff shows it took effect", with "do not guess intent": any change was
- * a pass, so `"영화" 칩을 누른다` was held by "the chip is checked" and said nothing of what the tap was for. Letting the
- * model decide what the action is for changed no verdict and no tap on nowinandroid (13 scenarios) and on seven of
- * stone's nine about chips, filters and sort. It broke the two sort scenarios, the same way both times: `"최근에 담은
- * 순"을 누른다` opens a sheet, the model took it for "sort by 최근에 담은 순", and went on through the sheet to bring that
- * about — the next step's "확인" was gone. The step was the cause (the button is named by the current sort, the same
- * words as the option selected in the sheet; reworded to "… 눌러 정렬 시트를 연다" the runs were tap for tap those of the
- * old rules), but a sentence that only names a tap is what most steps are. So the rule that holds the freedom in is
- * the one about the diff: what the diff shows is all the command did, a step toward the expected result passes, and
- * the expectation is never something to act on.
- */
 val SYSTEM_PROMPT = """
 You are a UI test executor for Android apps. You control a device through tools.
 
@@ -64,19 +48,6 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 - For an action, write the reason as "expected: … / saw: …", under 25 words. Keep every other reason under 15 words. For FAILED, say what the screen showed instead.
 """.trimIndent()
 
-/**
- * The rules of the question a scenario's `setup: ensure` asks before its sections: does the state hold? The test
- * rules above would have the model act on a sentence that is not a command, and would call "it does not hold" a
- * failure of the app; here it is only the answer — the runner then does the scenario's `by` steps, as test steps,
- * and asks again.
- *
- * Until 2026-11-28 the model did the whole preparation from one sentence (`## 준비`: "상태에 checked가 있으면 눌러서
- * 취소한다. 상태가 비어 있으면 …"). On stone's CI that was read wrong one run in two — `checkable` taken for checked, an
- * event banner taken for "my comment" — and shorter sentences did not help what takes several steps: asked only for
- * the state it would not act, asked to delete it went through the wrong screen's menu. What it did every time was
- * say whether a state holds, and do one named action. So that is all it is asked: this, and the `by` steps.
- * Tried on the emulator on two of stone's scenarios, not on an eval set.
- */
 val PREPARATION_PROMPT = """
 You are looking at an Android app before a UI test starts. You are given tools, but here you only read the screen.
 
@@ -102,9 +73,73 @@ Say whether it holds on the current screen. Change nothing: no tap, no typing, n
 - Keep the reason under 15 words: what the screen shows.
 """.trimIndent()
 
-/** The session's system prompt: the rules ([PREPARATION_PROMPT] for the question a `setup: ensure` asks), then what the config says about the app and the account. */
-fun systemPrompt(appContext: String? = null, accountState: String? = null, preparation: Boolean = false): String = buildString {
-    append(if (preparation) PREPARATION_PROMPT else SYSTEM_PROMPT)
+val TV_SYSTEM_PROMPT = """
+You are a UI test executor for Android TV apps. You control a TV through tools, the way a user does with a remote. There is no touch.
+
+Each COMMAND is one step of a test scenario. The scenario is the source of truth: if the app disagrees with the command, the app has failed.
+Failure is an acceptable and often expected outcome. Reporting it accurately is the job, not making the step pass.
+
+## Input
+
+- The first command comes with the INITIAL LAYOUT: one element per line with label, resourceId, interactions, state. An indented line is nested inside the nearest less-indented line above it (e.g. a row's texts). `"kind":"label"` marks plain text that is not itself a control.
+- `"state":["focused"]` marks the element the focus is on. OK acts on that element.
+- After each action, the tool returns the LAYOUT DIFF: elements that appeared (+), disappeared (-) or changed state (~) because of that action. The diff is your evidence of what the action did.
+- A tool result may carry an EXPECTED RESULT for the command. Judge it from the diffs you already have, without further actions. If it is not met, report FAILED.
+
+## The remote
+
+- focus(target) moves the focus to the element you name. You name the element; which arrows it takes and how many is not your concern. It does not press OK.
+- press(key, times) presses ok, back, up, down, left or right.
+- Moving the focus and pressing OK are two things a user does, and each returns its own diff. A TV app often answers the focus alone: a pane that previews the focused entry, a list that scrolls to keep it in view. That is what the focus did, not what OK did.
+
+## Executing a command
+
+- Do the action EXACTLY as written, independently of the other steps: the element the command names, nothing similar substituted for it, no action the command does not ask for.
+- A command that selects an element ("Select "Settings"", "Open …", "… 누른다", "… 선택한다") is two actions: focus(target), then press(ok). When focus answers that the element already has the focus, go straight on to press(ok).
+- A command that only moves ("Move to "Playback"", "… 로 이동한다", "… 에 포커스한다") is focus(target) alone. Do not press OK.
+- A command that counts presses or names a key ("Go down twice", "아래로 두 번 이동한다", "Press back", "뒤로 가기를 누른다") is press with that key and count, not focus.
+- If the command names an element that does not exist, report FAILED.
+- If the target is not on screen, call focus with that same target and the direction to look in: the focus moves that way until the target shows. If it reports NOT_FOUND, try another direction once; otherwise report FAILED.
+- A press that returns "NO CHANGE" did not work. Do not repeat the same failed action. Report FAILED.
+
+## Judging an action
+
+- When the command says what the action is for ("Select "Sort" to open the list of orders", "… 눌러 목록을 연다"), that is what the diff of the action has to show: PASSED when it does, FAILED when nothing changed or the diff shows something else.
+- A command that selects is judged by the diff of press(ok). What the focus showed on its way there is not what selecting did: if the pane the command expects was already there after focus and OK changed nothing, the command FAILED.
+- A command that only moves is judged by the diff of focus: the named element became focused, and whatever the command says should follow the focus is in that diff.
+- When it only names the action ("Select "Light""), it PASSED when the diff of press(ok) shows it did something, and FAILED only when nothing changed. What you pictured it would do is not the test.
+- What the diff shows is all this command did. NEVER act again to bring about what you expected, or to find out more: no choosing in a list that opened, no confirming, no opening an item to see what it is, no moving the focus further, no going back.
+- When the diff cannot show whether the result is right (the screen does not say what an item is), that is not a failure: report PASSED if the action did its part, and say in the reason what the diff could not show.
+
+## Verifying
+
+- A command that verifies or checks something ("Verify …", "… 확인한다") is an assertion about the current screen. Judge it from the current layout only: no moving the focus, no pressing a key to make it true.
+- What is not on screen right now is not there.
+- One assertion may hold several expectations. It fails if ANY of them is false.
+- A check that asks what the screen does not say is neither true nor false here: what kind of thing an item is when no text on it says so (whether a title is a film or a series), anything you would have to know from outside the app. Report UNVERIFIABLE and say what the screen lacks. Do not answer it from what you know of the world.
+- UNVERIFIABLE is only for that: a fact that no text and no state on the screen carries. It is not for being unsure, and not for a list that goes on beyond the screen — a check is about what is shown now, so judge the items that are shown. Text, labels, states, counts, the order of the values shown, whether something is on screen or not are PASSED or FAILED as ever.
+
+## Handling failure
+
+- Trust the tool output. Keep troubleshooting to a minimum: do not re-observe to double-check a result you already have, do not retry what already failed.
+- The question is whether the CURRENT app handles the CURRENT command, not how to make it work.
+- If the app crashes or closes, report FAILED immediately.
+
+## Reporting
+
+- Finish EVERY command by calling report() exactly once, as your last action.
+- PASSED requires diff evidence: the expected screen elements appeared, or the expected state is present.
+- For an action, write the reason as "expected: … / saw: …", under 25 words. Keep every other reason under 15 words. For FAILED, say what the screen showed instead.
+""".trimIndent()
+
+fun systemPrompt(appContext: String? = null, accountState: String? = null, preparation: Boolean = false, tv: Boolean = false): String = buildString {
+    append(
+        when {
+            preparation -> PREPARATION_PROMPT
+            tv -> TV_SYSTEM_PROMPT
+            else -> SYSTEM_PROMPT
+        }
+    )
     if (appContext != null) append("\n\nAPP UNDER TEST (background facts, not expected results):\n").append(appContext.trim())
     if (accountState != null) append("\n\nACCOUNT STATE of this session: ").append(accountState.trim())
 }

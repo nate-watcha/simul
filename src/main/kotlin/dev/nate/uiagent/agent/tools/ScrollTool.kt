@@ -9,7 +9,7 @@ internal class ScrollTool(ctx: ToolContext) : DeviceTool<ScrollTool.Args>(DESCRI
 
     override fun decode(raw: JSONObject) = Args(scrollable = raw.required("scrollable"), direction = raw.required("direction"))
     override fun encode(args: Args) = json("scrollable" to args.scrollable, "direction" to args.direction)
-    override fun primaryArg(args: Args) = args.scrollable
+    override fun loggedArg(args: Args) = args.scrollable
     override fun run(args: Args) = controller.scroll(args.scrollable, args.direction)
 
     companion object {

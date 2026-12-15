@@ -9,7 +9,7 @@ internal class TypeTool(ctx: ToolContext) : DeviceTool<TypeTool.Args>(DESCRIPTOR
 
     override fun decode(raw: JSONObject) = Args(target = raw.required("target"), text = raw.required("text"))
     override fun encode(args: Args) = json("target" to args.target, "text" to args.text)
-    override fun primaryArg(args: Args) = args.target
+    override fun loggedArg(args: Args) = args.target
     override fun run(args: Args) = controller.type(args.target, args.text)
 
     companion object {

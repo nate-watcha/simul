@@ -2,6 +2,7 @@ package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.device.DevicePins
 import dev.nate.uiagent.device.DeviceSetting
+import java.text.Normalizer
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -11,6 +12,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScenarioMdTest {
+
+    private fun refusalOf(md: String): String = assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md) }.message.orEmpty()
+
+    private fun assertRefused(md: String) {
+        assertFailsWith<IllegalArgumentException>(md) { ScenarioMd.parse(md) }
+    }
 
     @Test
     fun `parses frontmatter, steps, and ignores prose`() {
@@ -80,9 +87,9 @@ class ScenarioMdTest {
             DeviceSetting("secure", "credential_service", "com.google.android.gms/.PasswordAndPasskeyService"),
             DeviceSetting("secure", "autofill_service", null),
         ))
-        assertEquals(expected, s.setup!!.device)
-        assertEquals(listOf(expected, expected), s.variants().map { it.setup!!.device })
-        assertEquals(DevicePins.NONE, ScenarioMd.parse("---\nname: plain\nsetup:\n  launch: true\n---\n1. x \"y\"").setup!!.device)
+        assertEquals(expected, s.setup?.device)
+        assertEquals(listOf(expected, expected), s.variants().map { it.setup?.device })
+        assertEquals(DevicePins.NONE, ScenarioMd.parse("---\nname: plain\nsetup:\n  launch: true\n---\n1. x \"y\"").setup?.device)
         assertFailsWith<IllegalArgumentException> {
             ScenarioMd.parse("---\nname: bad\nsetup:\n  device:\n    settings:\n      credential_service: x\n---\n1. x \"y\"")
         }
@@ -94,8 +101,6 @@ class ScenarioMdTest {
         assertEquals("guest", ScenarioMd.parse("---\nname: b\nsetup:\n  clearData: true\n---\n1. x \"y\"").precondition)
         assertNull(ScenarioMd.parse("---\nname: c\nsetup:\n  launch: true\n---\n1. x \"y\"").precondition)
     }
-
-    // ------------------------------------------------------------------ states
 
     private val stateful = """
         ---
@@ -124,23 +129,23 @@ class ScenarioMdTest {
         assertEquals("작품 상세에서 재생을 누른다. 구독 여부에 따라 갈린다.", s.description)
         assertEquals("Tap the \"btn_play\" button", s.steps[2], "the template carries only unbound criteria")
 
-        val v = s.variants()
-        assertEquals(listOf("play-from-detail@member", "play-from-detail@nosub", "play-from-detail@guest"), v.map { it.name })
-        assertEquals(listOf("member", "nosub", "guest"), v.map { it.state })
-        assertEquals(listOf("player", "billing"), v[0].tags)
-        assertEquals("Tap the \"왓챠 인기작\" row", v[0].steps[0], "steps without criteria are shared verbatim")
-        assertEquals("Tap the \"btn_play\" button :: the \"screen:player\" screen should be shown", v[0].steps[2])
-        assertEquals("Tap the \"btn_play\" button :: the \"screen:subscribe\" screen should be shown", v[1].steps[2], "-> is accepted too")
-        assertEquals("Tap the \"btn_play\" button :: the \"btn_login\" button should be shown", v[2].steps[2])
+        val variants = s.variants()
+        assertEquals(listOf("play-from-detail@member", "play-from-detail@nosub", "play-from-detail@guest"), variants.map { it.name })
+        assertEquals(listOf("member", "nosub", "guest"), variants.map { it.state })
+        val (member, nosub, guest) = variants
+        assertEquals(listOf("player", "billing"), member.tags)
+        assertEquals("Tap the \"왓챠 인기작\" row", member.steps[0], "steps without criteria are shared verbatim")
+        assertEquals("Tap the \"btn_play\" button :: the \"screen:player\" screen should be shown", member.steps[2])
+        assertEquals("Tap the \"btn_play\" button :: the \"screen:subscribe\" screen should be shown", nosub.steps[2], "-> is accepted too")
+        assertEquals("Tap the \"btn_play\" button :: the \"btn_login\" button should be shown", guest.steps[2])
 
-        // the state is the precondition: each variant restores its own snapshot
-        assertEquals("member", v[0].setup?.appState)
-        assertEquals("member", v[0].precondition)
-        assertTrue(v[0].setup!!.launch, "the shared setup is kept")
-        assertEquals("guest", v[2].setup?.appState, "guest restores guest.tar when it exists, else just pm clear (AdbOps)")
-        assertEquals("guest", v[2].precondition)
+        assertEquals("member", member.setup?.appState)
+        assertEquals("member", member.precondition)
+        assertEquals(true, member.setup?.launch, "the shared setup is kept")
+        assertEquals("guest", guest.setup?.appState, "guest restores guest.tar when it exists, else just pm clear (AdbOps)")
+        assertEquals("guest", guest.precondition)
 
-        assertEquals(v[1], s.variant("nosub"))
+        assertEquals(nosub, s.variant("nosub"))
     }
 
     @Test
@@ -173,15 +178,11 @@ class ScenarioMdTest {
 
     @Test
     fun `authoring mistakes are rejected at parse time`() {
-        val unknown = assertFailsWith<IllegalArgumentException> {
-            ScenarioMd.parse("---\nname: x\nstates: [member]\n---\n1. Tap \"a\"\n   :: guset → \"b\" is shown\n")
-        }
-        assertTrue("guset" in unknown.message!!, unknown.message)
+        val unknownState = refusalOf("---\nname: x\nstates: [member]\n---\n1. Tap \"a\"\n   :: guset → \"b\" is shown\n")
+        assertTrue("guset" in unknownState, unknownState)
 
-        val noStates = assertFailsWith<IllegalArgumentException> {
-            ScenarioMd.parse("---\nname: x\n---\n1. Tap \"a\"\n   :: member → \"b\" is shown\n")
-        }
-        assertTrue("states:" in noStates.message!!, noStates.message)
+        val boundWithoutStates = refusalOf("---\nname: x\n---\n1. Tap \"a\"\n   :: member → \"b\" is shown\n")
+        assertTrue("states:" in boundWithoutStates, boundWithoutStates)
 
         assertFailsWith<IllegalArgumentException>("criterion before any step") {
             ScenarioMd.parse("---\nname: x\n---\n:: \"b\" is shown\n1. Tap \"a\"\n")
@@ -211,11 +212,12 @@ class ScenarioMdTest {
         assertEquals(mapOf("name" to listOf("노을", "바다", "구름")), s.values)
         assertEquals("\"이름\" 필드에 \"\$name\"을 입력한다", s.steps.first(), "a Korean particle right after the name is not part of it")
 
-        // a `$word` that names nothing is a typo once the scenario declares values, and one candidate is no choice
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("\"\$name\"이 보인다", "\"\$nmae\"이 보인다")) }
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("[노을, 바다, 구름]", "[노을]")) }
-        // without `values:` a dollar sign is just text
-        assertEquals(listOf("Verify the price \"\$price\" is shown"), ScenarioMd.parse("1. Verify the price \"\$price\" is shown").steps)
+        val namingUndeclaredValue = md.replace("\"\$name\"이 보인다", "\"\$nmae\"이 보인다")
+        val withOneCandidate = md.replace("[노을, 바다, 구름]", "[노을]")
+        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(namingUndeclaredValue) }
+        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(withOneCandidate) }
+        val dollarWithoutValuesDeclared = "1. Verify the price \"\$price\" is shown"
+        assertEquals(listOf("Verify the price \"\$price\" is shown"), ScenarioMd.parse(dollarWithoutValuesDeclared).steps)
     }
 
     @Test
@@ -243,6 +245,7 @@ class ScenarioMdTest {
 
     @Test
     fun `sections split the steps by their headings, and a setup block ahead of them is the state they start from`() {
+        val ensureBlock = "setup:\n  ensure: 이 유저를 팔로우하고 있다\n  by: \"팔로우\"를 누른다"
         val md = """
             ---
             name: 팔로우
@@ -278,27 +281,29 @@ class ScenarioMdTest {
         assertEquals(listOf(true, false, false), s.sections.map { it.preparation })
         assertEquals("팔로우 버튼은 누를 때마다 바뀐다.", s.description, "the block is no prose")
 
-        // several steps go one to a line under `by:`
-        val several = ScenarioMd.parse(md.replace("  by: \"팔로우\"를 누른다", "  by:\n    - \"더보기\"를 누른다\n    - \"팔로우\"를 누른다"))
-        assertEquals(listOf("\"더보기\"를 누른다", "\"팔로우\"를 누른다"), several.ensure!!.by)
-        assertEquals(s.sections, several.sections)
+        val withSeveralBySteps = ScenarioMd.parse(md.replace("  by: \"팔로우\"를 누른다", "  by:\n    - \"더보기\"를 누른다\n    - \"팔로우\"를 누른다"))
+        assertEquals(listOf("\"더보기\"를 누른다", "\"팔로우\"를 누른다"), withSeveralBySteps.ensure?.by)
+        assertEquals(s.sections, withSeveralBySteps.sections)
         assertEquals("팔로우 중인 유저의 팔로우를 취소할 수 있다.", s.sections[1].description)
 
-        // it says both what has to hold and what to do when it does not, once, for sections; a file's keys stay in the frontmatter
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("  by: \"팔로우\"를 누른다\n", "")) }
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("  ensure: 이 유저를 팔로우하고 있다\n", "")) }
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("  ensure:", "  appState: member\n  ensure:")) }
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse("setup:\n  ensure: 팔로우하고 있다\n  by: \"팔로우\"를 누른다\n\n1. \"팔로우 취소\"를 누른다") }
-        // how it was written before — a `## 준비` section whose one sentence the model had to carry out — is said, not run as a test
-        val old = assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("setup:\n  ensure: 이 유저를 팔로우하고 있다\n  by: \"팔로우\"를 누른다", "## 준비\n\n1. 팔로우하고 있지 않으면 \"팔로우\"를 눌러 팔로우한다")) }
-        assertTrue("`ensure:`" in old.message!! && "`by:`" in old.message!!, old.message)
-        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(md.replace("팔로우 버튼은 누를 때마다 바뀐다.", "1. 앞에 놓인 스텝")) }
+        val withoutBy = md.replace("  by: \"팔로우\"를 누른다\n", "")
+        val withoutEnsure = md.replace("  ensure: 이 유저를 팔로우하고 있다\n", "")
+        val withFrontmatterKeyInBlock = md.replace("  ensure:", "  appState: member\n  ensure:")
+        val ensureWithoutSections = "setup:\n  ensure: 팔로우하고 있다\n  by: \"팔로우\"를 누른다\n\n1. \"팔로우 취소\"를 누른다"
+        for (refused in listOf(withoutBy, withoutEnsure, withFrontmatterKeyInBlock, ensureWithoutSections)) {
+            assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(refused) }
+        }
+        val preparationAsSection = refusalOf(md.replace(ensureBlock, "## 준비\n\n1. 팔로우하고 있지 않으면 \"팔로우\"를 눌러 팔로우한다"))
+        assertTrue("`ensure:`" in preparationAsSection && "`by:`" in preparationAsSection, preparationAsSection)
+        val withStepAheadOfFirstSection = md.replace("팔로우 버튼은 누를 때마다 바뀐다.", "1. 앞에 놓인 스텝")
+        assertFailsWith<IllegalArgumentException> { ScenarioMd.parse(withStepAheadOfFirstSection) }
         assertTrue(ScenarioMd.parse("# 제목\n\n1. 스텝").sections.isEmpty(), "only `##` makes a section")
 
-        // what is written under the steps is the author's memo: no step, and in no description (the report shows neither)
-        val memo = ScenarioMd.parse(md.replace("2. \"팔로우\"가 보이는지 확인한다", "2. \"팔로우\"가 보이는지 확인한다\n\n메모: 이 계정은 42번 유저를 팔로우한 채로 저장돼 있다.") + "\n\n메모: 차단은 block.md가 본다.")
-        assertEquals(s.steps, memo.steps)
-        assertEquals(s.sections.map { it.description }, memo.sections.map { it.description })
+        val withNotesUnderSteps = ScenarioMd.parse(
+            md.replace("2. \"팔로우\"가 보이는지 확인한다", "2. \"팔로우\"가 보이는지 확인한다\n\n메모: 이 계정은 42번 유저를 팔로우한 채로 저장돼 있다.") + "\n\n메모: 차단은 block.md가 본다."
+        )
+        assertEquals(s.steps, withNotesUnderSteps.steps)
+        assertEquals(s.sections.map { it.description }, withNotesUnderSteps.sections.map { it.description })
         assertEquals("스펙 한 줄.", ScenarioMd.parse("스펙 한 줄.\n\n1. 스텝\n\n메모: 왜 이 경우만 쓰는지.").description)
     }
 
@@ -338,27 +343,26 @@ class ScenarioMdTest {
         """.trimIndent())
 
         assertEquals(
-            listOf(null, Scenario.Open(screen = "나의왓챠-활동"), Scenario.Open(deeplink = "app://users/1/comments", appState = "member-empty"), Scenario.Open(appState = "guest"), null),
+            listOf(null, Scenario.Open(entry = "나의왓챠-활동"), Scenario.Open(deeplink = "app://users/1/comments", appState = "member-empty"), Scenario.Open(appState = "guest"), null),
             s.sections.map { it.open },
         )
         assertEquals("@나의왓챠-활동 코멘트 영역 맨 앞에 나온다.", s.sections[1].description, "the setup block is no part of its sentence")
         assertEquals(listOf(false, true, true, true, true), s.sections.map { it.looksElsewhere }, "a setup of its own or a mention makes it a look from somewhere else")
-        assertEquals(listOf(true, true, false), s.sections.subList(1, 4).map { it.open!!.elsewhere }, "another account alone is the scenario's own place")
+        assertEquals(listOf(true, true, false), s.sections.subList(1, 4).mapNotNull { it.open?.elsewhere }, "another account alone is the scenario's own place")
 
-        // the block is the first thing under the heading, its keys are the three a section may change, each once and with a value
         assertEquals(null, ScenarioMd.parse("## 가\n설명.\nsetup:\n  deeplink: app://x\n1. 스텝").sections[0].open, "after the sentence it is prose")
-        for (bad in listOf(
-            "## 가\nsetup:\n  launch: true\n1. 스텝",               // the file's
-            "## 가\nsetup:\n1. 스텝",                                 // empty
-            "## 가\nsetup:\n  entry: 화면\n  deeplink: app://x\n1. 스텝", // one place
-            "## 가\nsetup:\n  entry:\n1. 스텝",                      // no value
-            "## 가\nsetup:\n  appState: 회원 계정\n1. 스텝",          // not a state name
-            "## 준비\nsetup:\n  entry: 다른화면\n1. 지운다\n\n## 가\n1. 스텝", // the preparation is the scenario's own entry's
-        )) assertFailsWith<IllegalArgumentException>(bad) { ScenarioMd.parse(bad) }
+        val withFrontmatterKey = "## 가\nsetup:\n  launch: true\n1. 스텝"
+        val withEmptyBlock = "## 가\nsetup:\n1. 스텝"
+        val withEntryAndDeeplink = "## 가\nsetup:\n  entry: 화면\n  deeplink: app://x\n1. 스텝"
+        val withKeyWithoutValue = "## 가\nsetup:\n  entry:\n1. 스텝"
+        val withInvalidStateName = "## 가\nsetup:\n  appState: 회원 계정\n1. 스텝"
+        val underPreparationHeading = "## 준비\nsetup:\n  entry: 다른화면\n1. 지운다\n\n## 가\n1. 스텝"
+        listOf(withFrontmatterKey, withEmptyBlock, withEntryAndDeeplink, withKeyWithoutValue, withInvalidStateName, underPreparationHeading).forEach(::assertRefused)
 
-        // how a section's start and a mention were written before: said, not read as prose
-        assertContains(assertFailsWith<IllegalArgumentException> { ScenarioMd.parse("## 가\nentry: 화면\n설명.\n1. 스텝") }.message!!, "`setup:` block")
-        assertContains(assertFailsWith<IllegalArgumentException> { ScenarioMd.parse("[[화면]]에서도 보인다.\n\n1. 스텝") }.message!!, "`@화면`")
+        val sectionSetupKeyOutsideBlock = "## 가\nentry: 화면\n설명.\n1. 스텝"
+        val bracketedMention = "[[화면]]에서도 보인다.\n\n1. 스텝"
+        assertContains(refusalOf(sectionSetupKeyOutsideBlock), "`setup:` block")
+        assertContains(refusalOf(bracketedMention), "`@화면`")
     }
 
     @Test
@@ -372,16 +376,16 @@ class ScenarioMdTest {
     @Test
     fun `a mention ends where the longest known screen name does`() {
         val screens = listOf("나의왓챠-활동", "활동상세", "프로필 수정", "프로필")
+        val decomposedByMacOs = Normalizer.normalize("활동상세", Normalizer.Form.NFD)
         assertEquals(listOf("나의왓챠-활동", "활동상세"), Mentions.of("@나의왓챠-활동과 @활동상세, 다시 @활동상세", screens))
         assertEquals(listOf("헤더를 누르면 " to null, "활동상세" to "활동상세", "로 간다." to null), Mentions.parts("헤더를 누르면 @활동상세로 간다.", screens))
         assertEquals(listOf("프로필 수정"), Mentions.of("@프로필 수정의 링크가 바뀐다.", screens), "a name with a space, a particle right after it: the longest name wins")
-        assertEquals(Mentions.norm("활동상세"), Mentions.norm(java.text.Normalizer.normalize("활동상세", java.text.Normalizer.Form.NFD)), "a directory name as macOS hands it out is the same screen")
-        assertEquals(listOf("활동상세"), Mentions.of("@" + java.text.Normalizer.normalize("활동상세", java.text.Normalizer.Form.NFD) + "에 나온다", screens))
+        assertEquals(Mentions.norm("활동상세"), Mentions.norm(decomposedByMacOs), "a directory name as macOS hands it out is the same screen")
+        assertEquals(listOf("활동상세"), Mentions.of("@" + decomposedByMacOs + "에 나온다", screens))
 
-        // an address is no mention; an `@` that names no screen is left as text and reported as unknown
         assertFalse(Mentions.has("simul201@watcha.com으로 로그인한 계정"))
         assertTrue(Mentions.has("(@활동상세)"))
-        assertEquals(listOf("없는화면에도" to null).map { it.first }, Mentions.unknown("@없는화면에도 @활동상세에도 보인다", screens))
+        assertEquals(listOf("없는화면에도"), Mentions.unknown("@없는화면에도 @활동상세에도 보인다", screens))
         assertEquals(listOf("@없는화면 그대로" to null), Mentions.parts("@없는화면 그대로", screens))
     }
 
@@ -392,15 +396,16 @@ class ScenarioMdTest {
         assertEquals(expected, slots("---\nparts: [상단 바, 프로필 헤더, [홈, 활동, 좋아요, 캘린더], 하단 바]\n---\n\n내 프로필.\n"))
         assertEquals(expected, slots("---\nparts:\n  - 상단 바\n  - 프로필 헤더\n  - [홈, 활동, 좋아요, 캘린더]\n  - 하단 바\n---\n"), "one a line reads the same")
         assertEquals(null, ScreenMd.parse("---\n---\n화면 설명만.\n", "x"), "a file without the line says nothing of the order")
-        val layout = ScreenMd.parse("---\nparts: [상단 바, [홈, 활동]]\n---", "x")!!
-        assertEquals(listOf("상단 바") to listOf("홈", "활동"), layout.parts to layout.tabs)
+        val layout = ScreenMd.parse("---\nparts: [상단 바, [홈, 활동]]\n---", "x")
+        assertEquals(listOf("상단 바") to listOf("홈", "활동"), layout?.parts to layout?.tabs)
 
-        for (bad in listOf(
-            "---\nparts: 상단 바\n---",                         // not a list
-            "---\nparts: [상단 바, [홈, 활동], [a, b]]\n---",     // one row of tabs
-            "---\nparts: [상단 바, 상단 바]\n---",               // twice
-            "---\nparts: [상단 바, [홈, [활동]]]\n---",          // a row inside a row
-            "---\nparts: [상단 바, [홈, 활동]\n---",             // unclosed
-        )) assertFailsWith<IllegalArgumentException>(bad) { ScreenMd.parse(bad, "x") }
+        val notAList = "---\nparts: 상단 바\n---"
+        val withTwoTabRows = "---\nparts: [상단 바, [홈, 활동], [a, b]]\n---"
+        val namingAPartTwice = "---\nparts: [상단 바, 상단 바]\n---"
+        val withRowInsideRow = "---\nparts: [상단 바, [홈, [활동]]]\n---"
+        val unclosed = "---\nparts: [상단 바, [홈, 활동]\n---"
+        for (bad in listOf(notAList, withTwoTabRows, namingAPartTwice, withRowInsideRow, unclosed)) {
+            assertFailsWith<IllegalArgumentException>(bad) { ScreenMd.parse(bad, "x") }
+        }
     }
 }

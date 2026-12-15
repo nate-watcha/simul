@@ -11,8 +11,6 @@ class DeviceSettingsTest {
 
     private fun yaml(text: String) = MiniYaml.parse(text.trimIndent())
 
-    // ------------------------------------------------------------------ parsing
-
     @Test
     fun `device settings block parses namespace, key, empty string and null`() {
         val y = yaml(
@@ -64,14 +62,11 @@ class DeviceSettingsTest {
         assertTrue("`on` or `off`" in e.message!!, e.message)
     }
 
-    // ------------------------------------------------------------------ apply / restore
-
     @Test
     fun `apply touches only what differs and restore puts the prior values back, unset included`() {
         val ops = FakeOps()
         ops.settings["secure.credential_service"] = "com.google.android.gms/.PasswordAndPasskeyService"
         ops.settings["secure.immersive_mode_confirmations"] = "confirmed"
-        // autofill_service unset on the device
         val logged = mutableListOf<String>()
         val wanted = listOf(
             DeviceSetting("secure", "credential_service", ""),

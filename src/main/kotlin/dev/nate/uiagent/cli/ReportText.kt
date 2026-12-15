@@ -1,26 +1,15 @@
 package dev.nate.uiagent.cli
 
-/**
- * Every word the HTML report says of its own — headings, chips, hints, the sentences around a number — in one
- * language. What a scenario's author wrote (names, prose, steps, labels on the screen) is shown as written and is
- * not here. Chosen by config.yaml `report.lang` ([of]); English unless it says otherwise.
- *
- * A new language is one more object: every member is abstract, so the compiler lists what is missing.
- */
 sealed class ReportText(
-    /** The `lang` attribute of the pages, and what `report.lang` is written as. */
     val code: String,
 ) {
-    // ---- verdicts and counts
     abstract val failed: String
     abstract val notRun: String
     abstract val passed: String
     abstract val allPassed: String
     abstract val recordFailed: String
-    /** A step the model could not judge from the screen: neither passed nor failed. */
     abstract val unverifiable: String
     abstract val toRewrite: String
-    /** The label of the element the recording's model pointed at as why a step passed. */
     abstract val because: String
     abstract fun groupOf(n: Int): String
     abstract val toRewriteNote: String
@@ -41,7 +30,6 @@ sealed class ReportText(
     abstract fun evidenceGone(what: String): String
     abstract fun andMore(n: Int): String
 
-    // ---- the first page
     abstract fun summaryLine(checks: Int, passed: Int, scenarios: Int, screens: Int, took: String): String
     abstract val llmRecording: String
     abstract val recorded: String
@@ -72,7 +60,6 @@ sealed class ReportText(
     abstract val restNotRun: String
     abstract val find: String
 
-    // ---- a screen's page
     abstract val entryShot: String
     abstract val opensHere: String
     abstract val tab: String
@@ -91,25 +78,22 @@ sealed class ReportText(
     abstract fun couldNotRun(n: Int): String
     abstract val deeplink: String
     abstract val opensDirectly: String
-    /** The line of a screen's way in that says whether the screen came back after the app was killed in the background. */
     abstract val restore: String
     abstract val comesBack: String
     abstract fun didNotComeBack(missing: List<String>): String
     abstract val restoreNotTried: String
     abstract val restoreFailed: String
-    /** The restore check as a row of the way in's page: what the row is, and what the runner did in it. */
     abstract val kindRestore: String
     abstract val restoreDid: String
-    /** The restore check's own page: the block of the kill between the way in and the check, and the arrows' words. */
     abstract val processKill: String
     abstract val processKillLine: String
     abstract val processKillNote: String
     abstract val reopenFromRecents: String
+    abstract val reopenByTask: String
     abstract val entrySteps: String
     abstract fun openThen(address: String, moves: String): String
     abstract val changes: String
     abstract val changeScenario: String
-    /** The block of a check's own page that says what it came to see: the change made on another screen. */
     abstract val change: String
     abstract val checkStepsVideo: String
     abstract val seenElsewhere: String
@@ -121,7 +105,6 @@ sealed class ReportText(
     abstract fun opensByEntryOf(screen: String): String
     abstract val appLaunch: String
 
-    // ---- modes
     abstract fun modesLine(n: Int): String
     abstract val mode: String
     abstract val all: String
@@ -135,7 +118,6 @@ sealed class ReportText(
     abstract val place: String
     abstract fun sameInModes(n: Int): String
 
-    // ---- a scenario's page
     abstract fun osNote(recorded: String, replayed: String): String
     abstract val timelineBelow: String
     abstract val replayOfThatBelow: String
@@ -181,15 +163,15 @@ sealed class ReportText(
     abstract fun missing(what: String): String
     abstract val agentDid: String
     abstract val logcat: String
+    abstract val appCrash: String
     abstract val appStartRow: String
-    /** What the player says of the frame it stops on: before and after the step's number, on the launch's frame, on the frame the step itself read. */
     abstract val heldAfter: Pair<String, String>
     abstract val heldOpen: String
     abstract val heldSeen: String
 
     fun kind(k: Site.Kind): String = when (k) {
         Site.Kind.FAILED -> failed
-        Site.Kind.SETUP -> notRun
+        Site.Kind.NOT_RUN -> notRun
         Site.Kind.PASSED -> passed
     }
 
@@ -283,6 +265,7 @@ sealed class ReportText(
         override val processKillLine = "The app is sent home and its process is killed in the background"
         override val processKillNote = "as the system does when it wants the memory — the task and what the app saved of its state are all that is left"
         override val reopenFromRecents = "reopened from the recent apps"
+        override val reopenByTask = "its task is brought back to the front"
         override val entrySteps = "the way in"
         override fun openThen(address: String, moves: String) = "open $address, then $moves"
         override val changes = "Change checks"
@@ -358,6 +341,7 @@ sealed class ReportText(
         override fun missing(what: String) = "$what missing"
         override val agentDid = "What the agent did"
         override val logcat = "logcat (2s around the tap)"
+        override val appCrash = "App crash"
         override val appStartRow = "app launch — before the first step"
         override val heldAfter = "stopped on the screen step " to " ended on"
         override val heldOpen = "stopped on the screen the app opened to"
@@ -452,6 +436,7 @@ sealed class ReportText(
         override val processKillLine = "앱을 홈으로 내보내고 백그라운드에서 프로세스를 종료한다"
         override val processKillNote = "시스템이 메모리가 모자라 앱을 종료할 때와 같다 — 태스크와 앱이 저장해 둔 상태만 남는다"
         override val reopenFromRecents = "최근 앱에서 다시 연다"
+        override val reopenByTask = "태스크를 다시 앞으로 불러온다"
         override val entrySteps = "진입 스텝·영상"
         override fun openThen(address: String, moves: String) = "$address 를 열고 $moves"
         override val changes = "변경 확인"
@@ -526,6 +511,7 @@ sealed class ReportText(
         override fun missing(what: String) = "$what 없음"
         override val agentDid = "에이전트가 한 일"
         override val logcat = "logcat (탭 전후 2초)"
+        override val appCrash = "앱 크래시"
         override val appStartRow = "앱 시작 — 첫 스텝 전"
         override val heldAfter = "" to "번이 끝난 화면에서 멈춤"
         override val heldOpen = "앱이 열린 화면에서 멈춤"
@@ -535,7 +521,6 @@ sealed class ReportText(
     companion object {
         val ALL: List<ReportText> get() = listOf(En, Ko)
 
-        /** The language config.yaml `report.lang` names; English when it names none. An unknown one is the config's error. */
         fun of(code: String?, where: String = "config.yaml"): ReportText =
             if (code == null) En
             else ALL.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }

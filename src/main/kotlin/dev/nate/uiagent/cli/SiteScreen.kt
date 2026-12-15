@@ -3,328 +3,275 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.humanDuration
 import java.io.File
 
-// A screen's page, `<feature>/_screen.html` ([SitePages]): [renderScreen], then the blocks of a screen as it is read —
-// its ways in, what other screens change on it, its parts and tabs. Its scenarios' lines are SiteScenarios.kt, what
-// its modes add SiteModes.kt.
-
-/**
- * A screen's page reads as its spec, in the order it is read every day: how one gets here — its way in
- * (`_entry.md`) and the checks of other screens that walk here — then what other screens change that shows
- * here, then the screen's own scenarios, a line each, those of another account under that account. The lines
- * from other screens are shown here and counted where they are written. A scenario opens to its prose and
- * checks, a check to its steps (the `…확인한다` ones set apart); steps and video are a click away, on the
- * scenario's own page.
- *
- * A screen with screens nested in it reads as it is laid out: its parts one under another, each the same way,
- * its tabs as tabs — a row to click, a panel each — and the screens that open from it as cards to their own pages.
- */
-internal fun SiteKit.renderScreen(run: Site.Run, screen: Site.Screen, out: File, opts: SitePages.Options, frame: String?): File {
+internal fun SiteKit.renderScreen(run: Site.Run, screen: Site.Screen, out: File, opts: SitePages.Options, entryFrame: String?): File {
     val app = opts.appName ?: run.app ?: "app"
-    val u = up(screen.feature)
-    val on = Site.rowsOf(screen.onPage)
-    val pages = screens.associate { Mentions.norm(it.feature) to it.feature }
+    val toRoot = pathToRoot(screen.feature)
+    val heading = if (screen.parent == null) screen.name else screen.label
+    val screensAbove = generateSequence(screen.parent) { it.parent }.toList().reversed()
+        .joinToString("") { "<a href=\"${attr(toRoot + screenHref(it))}\">${esc(it.label)}</a><span>/</span>" }
+    val hasModes = screen.modes.isNotEmpty()
     val sb = StringBuilder()
-    head(sb, "${screen.name} · $app", u)
-    // the screens above it, each a link to where it is read
-    val above = generateSequence(screen.parent) { it.parent }.toList().reversed()
-        .joinToString("") { "<a href=\"${attr(u + screenHref(it.feature))}\">${esc(it.label)}</a><span>/</span>" }
-    sb.append("<div class=topbar><div class=inner><span class=brand>simul</span><nav class=crumbs><a href=\"${u}index.html\">${esc(app)}</a><span>/</span>$above<b>${esc(if (screen.parent == null) screen.name else screen.label)}</b></nav><span class=right>${esc(run.date)}</span></div></div><main class=screen>")
-
-    // ---- the screens of the run: the roots, and under the one this page is in, what is nested in it
-    sb.append("<nav class=snav aria-label=\"${tx.screen}\"><input type=search id=q placeholder=\"${tx.find}\" aria-label=\"${tx.find}\">")
-    for (s in Site.pages(screens).filter { it.parent == null }) {
-        val its = Site.rowsOf(s.subtree)
-        val kind = Site.kindOn(s.subtree)
-        val (sp, sn) = passedOn(s.subtree)
-        val q = (s.name + " " + s.subtree.joinToString(" ") { it.label } + " " + its.joinToString(" ") { it.title } + " " + evNames(its)).lowercase()
-        sb.append("<a${if (s === screen) " class=on" else ""} href=\"${attr(u + screenPageOf(s.feature))}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(its))}\"><i class=\"dot ${kind.cls}\"></i><span class=nm>${esc(s.name)}</span><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$sp/$sn</span></a>")
-        if (s === screen.root && (s.children.isNotEmpty() || s.slots.isNotEmpty())) navKids(sb, s, screen, u)
-    }
-    sb.append("</nav><div class=doc${if (screen.modes.isNotEmpty()) " data-mode=all" else ""}>")
-
-    // ---- the screen: what it looks like when entered
-    sb.append("<header class=shead>")
-    if (frame != null) sb.append("<img src=\"${attr(frame)}\" alt=\"${tx.entryShot}\">")
-    sb.append("<div class=b><span class=eyebrow>${tx.screen}</span><h1>${esc(if (screen.parent == null) screen.name else screen.label)}</h1>")
-    // without a way in of its own, where its scenarios start is all there is to say about getting here
-    if (screen.entry == null && screen.entries.isNotEmpty()) sb.append("<div class=ents>${screen.entries.joinToString("") { entryLine(it) }}</div>")
-    val nested = listOfNotNull(
-        screen.parts.size.takeIf { it > 0 }?.let { "${tx.parts} $it" }, screen.tabs.size.takeIf { it > 0 }?.let { "${tx.tabCount} $it" },
-        screen.opens.size.takeIf { it > 0 }?.let { "${tx.opensHere} $it" },
-    ).joinToString("") { " · $it" }
-    sb.append("<span class=dim>${tally(screen.onPage)} · ${esc(humanDuration(on.sumOf { it.timeline.durationMs }))}$nested</span>")
-    if (screen.modes.isNotEmpty()) modeHead(sb, screen)
-    sb.append("</div></header>")
-
-    if (screen.modes.isNotEmpty()) diffTable(sb, screen, u)
-    screenBody(sb, screen, u, pages)
-
+    head(sb, "${screen.name} · $app")
+    crumbsBar(sb, toRoot, app, "$screensAbove<b>${esc(heading)}</b>", run.date)
+    sb.append("<main class=screen>")
+    listOfScreens(sb, screen, toRoot)
+    sb.append("<div class=doc${if (hasModes) " data-mode=all" else ""}>")
+    screenHeader(sb, screen, heading, entryFrame)
+    if (hasModes) modeDifferenceTable(sb, screen, toRoot)
+    screenBody(sb, screen, toRoot)
     sb.append("</div><script>").append(SiteAssets.SCREEN_JS).append("</script>")
-    sb.append("</main><footer class=dim>generated by simul $AGENT_VERSION</footer></body></html>\n")
+    foot(sb)
     val file = SitePages.screenFile(out, screen.feature)
     file.parentFile?.mkdirs()
     file.writeText(sb.toString())
     return file
 }
 
-/** What is nested in [s], under its line in the list of screens: its parts, its tabs set apart, the screens that open from it — and theirs, where this page is. */
-private fun SiteKit.navKids(sb: StringBuilder, s: Site.Screen, current: Site.Screen, u: String) {
-    fun line(c: Site.Screen, cls: String) {
-        val its = Site.rowsOf(c.subtree)
-        val kind = Site.kindOn(c.subtree)
-        val (p, n) = passedOn(c.subtree)
-        val q = (c.label + " " + its.joinToString(" ") { it.title } + " " + evNames(its)).lowercase()
-        sb.append("<a class=\"k$cls${if (c === current) " cur" else ""}\" href=\"${attr(u + screenHref(c.feature))}\" data-q=\"${attr(q)}\" data-ev=\"${attr(evIds(its))}\"><i class=\"dot ${kind.cls}\"></i><span class=nm>${esc(c.label)}</span><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$p/$n</span></a>")
-        // a part's own parts; what is under a screen that opens from here only on that screen's pages
-        if ((c.children.isNotEmpty() || c.slots.isNotEmpty()) && (c.place != Site.Place.OPENS || c.subtree.contains(current))) navKids(sb, c, current, u)
+private fun SiteKit.listOfScreens(sb: StringBuilder, current: Site.Screen, toRoot: String) {
+    sb.append("<nav class=snav aria-label=\"${tx.screen}\"><input type=search id=q placeholder=\"${tx.find}\" aria-label=\"${tx.find}\">")
+    for (root in Site.pages(screens).filter { it.parent == null }) {
+        val foundByNames = root.name + " " + root.subtree.joinToString(" ") { it.label }
+        sb.append(screenListLink(root, root.name, foundByNames, if (root === current) " class=on" else "", toRoot + screenPageOf(root.feature)))
+        if (root === current.root && root.hasNestedScreens) nestedScreenLinks(sb, root, current, toRoot)
+    }
+    sb.append("</nav>")
+}
+
+private val Site.Screen.hasNestedScreens: Boolean get() = children.isNotEmpty() || slots.isNotEmpty()
+
+private fun SiteKit.screenListLink(s: Site.Screen, name: String, foundByNames: String, classAttr: String, href: String): String {
+    val rows = Site.rowsOf(s.subtree)
+    val kind = Site.worstOn(s.subtree)
+    val (passed, checks) = passedOn(s.subtree)
+    val foundBy = (foundByNames + " " + rows.joinToString(" ") { it.title } + " " + eventNamesToSearch(rows)).lowercase()
+    return "<a$classAttr href=\"${attr(href)}\" data-q=\"${attr(foundBy)}\" data-ev=\"${attr(eventIdsToSearchWhole(rows))}\"><i class=\"dot ${kind.cls}\"></i><span class=nm>${esc(name)}</span><span class=\"${counterCls(kind)}\">$passed/$checks</span></a>"
+}
+
+private fun SiteKit.nestedScreenLinks(sb: StringBuilder, parent: Site.Screen, current: Site.Screen, toRoot: String) {
+    fun link(nested: Site.Screen, placeCls: String) {
+        val classAttr = " class=\"k$placeCls${if (nested === current) " cur" else ""}\""
+        sb.append(screenListLink(nested, nested.label, nested.label, classAttr, toRoot + screenHref(nested)))
+        val isOnThePathToCurrent = nested.place != Site.Place.OPENS || nested.subtree.contains(current)
+        if (nested.hasNestedScreens && isOnThePathToCurrent) nestedScreenLinks(sb, nested, current, toRoot)
     }
     sb.append("<div class=kids>")
-    for (slot in s.slots) {
-        if (slot.part != null) { line(slot.part, ""); continue }
+    for (slot in parent.slots) {
+        if (slot.part != null) {
+            link(slot.part, "")
+            continue
+        }
         sb.append("<div class=tg><span class=tgl>${tx.tabs}</span>")
-        for (c in slot.tabs) line(c, " tab")
+        for (tab in slot.tabs) link(tab, " tab")
         sb.append("</div>")
     }
-    for (c in s.opens) line(c, " open")
+    for (opened in parent.opens) link(opened, " open")
     sb.append("</div>")
 }
 
-/**
- * A screen as it is read, wherever it is drawn — on its own page, or as a part or a tab on another's: how one
- * gets here and what other screens change that shows here, its parts, its own scenarios, its tabs, and the
- * screens that open from it.
- */
-private fun SiteKit.screenBody(sb: StringBuilder, screen: Site.Screen, u: String, pages: Map<String, String>) {
-    val here = Mentions.norm(screen.feature)
+private fun SiteKit.screenHeader(sb: StringBuilder, screen: Site.Screen, heading: String, entryFrame: String?) {
+    val tookMs = Site.rowsOf(screen.onPage).sumOf { it.timeline.durationMs }
+    val nestedCounts = listOfNotNull(
+        screen.parts.size.takeIf { it > 0 }?.let { "${tx.parts} $it" }, screen.tabs.size.takeIf { it > 0 }?.let { "${tx.tabCount} $it" },
+        screen.opens.size.takeIf { it > 0 }?.let { "${tx.opensHere} $it" },
+    ).joinToString("") { " · $it" }
+    sb.append("<header class=shead>")
+    if (entryFrame != null) sb.append("<img src=\"${attr(entryFrame)}\" alt=\"${tx.entryShot}\">")
+    sb.append("<div class=b><span class=eyebrow>${tx.screen}</span><h1>${esc(heading)}</h1>")
+    val hasNoWayInOfItsOwn = screen.entry == null
+    if (hasNoWayInOfItsOwn && screen.entries.isNotEmpty()) sb.append("<div class=ents>${screen.entries.joinToString("") { whereScenariosStart(it) }}</div>")
+    sb.append("<span class=dim>${tally(screen.onPage)} · ${esc(humanDuration(tookMs))}$nestedCounts</span>")
+    if (screen.modes.isNotEmpty()) modeHead(sb, screen)
+    sb.append("</div></header>")
+}
 
-    val byState = screen.scenarios.groupBy { stateOf(it.result) }
-    val main = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byState } ?: byState.maxByOrNull { it.value.size }?.key
-
-    // ---- how one gets here: the place's own way in, and the checks of other screens that walk here
-    incomingBlocks(sb, links.filter { it.to == here && it.from !== screen && !it.look }, here, u, pages) { screen.ways.forEach { entryRows(sb, screen, it, u) } }
-    // ---- how what it shows changes: what other screens do, and what was seen here after
-    changeBlock(sb, screen, u, pages)
-
-    // ---- the screen's own scenarios: those of the account most of them run in, then each other account's
-    fun ownScenarios() {
-        // a part is a panel with its name on the band: its own checks need no heading under it
-        val own = when (screen.place) { Site.Place.TAB -> tx.inThisTab; Site.Place.PART -> null; else -> tx.onThisScreen }
-        for ((state, rows) in byState.entries.sortedBy { it.key != main }) {
-            val title = if (state == main) own else "${tx.asOtherAccount} <code class=e>${esc(state.ifEmpty { tx.noAccount })}</code>"
-            sb.append("<section class=blk>${title?.let { "<h3>$it</h3>" } ?: ""}<div class=fl>")
-            // what the modes share first, then what each does its own way, then what one alone has — not by file name,
-            // which scatters them. Where a place has more than what its modes share, each of the three is under a
-            // small heading; a place of common checks only reads as it always did. In a place only one mode has,
-            // the place says the mode: neither a heading nor its lines say it again
-            val bunches = Site.bunches(Site.lines(rows), screen.modes, screen.scenarios)
-            val headed = screen.only == null && bunches.any { it.differs || it.mode != null }
-            // a check written per mode (`헤더@본인`, `헤더@타인`) reads as one: its name once, a sentence a mode under it
-            fun pairs(a: List<Site.Row>?, b: List<Site.Row>?) = a != null && b != null && a.size == 1 && b.size == 1 &&
-                a[0].mode != null && b[0].mode != null && a[0].base == b[0].base && single(a[0]) && single(b[0])
-            for (bunch in bunches) {
-                if (headed) {
-                    val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, tx.only(bunch.mode)); bunch.differs -> tx.differsByMode; else -> tx.common }
-                    sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what<span class=gn>${bunch.names}</span></div>")
-                }
-                val lines = bunch.lines
-                lines.forEachIndexed { i, g ->
-                    if (g[0].ranIn != null) sameLine(sb, g, u, pages)
-                    // under a heading that names the one mode, a line does not name it again
-                    else scenarioLine(sb, g[0], u, pages, chip = screen.only == null && !(headed && bunch.mode != null),
-                        pair = (if (pairs(lines.getOrNull(i - 1), g)) " cont" else "") + (if (pairs(g, lines.getOrNull(i + 1))) " lead" else ""))
-                }
-                if (headed) sb.append("</div>")
-            }
-            sb.append("</div></section>")
-        }
-    }
-
-    // ---- what it is made of, top to bottom as it is drawn: a part is read as a screen is, the tabs as tabs — the
-    // one with a failure open. The screen's own scenarios (moving between its tabs, …) sit right above the row of
-    // tabs, and after its parts when it has none.
-    val tabsAt = screen.slots.indexOfFirst { it.tabs.isNotEmpty() }
+private fun SiteKit.screenBody(sb: StringBuilder, screen: Site.Screen, toRoot: String) {
+    waysInBlock(sb, screen, toRoot)
+    changeChecksBlock(sb, screen, toRoot)
+    val tabRowAt = screen.slots.indexOfFirst { it.tabs.isNotEmpty() }
     for ((i, slot) in screen.slots.withIndex()) {
-        if (i == tabsAt) ownScenarios()
-        val part = slot.part
-        if (part != null) {
-            val mark = part.only?.takeIf { screen.only == null }?.let { modeChip(part.modes, it, tx.only(it)) } ?: ""
-            sb.append("<section class=part id=\"${attr(sid(part))}\"${modeAttr(part.modes, part.only)}><div class=ph><h2>${esc(part.label)}</h2>$mark<span class=dim>${tally(part.onPage)}</span></div>")
-            screenBody(sb, part, u, pages)
-            sb.append("</section>")
-            continue
+        if (i == tabRowAt) ownScenarios(sb, screen, toRoot)
+        if (slot.part != null) partSection(sb, screen, slot.part, toRoot) else tabsSection(sb, screen, slot.tabs, toRoot)
+    }
+    if (tabRowAt < 0) ownScenarios(sb, screen, toRoot)
+    if (screen.opens.isNotEmpty()) openedScreensBlock(sb, screen.opens, toRoot)
+}
+
+private fun SiteKit.ownScenarios(sb: StringBuilder, screen: Site.Screen, toRoot: String) {
+    val byAccount = screen.scenarios.groupBy { stateOf(it.result) }
+    val mainAccount = screen.entry?.let { stateOf(it.result) }?.takeIf { it in byAccount } ?: byAccount.maxByOrNull { it.value.size }?.key
+    val headingOfMainAccount = when (screen.place) { Site.Place.TAB -> tx.inThisTab; Site.Place.PART -> null; else -> tx.onThisScreen }
+    val placeIsOfOneMode = screen.onlyMode != null
+    for ((account, rows) in byAccount.entries.sortedBy { it.key != mainAccount }) {
+        val heading = if (account == mainAccount) headingOfMainAccount else "${tx.asOtherAccount} <code class=e>${esc(account.ifEmpty { tx.noAccount })}</code>"
+        sb.append("<section class=blk>${heading?.let { "<h3>$it</h3>" } ?: ""}<div class=fl>")
+        val bunches = Site.bunches(Site.lines(rows), screen.modes, screen.scenarios)
+        val bunchesAreHeaded = !placeIsOfOneMode && bunches.any { it.differs || it.mode != null }
+        for (bunch in bunches) {
+            val headingNamesTheMode = bunchesAreHeaded && bunch.mode != null
+            if (bunchesAreHeaded) {
+                val what = when { bunch.mode != null -> modeChip(screen.modes, bunch.mode, tx.only(bunch.mode)); bunch.differs -> tx.differsByMode; else -> tx.common }
+                sb.append("<div class=gb${modeAttr(screen.modes, bunch.mode)}><div class=gl>$what<span class=gn>${bunch.nameCount}</span></div>")
+            }
+            val lines = bunch.lines
+            lines.forEachIndexed { i, line ->
+                if (line[0].ranIn != null) lineOfFileRunInEachMode(sb, line, toRoot)
+                else {
+                    val continuesPrevious = isOneCheckWrittenPerMode(lines.getOrNull(i - 1), line)
+                    val leadsNext = isOneCheckWrittenPerMode(line, lines.getOrNull(i + 1))
+                    scenarioLine(sb, line[0], toRoot, showModeChip = !placeIsOfOneMode && !headingNamesTheMode,
+                        pairCls = (if (continuesPrevious) " cont" else "") + (if (leadsNext) " lead" else ""))
+                }
+            }
+            if (bunchesAreHeaded) sb.append("</div>")
         }
-        val tabs = slot.tabs
-        val open = tabs.firstOrNull { Site.kindOn(it.onPage) == Site.Kind.FAILED } ?: tabs.first()
-        sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>${tx.tabs}</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(tabs.flatMap { it.onPage })}</span></div>")
-        sb.append("<div class=tabrow role=tablist aria-label=\"${attr(tx.tabsOf(screen.label))}\">")
-        for (t in tabs) {
-            val (p, n) = passedOn(t.onPage)
-            sb.append("<button type=button role=tab class=\"${Site.kindOn(t.onPage).cls}\" id=\"${attr("tab-" + sid(t))}\" aria-controls=\"${attr(sid(t))}\" aria-selected=${t === open}${modeAttr(t.modes, t.only)}><span class=tn>${esc(t.label)}</span>${t.only?.let { modeChip(t.modes, it, tx.only(it)) } ?: ""}<span class=tc>$p/$n</span></button>")
-        }
+        sb.append("</div></section>")
+    }
+}
+
+private fun isOneCheckWrittenPerMode(a: List<Site.Row>?, b: List<Site.Row>?) = a != null && b != null && a.size == 1 && b.size == 1 &&
+    a[0].mode != null && b[0].mode != null && a[0].base == b[0].base && confirmsOneThing(a[0]) && confirmsOneThing(b[0])
+
+private fun SiteKit.partSection(sb: StringBuilder, screen: Site.Screen, part: Site.Screen, toRoot: String) {
+    val partsOnlyMode = part.onlyMode
+    val onlyModeMark = partsOnlyMode?.takeIf { screen.onlyMode == null }?.let { modeChip(part.modes, it, tx.only(it)) } ?: ""
+    sb.append("<section class=part id=\"${attr(placeId(part))}\"${modeAttr(part.modes, partsOnlyMode)}><div class=ph><h2>${esc(part.label)}</h2>$onlyModeMark<span class=dim>${tally(part.onPage)}</span></div>")
+    screenBody(sb, part, toRoot)
+    sb.append("</section>")
+}
+
+private fun SiteKit.tabsSection(sb: StringBuilder, screen: Site.Screen, tabs: List<Site.Screen>, toRoot: String) {
+    val openTab = tabs.firstOrNull { Site.worstOn(it.onPage) == Site.Kind.FAILED } ?: tabs.first()
+    sb.append("<section class=\"part tabpart\"><div class=ph><span class=pk>${tx.tabs}</span><h2>${tabs.joinToString(" / ") { esc(it.label) }}</h2><span class=dim>${tally(tabs.flatMap { it.onPage })}</span></div>")
+    sb.append("<div class=tabrow role=tablist aria-label=\"${attr(tx.tabsOf(screen.label))}\">")
+    for (tab in tabs) {
+        val (passed, checks) = passedOn(tab.onPage)
+        val onlyMode = tab.onlyMode
+        sb.append("<button type=button role=tab class=\"${Site.worstOn(tab.onPage).cls}\" id=\"${attr("tab-" + placeId(tab))}\" aria-controls=\"${attr(placeId(tab))}\" aria-selected=${tab === openTab}${modeAttr(tab.modes, onlyMode)}><span class=tn>${esc(tab.label)}</span>${onlyMode?.let { modeChip(tab.modes, it, tx.only(it)) } ?: ""}<span class=tc>$passed/$checks</span></button>")
+    }
+    sb.append("</div>")
+    for (tab in tabs) {
+        val onlyMode = tab.onlyMode
+        sb.append("<div role=tabpanel id=\"${attr(placeId(tab))}\" aria-labelledby=\"${attr("tab-" + placeId(tab))}\"${modeAttr(tab.modes, onlyMode)}${if (tab === openTab) "" else " hidden"}><div class=tphead><b>${esc(tab.label)}</b>${onlyMode?.let { modeChip(tab.modes, it, tx.tabOnlyInMode(it)) } ?: ""}<span class=dim>${tally(tab.onPage)}</span></div>")
+        screenBody(sb, tab, toRoot)
         sb.append("</div>")
-        for (t in tabs) {
-            sb.append("<div role=tabpanel id=\"${attr(sid(t))}\" aria-labelledby=\"${attr("tab-" + sid(t))}\"${modeAttr(t.modes, t.only)}${if (t === open) "" else " hidden"}><div class=tphead><b>${esc(t.label)}</b>${t.only?.let { modeChip(t.modes, it, tx.tabOnlyInMode(it)) } ?: ""}<span class=dim>${tally(t.onPage)}</span></div>")
-            screenBody(sb, t, u, pages)
-            sb.append("</div>")
-        }
-        sb.append("</section>")
     }
-    if (tabsAt < 0) ownScenarios()
-
-    // ---- the screens that open from it: each has a page of its own
-    val opens = screen.opens
-    if (opens.isNotEmpty()) {
-        sb.append("<section class=blk><h3>${tx.opensHere}</h3><div class=opens>")
-        for (o in opens) {
-            val kind = Site.kindOn(o.subtree)
-            val (p, n) = passedOn(o.subtree)
-            val status = when (kind) { Site.Kind.FAILED -> "FAILED"; Site.Kind.PASSED -> "PASSED"; Site.Kind.SETUP -> "NONE" }
-            // how it opens is what its way in says of itself
-            val how = o.entry?.timeline?.description?.takeIf { it.isNotEmpty() }?.let { "<span class=oh>${esc(plain(it))}</span>" } ?: ""
-            val what = Site.rowsOf(o.onPage).filterNot { it.isEntry }.joinToString(" · ") { esc(it.title) }
-            val mark = o.only?.let { "<span class=oh>${modeChip(o.modes, it, tx.only(it))}</span>" } ?: ""
-            sb.append("<a class=\"oc ${kind.cls}\" href=\"${attr(u + screenPageOf(o.feature))}\"${modeAttr(o.modes, o.only)}>${icon(status)}<b>${esc(o.label)}</b><span class=\"c${if (kind == Site.Kind.FAILED) " bad" else ""}\">$p/$n</span>$mark$how<span class=on>$what</span></a>")
-        }
-        sb.append("</div></section>")
-    }
+    sb.append("</section>")
 }
 
-/**
- * 들어오는 길 of the screen [here] — a part of another is one: its own way in ([entry] draws it, when it has
- * one), then the checks of other screens that walked here ([ways]) — theirs, shown here too.
- */
-private fun SiteKit.incomingBlocks(sb: StringBuilder, ways: List<Site.Link>, here: String, u: String, pages: Map<String, String>, entry: () -> Unit) {
-    val own = StringBuilder().also { mark -> val at = sb.length; entry(); mark.append(sb.substring(at)); sb.setLength(at) }
-    if (own.isNotEmpty() || ways.isNotEmpty()) {
-        sb.append("<section class=blk>${blockHead(tx.waysIn, ways)}<div class=ways>").append(own)
-        for (l in ways) linkRow(sb, l, u, pages, here)
-        sb.append("</div></section>")
+private fun SiteKit.openedScreensBlock(sb: StringBuilder, opened: List<Site.Screen>, toRoot: String) {
+    sb.append("<section class=blk><h3>${tx.opensHere}</h3><div class=opens>")
+    for (screen in opened) {
+        val kind = Site.worstOn(screen.subtree)
+        val (passed, checks) = passedOn(screen.subtree)
+        val onlyMode = screen.onlyMode
+        val howItOpens = screen.entry?.timeline?.description?.takeIf { it.isNotEmpty() }?.let { "<span class=oh>${esc(withoutMentionMarks(it))}</span>" } ?: ""
+        val scenarioTitles = Site.rowsOf(screen.onPage).filterNot { it.isEntry }.joinToString(" · ") { esc(it.title) }
+        val onlyModeMark = onlyMode?.let { "<span class=oh>${modeChip(screen.modes, it, tx.only(it))}</span>" } ?: ""
+        sb.append("<a class=\"oc ${kind.cls}\" href=\"${attr(toRoot + screenPageOf(screen.feature))}\"${modeAttr(screen.modes, onlyMode)}>${icon(kind.status)}<b>${esc(screen.label)}</b><span class=\"${counterCls(kind)}\">$passed/$checks</span>$onlyModeMark$howItOpens<span class=on>$scenarioTitles</span></a>")
     }
+    sb.append("</div></section>")
 }
 
-/** A block's heading on a screen's page: how many of the lines from other screens failed, and a note. */
-private fun SiteKit.blockHead(title: String, links: List<Site.Link>, note: String? = null): String {
-    val failed = links.count { it.status == "FAILED" }
-    val hn = listOfNotNull(if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else null, note).joinToString(" · ")
-    return "<h3>$title${if (hn.isNotEmpty()) " <span class=hn>$hn</span>" else ""}</h3>"
+private fun SiteKit.waysInBlock(sb: StringBuilder, screen: Site.Screen, toRoot: String) {
+    val ownWaysIn = StringBuilder().also { own -> screen.ways.forEach { wayInRows(own, screen, it, toRoot) } }
+    val walksFromOtherScreens = links.filter { it.to == screen.key && it.from !== screen && !it.look }
+    if (ownWaysIn.isEmpty() && walksFromOtherScreens.isEmpty()) return
+    val failed = walksFromOtherScreens.count { it.status == "FAILED" }
+    val failedNote = if (failed > 0) " <span class=hn><b class=bad>${tx.failed} $failed</b></span>" else ""
+    sb.append("<section class=blk><h3>${tx.waysIn}$failedNote</h3><div class=ways>").append(ownWaysIn)
+    for (link in walksFromOtherScreens) walkFromOtherScreenRow(sb, link, screen, toRoot)
+    sb.append("</div></section>")
 }
 
-/**
- * The screen's way in, as the first lines of its page. When its steps only check — the address opens the screen —
- * it is the screen's deeplink; with steps that move, the screen has no deeplink of its own and the way in is the
- * address and those steps. Either way it says how many of the screen's scenarios start from it, and when it failed,
- * that they were not run.
- */
-private fun SiteKit.entryRows(sb: StringBuilder, screen: Site.Screen, row: Site.Row, u: String) {
+private fun SiteKit.wayInRows(sb: StringBuilder, screen: Site.Screen, row: Site.Row, toRoot: String) {
     val r = row.result
     val t = row.timeline
-    val addr = r.setup?.entry?.let { "<code class=e>${addr(it)}</code>" } ?: ""
-    val more = " <a class=more href=\"${attr(u + pageOf(r))}\">${tx.stepsVideo}</a>"
-    // a way in that is one mode's: marked with it, and gone when the page shows another mode
-    val dm = modeAttr(screen.modes, row.mode)
-    val mc = modeChip(screen.modes, row.mode)
+    val address = entryAddressCode(r)
+    val modeAttribute = modeAttr(screen.modes, row.mode)
+    val modeMark = modeChip(screen.modes, row.mode)
     if (t.steps.isEmpty()) {
-        sb.append("<div class=\"in skipped\"$dm>${icon("NONE")}<span class=ip>${mc}${tx.entry}</span><span class=it>$addr <span class=st2>${esc(r.reason ?: tx.didNotRun)}</span></span></div>")
+        sb.append("<div class=\"in skipped\"$modeAttribute>${icon(Site.NEVER_RAN)}<span class=ip>$modeMark${tx.entry}</span><span class=it>$address <span class=st2>${esc(r.reason ?: tx.didNotRun)}</span></span></div>")
         return
     }
     val status = if (row.kind == Site.Kind.PASSED) "PASSED" else "FAILED"
-    // a part has no way in of its own: its scenarios start from this one too
-    val here = Mentions.norm(screen.feature)
-    val under = screen.subtree.flatMap { it.scenarios }
-    val waiting = under.count { Site.waitsFor(it, here, row.mode) }
-    val from = under.count { it.result.setup?.via?.let(Mentions::norm) == here && (row.mode == null || it.result.setup?.mode == row.mode) } + waiting
-    val note = if (from > 0) "<span class=st2>${tx.startHere(from)}</span>" else ""
-    val why = if (status != "FAILED") "" else
-        "<br><span class=reason>${esc(t.failedStepOf?.let { f -> "${noOf(t, f)}. ${f.text} · ${humanReason(f.reason)}" } ?: row.recordFailure ?: t.reason ?: "failed")}" +
+    val scenariosUnder = screen.subtree.flatMap { it.scenarios }
+    val waiting = scenariosUnder.count { Site.waitsFor(it, screen.key, row.mode) }
+    val startingHere = scenariosUnder.count { it.startsFrom(screen.key) && (row.mode == null || it.result.setup?.mode == row.mode) } + waiting
+    val startHereNote = if (startingHere > 0) "<span class=st2>${tx.startHere(startingHere)}</span>" else ""
+    val stepsVideo = " <a class=more href=\"${attr(toRoot + pageOf(r))}\">${tx.stepsVideo}</a>"
+    val whyFailed = if (status != "FAILED") "" else
+        "<br><span class=reason>${esc(t.failedStepOf?.let { failedStepLine(t, it) } ?: row.recordFailure ?: t.reason ?: "failed")}" +
             (if (waiting > 0) tx.couldNotRun(waiting) else "") + "</span>"
-    val moves = t.steps.filterNot { verifies(it.text) }
-    if (moves.isEmpty()) {
-        sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}${tx.deeplink}</span><span class=it>$addr<span class=st2>${tx.opensDirectly}</span>$note$more$why</span></div>")
+    val stepsThatMove = t.steps.filterNot { verifies(it.text) }
+    if (stepsThatMove.isEmpty()) {
+        sb.append("<div class=\"in ${cls(status)}\"$modeAttribute>${icon(status)}<span class=ip>$modeMark${tx.deeplink}</span><span class=it>$address<span class=st2>${tx.opensDirectly}</span>$startHereNote$stepsVideo$whyFailed</span></div>")
     } else {
-        sb.append("<div class=\"in skipped\"$dm><i class=\"ic none\">–</i><span class=ip>${mc}${tx.deeplink}</span><span class=it>${tx.none}</span></div>")
-        sb.append("<div class=\"in ${cls(status)}\"$dm>${icon(status)}<span class=ip>${mc}${tx.entry}</span><span class=it>${tx.openThen(addr, moves.joinToString(" / ") { stepText(it.text) })}$note$more$why</span></div>")
+        sb.append("<div class=\"in skipped\"$modeAttribute><i class=\"ic none\">–</i><span class=ip>$modeMark${tx.deeplink}</span><span class=it>${tx.none}</span></div>")
+        sb.append("<div class=\"in ${cls(status)}\"$modeAttribute>${icon(status)}<span class=ip>$modeMark${tx.entry}</span><span class=it>${tx.openThen(address, stepsThatMove.joinToString(" / ") { stepText(it.text) })}$startHereNote$stepsVideo$whyFailed</span></div>")
     }
-    r.restore?.let { restoreRow(sb, it, dm, mc, " <a class=more href=\"${attr(u + restorePageOf(r))}\">${tx.stepsVideo}</a>") }
+    r.restore?.let { restoreRow(sb, it, modeAttribute, modeMark, " <a class=more href=\"${attr(toRoot + restorePageOf(r))}\">${tx.stepsVideo}</a>") }
 }
 
-/**
- * Under a way in: whether the screen it ends on came back after the app was killed in the background and reopened
- * ([ResultJson.Restore]). One line that reads as the screen's spec; failed, what never showed again; not tried, why —
- * the device's doing, drawn as a line that did not run.
- */
-private fun SiteKit.restoreRow(sb: StringBuilder, rs: ResultJson.Restore, dm: String, mc: String, more: String) {
-    val line = tx.comesBack.replaceFirstChar { it.uppercase() }
-    when (rs.status) {
-        "PASSED" -> sb.append("<div class=\"in passed\"$dm>${icon("PASSED")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line$more</span></div>")
-        "FAILED" -> sb.append("<div class=\"in failed\"$dm>${icon("FAILED")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line$more<br><span class=reason>${esc(tx.didNotComeBack(rs.missing))}</span></span></div>")
-        else -> sb.append("<div class=\"in skipped\"$dm>${icon("NONE")}<span class=ip>${mc}${tx.restore}</span><span class=it>$line <span class=st2>${tx.restoreNotTried}${rs.reason?.let { " — ${esc(it)}" } ?: ""}</span></span></div>")
+private fun SiteKit.restoreRow(sb: StringBuilder, restore: ResultJson.Restore, modeAttribute: String, modeMark: String, stepsVideo: String) {
+    val status = restore.checkStatus
+    val detail = when (status) {
+        "PASSED" -> stepsVideo
+        "FAILED" -> "$stepsVideo<br><span class=reason>${esc(tx.didNotComeBack(restore.missing))}</span>"
+        else -> " <span class=st2>${restoreNotTried(restore.reason)}</span>"
     }
+    sb.append("<div class=\"in ${cls(status)}\"$modeAttribute>${icon(status)}<span class=ip>$modeMark${tx.restore}</span><span class=it>$comesBackSentence$detail</span></div>")
 }
 
-private fun SiteKit.entryLine(e: Site.Entry) = "<span class=entry><code class=e>${addr(e.entry)}</code>" +
-    e.states.entries.joinToString("") { (state, n) -> "<span>${esc(state)} $n</span>" } + "</span>"
+private fun SiteKit.whereScenariosStart(e: Site.Entry) = "<span class=entry><code class=e>${address(e.entry)}</code>" +
+    e.states.entries.joinToString("") { (account, scenarios) -> "<span>${esc(account)} $scenarios</span>" } + "</span>"
 
-/** A check of another screen that mentions this one, as a line here: where it is written (a link to it), and what it says. */
-private fun SiteKit.linkRow(sb: StringBuilder, l: Site.Link, u: String, pages: Map<String, String>, here: String) {
-    val path = listOfNotNull(pathName(l.from.feature), l.row.title, l.check?.name).joinToString(" › ") { esc(it) }
-    // seen in one mode of this screen: marked with it, and gone when the page shows another. In a place only one
-    // mode has, the place says the mode and the line does not say it again
-    val modes = tree[here]?.modes.orEmpty()
-    val mark = if (generateSequence(tree[here]) { it.parent }.any { it.only != null }) "" else modeChip(modes, l.mode)
-    sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(modes, l.mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + scenarioHref(l.row.result))}\">$path</a><span class=it>$mark${mentions(l.text, u, pages, here)}")
-    if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
+private fun SiteKit.walkFromOtherScreenRow(sb: StringBuilder, link: Site.Link, here: Site.Screen, toRoot: String) {
+    val writtenAt = listOfNotNull(pathName(link.from.feature), link.row.title, link.check?.name).joinToString(" › ") { esc(it) }
+    val modeMark = if (here.isInsidePlaceOfOneMode) "" else modeChip(here.modes, link.mode)
+    sb.append("<div class=\"in ${cls(link.status)}\"${modeAttr(here.modes, link.mode)}>${icon(link.status)}<a class=ip href=\"${attr(toRoot + scenarioHref(link.row.result))}\">$writtenAt</a><span class=it>$modeMark${mentions(link.text, toRoot, here.key)}")
+    whyLinkFailed(link)?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
     sb.append("</span></div>")
 }
 
-/**
- * 변경 확인 of a place: how what it shows changes from elsewhere, a line a change — where it is made (`작품상세 ›
- * 평가`, a link to that scenario) and what was seen here after it. The lines are this place's checks
- * ([Site.Screen.seen]): counted with its own and read nowhere else. They sit ahead of the place's own scenarios,
- * as its ways in do. One seen in one mode of the place is marked with that mode and gone when the page shows
- * another — the whole block with it where every line was seen in that mode — unless the place is one only that
- * mode has, which says the mode itself.
- */
-private fun SiteKit.changeBlock(sb: StringBuilder, screen: Site.Screen, u: String, pages: Map<String, String>) {
+private fun SiteKit.changeChecksBlock(sb: StringBuilder, screen: Site.Screen, toRoot: String) {
     val seen = screen.seen
     if (seen.isEmpty()) return
-    val here = Mentions.norm(screen.feature)
-    val failed = seen.count { it.status == "FAILED" }
-    val marks = generateSequence(screen) { it.parent }.none { it.only != null }
-    fun modeOf(l: Site.Link) = l.mode?.takeIf { marks && it in screen.modes }
-    val one = seen.map { modeOf(it) }.distinct().singleOrNull()
-    sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, one)}><h3><span class=cgt>${tx.changes}</span><span class=hn>${seen.size}${if (failed > 0) " · <b class=bad>${tx.failed} $failed</b>" else ""}</span></h3><div class=ways>")
-    for (l in seen) {
-        val mode = modeOf(l)
-        sb.append("<div class=\"in ${cls(l.status)}\"${modeAttr(screen.modes, mode)}>${icon(l.status)}<a class=ip href=\"${attr(u + checkHref(l))}\" title=\"${tx.checkStepsVideo}\">${changeAt(l, screen).let { (at, what) -> "${esc(at)} › <b>${esc(what)}</b>" }}</a>")
-        // what the check was handed to look for, after its sentence: `작품 치이카와`
-        val given = l.check?.given.orEmpty().entries.joinToString("") { (k, v) -> "<span class=cgv>${esc(k)} ${esc(v)}</span>" }
-        sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(l.text, u, pages, here)}$given${l.check?.appState?.let { " <span class=to>${tx.asAccount(esc(it))}</span>" } ?: ""}")
-        if (l.status == "FAILED") (l.check?.let { whyNot(l.row, it) } ?: orphanFailure(l.row))?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
+    val linesNameTheirMode = !screen.isInsidePlaceOfOneMode
+    fun modeSeenIn(link: Site.Link) = link.mode?.takeIf { linesNameTheirMode && it in screen.modes }
+    val modeEveryLineWasSeenIn = seen.map { modeSeenIn(it) }.distinct().singleOrNull()
+    sb.append("<section class=\"blk chg\"${modeAttr(screen.modes, modeEveryLineWasSeenIn)}><h3><span class=cgt>${tx.changes}</span><span class=hn>${seen.size}${failedCount(seen.count { it.status == "FAILED" })}</span></h3><div class=ways>")
+    for (link in seen) {
+        val mode = modeSeenIn(link)
+        val changedOn = nameOnPageOf(screen, link.from.feature)
+        val change = link.check?.let { changeSeenBy(link.row, it) } ?: link.row.title
+        val asAccount = link.check?.appState?.let { " <span class=to>${tx.asAccount(esc(it))}</span>" } ?: ""
+        sb.append("<div class=\"in ${cls(link.status)}\"${modeAttr(screen.modes, mode)}>${icon(link.status)}<a class=ip href=\"${attr(toRoot + checkHref(link))}\" title=\"${tx.checkStepsVideo}\">${esc(changedOn)} › <b>${esc(change)}</b></a>")
+        sb.append("<span class=it>${modeChip(screen.modes, mode)}${mentions(link.text, toRoot, screen.key)}${givenChips(link.check)}$asAccount")
+        whyLinkFailed(link)?.let { sb.append("<br><span class=reason>${esc(it)}</span>") }
         sb.append("</span></div>")
     }
     sb.append("</div></section>")
 }
 
-private fun SiteKit.changeAt(l: Site.Link, on: Site.Screen?): Pair<String, String> = nameOn(on, l.from.feature) to (l.check?.let { changeOf(l.row, it) } ?: l.row.title)
-/** A screen's name where [on]'s page reads it: one under that page goes without the page's own name ahead of it — `프로필 수정` on 프로필's. */
-private fun SiteKit.nameOn(on: Site.Screen?, feature: String) = pathName(on?.page?.feature?.let { feature.removePrefix("$it/") } ?: feature)
+private fun SiteKit.nameOnPageOf(screen: Site.Screen, feature: String) = pathName(feature.removePrefix("${screen.page.feature}/"))
 
-/** `시나리오 3 · 확인 8 · 전부 통과` of what is read on [screens]: a failure is a scenario's there, or a check another screen's scenario came there to see. */
 private fun SiteKit.tally(screens: List<Site.Screen>): String {
-    val rows = Site.specs(Site.rowsOf(screens))
-    val (p, n) = passedOn(screens)
-    val failed = rows.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } } +
-        Site.rowsOf(screens).count { it.restoreCheck?.status == "FAILED" }
-    return "${tx.scenarios} ${rows.count { !it.isEntry }} · ${tx.checks} $n · ${if (failed > 0) "<b class=bad>${tx.failed} $failed</b>" else if (p == n) tx.allPassed else "${tx.passed} $p"}"
+    val runs = Site.rowsOf(screens)
+    val scenarios = Site.specs(runs)
+    val (passed, checks) = passedOn(screens)
+    val failed = scenarios.count { it.here == Site.Kind.FAILED } + screens.sumOf { s -> s.seen.count { it.status == "FAILED" } } +
+        runs.count { it.restoreCheck?.status == "FAILED" }
+    return "${tx.scenarios} ${scenarios.count { !it.isEntry }} · ${tx.checks} $checks · ${howChecksWent(failed, passed, checks)}"
 }
 
-/** Prose with its `@화면` mentions drawn: a link to that screen's page when the run has it ([pages]: screen → its feature), the name alone otherwise. */
-internal fun SiteKit.mentions(text: String, u: String, pages: Map<String, String>, here: String? = null): String =
-    Mentions.parts(text, known).joinToString("") { (t, screen) ->
+internal fun SiteKit.mentions(text: String, toRoot: String, here: String? = null): String =
+    Mentions.parts(text, mentionableScreens).joinToString("") { (part, screenKey) ->
+        if (screenKey == null) return@joinToString esc(part)
+        val name = esc(leaf(part))
+        val screen = screenByKey[screenKey]
         when {
-            screen == null -> esc(t)
-            screen == here -> "<b class=\"mn here\">${esc(leaf(t))}</b>"
-            pages[screen] != null -> "<a class=mn href=\"${attr(u + screenHref(pages.getValue(screen)))}\">${esc(leaf(t))}</a>"
-            else -> "<span class=mn>${esc(leaf(t))}</span>"
+            screenKey == here -> "<b class=\"mn here\">$name</b>"
+            screen != null -> "<a class=mn href=\"${attr(toRoot + screenHref(screen))}\">$name</a>"
+            else -> "<span class=mn>$name</span>"
         }
     }

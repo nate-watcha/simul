@@ -1,21 +1,25 @@
 package dev.nate.uiagent.device
 
+import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.ProcessFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** `android layout` failure shapes of CLI ≥ 1.0.16406183 (non-zero exit + stderr diagnosis). */
 class AdbDeviceTest {
     private val dump = """[{"class":"android.widget.Button","text":"확인","interactions":["CLICKABLE"],"bounds":"[0,0][10,10]","center":"[5,5]"}]"""
+
+    private val calls = mutableListOf<List<String>>()
+
+    private fun adbDevice(serial: String? = null, onIdleRefused: (Long) -> Unit = {}, run: (List<String>) -> String) =
+        AdbDevice(onCommand = calls::add, retryDelayMs = 0, onIdleRefused = onIdleRefused, serial = serial, run = run)
 
     private fun failure(argv: List<String>, stderr: String) = ProcessFailure(argv, 1, stderr)
 
     @Test
     fun `NO_IDLE re-requests the dump with --no-idle instead of waiting or failing`() {
-        val calls = mutableListOf<List<String>>()
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0) { argv ->
+        val device = adbDevice { argv ->
             if ("--no-idle" in argv) dump
             else throw failure(argv, "Could not obtain idle state\nThe following elements were producing layout events:\n  {...}\nRe-run layout with '--no-idle' to ignore layout events")
         }
@@ -26,11 +30,8 @@ class AdbDeviceTest {
 
     @Test
     fun `a screen that refused the idle wait is dumped with --no-idle until the next gesture`() {
-        // The settle loop re-dumps one screen up to 8 times; each paid the CLI's 3s idle wait
-        // before its re-request — 33s per landing on the pedia home (stone run 41992964956).
-        val calls = mutableListOf<List<String>>()
         var refused = 0
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0, onIdleRefused = { refused++ }) { argv ->
+        val device = adbDevice(onIdleRefused = { refused++ }) { argv ->
             when {
                 argv.first() == "adb" -> ""
                 "--no-idle" in argv -> dump
@@ -49,10 +50,7 @@ class AdbDeviceTest {
 
     @Test
     fun `releaseAutomation force-stops the layout server and a tap alone is just the touch`() {
-        // Google Play drops its purchase-button tap while the resident `android layout` server
-        // holds a UiAutomation connection (kloud billing-subscribe-declined, 2026-10-19).
-        val calls = mutableListOf<List<String>>()
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0) { "" }
+        val device = adbDevice { "" }
         device.releaseAutomation()
         device.tap(360, 1168)
         assertEquals(
@@ -66,9 +64,8 @@ class AdbDeviceTest {
 
     @Test
     fun `a named device gets every command - adb -s and android --device`() {
-        val calls = mutableListOf<List<String>>()
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0, serial = "emulator-5556") { argv -> if (argv[0] == "android" && argv[1] == "layout") dump else "" }
-        device.observeFast()
+        val device = adbDevice(serial = "emulator-5556") { argv -> if (argv[0] == "android" && argv[1] == "layout") dump else "" }
+        device.observeWithoutIdleWait()
         device.tap(5, 5)
         device.inputText("a", null)
         assertEquals(
@@ -83,8 +80,7 @@ class AdbDeviceTest {
 
     @Test
     fun `inputText is android input text aimed at the field's resource-id with or without its package, or at the focused element`() {
-        val calls = mutableListOf<List<String>>()
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0) { "" }
+        val device = adbDevice { "" }
         device.inputText("타짜", "search_input")
         device.inputText("타짜", null)
         assertEquals(
@@ -98,34 +94,123 @@ class AdbDeviceTest {
 
     @Test
     fun `observeFast asks for --no-idle up front and does not re-request on NO_IDLE`() {
-        val calls = mutableListOf<List<String>>()
-        val device = AdbDevice(onCommand = calls::add, retryDelayMs = 0) { dump }
-        assertEquals("확인", device.observeFast().elements.single().label)
+        val device = adbDevice { dump }
+        assertEquals("확인", device.observeWithoutIdleWait().elements.single().label)
         assertEquals(listOf(listOf("android", "layout", "--no-idle")), calls)
     }
 
     @Test
     fun `NO_ROOT during cold start is retried and the eventual dump is used`() {
-        var n = 0
-        val device = AdbDevice(retryDelayMs = 0) { argv ->
-            if (++n < 3) throw failure(argv, "Could not obtain layout root") else dump
+        var attempts = 0
+        val device = adbDevice { argv ->
+            if (++attempts < 3) throw failure(argv, "Could not obtain layout root") else dump
         }
         assertEquals("확인", device.observe().elements.single().label)
-        assertEquals(3, n)
+        assertEquals(3, attempts)
     }
 
     @Test
     fun `a persistent failure surfaces the CLI stderr instead of an empty screen`() {
-        var n = 0
-        val device = AdbDevice(retryDelayMs = 0) { argv -> n++; throw failure(argv, "Unrecognized response from instrumentation server") }
+        var attempts = 0
+        val device = adbDevice { argv -> attempts++; throw failure(argv, "Unrecognized response from instrumentation server") }
         val ex = assertFailsWith<ProcessFailure> { device.observe() }
         assertTrue("Unrecognized response" in ex.message!!)
-        assertEquals(5, n, "all retries used")
+        assertEquals(5, attempts, "all retries used")
     }
 
     @Test
     fun `blank output after every retry still yields an empty layout (pre-16406183 behaviour)`() {
-        val device = AdbDevice(retryDelayMs = 0) { "" }
+        val device = adbDevice { "" }
         assertTrue(device.observe().elements.isEmpty())
+    }
+
+    private val okButton = ServerNode(text = "확인", interactions = listOf("clickable"), bounds = Bounds(0, 0, 10, 10))
+    private fun answer(status: ServerLayout.Status = ServerLayout.Status.SUCCESS, vararg roots: ServerNode = arrayOf(okButton)) =
+        ServerLayout(status, roots.map { ServerWindow(isApplication = true, layer = 0, active = true, root = it) })
+
+    private fun deviceWith(server: LayoutServer, onIdleRefused: (Long) -> Unit = {}, cli: (List<String>) -> String = { dump }) =
+        AdbDevice(onCommand = calls::add, retryDelayMs = 0, onIdleRefused = onIdleRefused, layoutServer = server, run = cli)
+
+    @Test
+    fun `the layout is read from the server on the device, without starting the CLI`() {
+        val waits = mutableListOf<Boolean>()
+        val device = deviceWith({ waitForIdle -> waits += waitForIdle; answer() }, cli = { error("the CLI was started: $it") })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals("확인", device.observeWithoutIdleWait().elements.single().label)
+        assertEquals(listOf(true, false), waits)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("layout-server", "layout", "--no-idle")), calls)
+    }
+
+    @Test
+    fun `when the server cannot be reached the CLI reads the layout, and the server is tried again next time`() {
+        var up = false
+        val device = deviceWith({ if (up) answer() else throw java.io.IOException("closed") })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("android", "layout")), calls)
+
+        up = true
+        calls.clear()
+        device.observe()
+        assertEquals(listOf(listOf("layout-server", "layout")), calls)
+    }
+
+    @Test
+    fun `a server that failed three reads in a row is left alone`() {
+        var asked = 0
+        val device = deviceWith({ asked++; throw java.io.IOException("closed") })
+
+        repeat(5) { device.observe() }
+
+        assertEquals(3, asked)
+    }
+
+    @Test
+    fun `a read that worked forgets the failures before it`() {
+        var asked = 0
+        val device = deviceWith({ asked++; if (asked % 3 == 0) answer() else throw java.io.IOException("closed") })
+
+        repeat(9) { device.observe() }
+
+        assertEquals(9, asked)
+    }
+
+    @Test
+    fun `a server that refuses the idle wait is asked again without it, until the next gesture`() {
+        var refused = 0
+        val waits = mutableListOf<Boolean>()
+        val device = deviceWith(
+            { waitForIdle -> waits += waitForIdle; if (waitForIdle) answer(ServerLayout.Status.NO_IDLE) else answer() },
+            onIdleRefused = { refused++ },
+            cli = { argv -> if (argv.first() == "adb") "" else error("the CLI was started: $argv") },
+        )
+
+        assertEquals("확인", device.observe().elements.single().label)
+        device.observe()
+        assertEquals(listOf(true, false, false), waits)
+        assertEquals(1, refused)
+
+        device.tap(1, 1)
+        device.observe()
+        assertEquals(listOf(true, false, false, true, false), waits)
+    }
+
+    @Test
+    fun `a screen the server finds nothing on goes to the CLI, and does not count against the server`() {
+        var asked = 0
+        val device = deviceWith({ asked++; answer(roots = arrayOf(ServerNode(bounds = Bounds(0, 0, 10, 10)))) })
+
+        repeat(4) { assertEquals("확인", device.observe().elements.single().label) }
+
+        assertEquals(4, asked)
+    }
+
+    @Test
+    fun `a server with no root to give goes to the CLI`() {
+        val device = deviceWith({ answer(ServerLayout.Status.NO_ROOT) })
+
+        assertEquals("확인", device.observe().elements.single().label)
+        assertEquals(listOf(listOf("layout-server", "layout"), listOf("android", "layout")), calls)
     }
 }

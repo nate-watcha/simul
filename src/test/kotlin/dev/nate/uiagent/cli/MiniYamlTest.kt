@@ -48,4 +48,20 @@ class MiniYamlTest {
     fun `rejects malformed lines`() {
         assertFailsWith<IllegalArgumentException> { MiniYaml.parse("just some text") }
     }
+
+    @Test
+    fun `a hash inside quotes is part of the value, and a comment after the quotes is still dropped`() {
+        val y = MiniYaml.parse("""
+            title: "a # b"
+            owner: 'c # d'   # the team
+            tags: ["x # y", z]  # two
+            plain: Nate's app # not a quote
+            open: "never closed # so this is a comment
+        """.trimIndent())
+        assertEquals("a # b", MiniYaml.string(y, "title"))
+        assertEquals("c # d", MiniYaml.string(y, "owner"))
+        assertEquals(listOf("x # y", "z"), MiniYaml.list(y, "tags"))
+        assertEquals("Nate's app", MiniYaml.string(y, "plain"))
+        assertEquals("\"never closed", MiniYaml.string(y, "open"))
+    }
 }

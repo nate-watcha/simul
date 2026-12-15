@@ -9,7 +9,6 @@ import kotlin.test.assertTrue
 
 class InitCommandTest {
 
-
     @Test
     fun `init scaffolds config, authoring guide and claude skill`() {
         val dir = tempDir()
@@ -31,10 +30,21 @@ class InitCommandTest {
         assertTrue("references/setup.md" in skill, "skill must point at the preconditions/entry reference")
         assertTrue("references/config.md" in skill, "skill must point at the config.yaml reference")
 
-        // the scaffolded config must parse with the shipped defaults
-        val parsed = SimulConfig.load(File(dir, ".simul/config.yaml"))
-        assertEquals("com.example.app", parsed.app)
-        assertEquals(DisplayProfile(720, 1280, 320), parsed.display)
+        val references = File(dir, ".claude/skills/simul-scenarios/references")
+        for (name in listOf("writing.md", "screens.md", "replay.md")) {
+            assertTrue(File(references, name).isFile, "$name must ship")
+            assertTrue("references/$name" in skill, "skill must point at $name")
+        }
+        val markdownLink = Regex("""\]\(([A-Za-z/]+\.md)\)""")
+        val guides = listOf(File(dir, ".claude/skills/simul-scenarios/SKILL.md")) + references.listFiles().orEmpty()
+        for (guide in guides) for (link in markdownLink.findAll(guide.readText())) {
+            val target = link.groupValues[1]
+            assertTrue(File(guide.parentFile, target).isFile, "${guide.name} links to $target, which is not shipped")
+        }
+
+        val scaffoldedConfig = SimulConfig.load(File(dir, ".simul/config.yaml"))
+        assertEquals("com.example.app", scaffoldedConfig.app)
+        assertEquals(DisplayProfile(720, 1280, 320), scaffoldedConfig.display, "the shipped default")
     }
 
     @Test
@@ -45,5 +55,4 @@ class InitCommandTest {
         assertEquals(0, initCommand(emptyList(), dir))
         assertTrue("# team edit" in File(dir, ".simul/config.yaml").readText())
     }
-
 }
