@@ -18,6 +18,7 @@ data class LlmConfig(
     val model: String = SimulLlm.DEFAULT_MODEL,
     val apiKey: String? = null,
     val missingKeyEnv: String? = null,
+    val thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT,
 ) {
     fun keyProblem(): String? = missingKeyEnv?.let {
         "llm.apiKey references \$$it but it is not set in the environment"
@@ -71,6 +72,12 @@ data class LlmConfig(
                 model = MiniYaml.string(y, "llm", "model") ?: env(MODEL_ENV)?.ifEmpty { null } ?: SimulLlm.DEFAULT_MODEL,
                 apiKey = key,
                 missingKeyEnv = ref.takeIf { it != null && key == null },
+                thinking = when (val value = MiniYaml.string(y, "llm", "thinking")?.trim()?.lowercase()) {
+                    null -> SimulLlm.THINKING_BY_DEFAULT
+                    "true" -> true
+                    "false" -> false
+                    else -> throw IllegalArgumentException("llm.thinking '$value' — `true` or `false`")
+                },
             )
         }
     }

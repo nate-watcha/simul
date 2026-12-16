@@ -35,10 +35,12 @@ object SimulLlm {
         ),
     )
 
-    val PARAMS: OpenAIChatParams = OpenAIChatParams(
+    const val THINKING_BY_DEFAULT = true
+
+    fun params(thinking: Boolean = THINKING_BY_DEFAULT): OpenAIChatParams = OpenAIChatParams(
         temperature = 0.0,
         additionalProperties = mapOf(
-            "chat_template_kwargs" to buildJsonObject { put("enable_thinking", JsonPrimitive(true)) },
+            "chat_template_kwargs" to buildJsonObject { put("enable_thinking", JsonPrimitive(thinking)) },
         ),
     )
 

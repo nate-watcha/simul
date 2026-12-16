@@ -43,6 +43,7 @@ class ScenarioSession(
     appContext: String? = null,
     accountState: String? = null,
     preparation: Boolean = false,
+    thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT,
 ) {
     data class Verdict(val passed: Boolean, val reason: String, val llm: LlmStats? = null, val unverifiable: Boolean = false)
 
@@ -53,7 +54,7 @@ class ScenarioSession(
     private val agent: GraphAIAgent<String, String> = GraphAIAgent(
         promptExecutor = executor,
         agentConfig = AIAgentConfig(
-            prompt = prompt("simul", params = SimulLlm.PARAMS) { system(systemPrompt(appContext, accountState, preparation, tv = controller.remote != null)) },
+            prompt = prompt("simul", params = SimulLlm.params(thinking)) { system(systemPrompt(appContext, accountState, preparation, tv = controller.remote != null)) },
             model = model,
             maxAgentIterations = maxTurnsPerStep * GRAPH_NODES_PER_TURN + GRAPH_NODES_AROUND_THE_TURNS,
         ),

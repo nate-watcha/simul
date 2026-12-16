@@ -196,6 +196,7 @@ app: com.example.yourapp
 llm:
   url: http://localhost:8080     # OpenAI-compatible endpoint
   model: qwen                    # model name sent with each request
+  thinking: true                 # whether the model thinks before it answers
   # apiKey: ${OPENAI_API_KEY}    # hosted endpoints: read from the environment, never written here
 display:
   sizeClass: small               # the screen every run is forced to, so traces carry over between emulators
@@ -208,6 +209,7 @@ report:
 |---|---|
 | `app` | The application id under test. |
 | `llm.url`, `llm.model` | The endpoint and model used to record. Left out, `$SIMUL_LLM_URL` and `$SIMUL_LLM_MODEL` are used, then `http://localhost:8080` and `qwen`. |
+| `llm.thinking` | `true` (default) or `false`: sent with each request as the chat template's `enable_thinking`. Some models pick the wrong tool with it off: Qwen4 taps on steps that ask for a scroll or a check. |
 | `llm.apiKey` | `${VAR}` reads an environment variable. Left out, `$SIMUL_LLM_API_KEY` is used when set. Replays never need it. |
 | `display.sizeClass` | `small` (720×1280, 360dp wide), `medium` (640dp) or `large` (1066dp). Applied for the run and restored afterwards. |
 | `defaults.maxTurns`, `defaults.scrollLimit` | How many model turns one step may take, and how far a "scroll to find" goes. |

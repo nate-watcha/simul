@@ -43,9 +43,9 @@ class LlmWiringTest {
         try { body("http://127.0.0.1:${server.address.port}", seen) } finally { server.stop(0) }
     }
 
-    private fun run(url: String, apiKey: String?, onThrottled: () -> Unit = {}): ScenarioSession.Verdict {
+    private fun run(url: String, apiKey: String?, thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT, onThrottled: () -> Unit = {}): ScenarioSession.Verdict {
         val controller = DeviceController(StaticDevice(layout(el("웹툰", interactions = listOf("clickable"), center = Point(1, 1)))), settleIntervalMs = 0)
-        val session = ScenarioSession(SimulLlm.executor(url, apiKey, onThrottled), controller, model = SimulLlm.model("qwen"))
+        val session = ScenarioSession(SimulLlm.executor(url, apiKey, onThrottled), controller, model = SimulLlm.model("qwen"), thinking = thinking)
         return session.runStep("Tap \"웹툰\"", controller.fullLayout())
     }
 
@@ -60,7 +60,7 @@ class LlmWiringTest {
         assertTrue(""""model":"qwen"""" in first, first.take(300))
         assertTrue(""""temperature":0.0""" in first, first.take(300))
         assertTrue(""""chat_template_kwargs":{"enable_thinking":true}""" in first,
-            "every request must leave thinking on — with it off the model taps on steps that ask for something else: ${first.take(300)}")
+            "thinking is on unless the config turns it off — with it off the model taps on steps that ask for something else: ${first.take(300)}")
         assertTrue(""""name":"report"""" in first && """"name":"scrollToFind"""" in first, "tool schemas must be included")
         assertTrue(""""role":"system"""" in first && SYSTEM_PROMPT.lineSequence().first() in first)
         assertTrue("COMMAND: Tap" in first)
@@ -70,6 +70,13 @@ class LlmWiringTest {
         assertTrue(""""role":"tool"""" in second && """"tool_call_id":"c1"""" in second, second.take(600))
         assertTrue("LAYOUT DIFF" in second || "NO CHANGE" in second, "tool result text must reach the model verbatim")
         assertTrue(second.startsWith(first.substringBefore("\"messages\"")), "request prefix must stay byte-stable")
+    }
+
+    @Test
+    fun `thinking the config turns off is off in every request`() = withServerAnsweringTapThenReport { url, seen ->
+        run(url, apiKey = null, thinking = false)
+        assertEquals(2, seen.bodies.size)
+        seen.bodies.forEach { assertTrue(""""chat_template_kwargs":{"enable_thinking":false}""" in it, it.take(300)) }
     }
 
     @Test

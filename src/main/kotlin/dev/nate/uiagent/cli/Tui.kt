@@ -506,7 +506,7 @@ class Tui(private val project: SimulProject) {
         val config = project.config
         DeviceStack(config.app, scrollLimit = config.scrollLimit).use { stack ->
             val controller = stack.controller
-            val session = ScenarioSession(config.llm.client(), controller, config.maxTurns, model = config.llm.llmModel(), appContext = config.context)
+            val session = ScenarioSession(config.llm.client(), controller, config.maxTurns, model = config.llm.llmModel(), appContext = config.context, thinking = config.llm.thinking)
             val lineReader = LineReaderBuilder.builder().terminal(terminal).build()
             println("ad-hoc — natural-language commands against the live device. :labels = current screen, :q = back")
             var observed = false

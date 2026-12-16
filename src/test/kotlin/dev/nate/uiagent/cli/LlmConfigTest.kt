@@ -33,6 +33,15 @@ class LlmConfigTest {
     }
 
     @Test
+    fun `thinking is on unless the file says false, and any other word is refused`() {
+        assertEquals(true, load("llm:\n  model: qwen\n").thinking)
+        assertEquals(true, load("llm:\n  thinking: true\n").thinking)
+        assertEquals(false, load("llm:\n  thinking: false   # this model thinks at length\n").thinking)
+        val refused = assertFailsWith<IllegalArgumentException> { load("llm:\n  thinking: off\n") }
+        assertEquals("llm.thinking 'off' — `true` or `false`", refused.message)
+    }
+
+    @Test
     fun `no apiKey falls back to SIMUL_LLM_API_KEY`() {
         val c = load("llm:\n  url: http://localhost:8080\n", mapOf(LlmConfig.DEFAULT_KEY_ENV to "k1"))
         assertEquals("k1", c.apiKey)
