@@ -38,7 +38,7 @@ object SimulLlm {
     val PARAMS: OpenAIChatParams = OpenAIChatParams(
         temperature = 0.0,
         additionalProperties = mapOf(
-            "chat_template_kwargs" to buildJsonObject { put("enable_thinking", JsonPrimitive(false)) },
+            "chat_template_kwargs" to buildJsonObject { put("enable_thinking", JsonPrimitive(true)) },
         ),
     )
 

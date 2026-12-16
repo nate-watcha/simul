@@ -59,8 +59,8 @@ class LlmWiringTest {
         val first = seen.bodies[0]
         assertTrue(""""model":"qwen"""" in first, first.take(300))
         assertTrue(""""temperature":0.0""" in first, first.take(300))
-        assertTrue(""""chat_template_kwargs":{"enable_thinking":false}""" in first,
-            "every request must disable thinking — simul never wants thinking tokens: ${first.take(300)}")
+        assertTrue(""""chat_template_kwargs":{"enable_thinking":true}""" in first,
+            "every request must leave thinking on — with it off the model taps on steps that ask for something else: ${first.take(300)}")
         assertTrue(""""name":"report"""" in first && """"name":"scrollToFind"""" in first, "tool schemas must be included")
         assertTrue(""""role":"system"""" in first && SYSTEM_PROMPT.lineSequence().first() in first)
         assertTrue("COMMAND: Tap" in first)
