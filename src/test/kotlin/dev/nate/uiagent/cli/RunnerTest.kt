@@ -1053,7 +1053,7 @@ class RunnerTest {
         val twoScreens = Scenario(
             "two-screens", emptyList(), setup = null, steps = listOf("Tap the \"웹툰\" tab", "Tap the \"웹툰\" tab"),
             sections = listOf(
-                Scenario.Section("여기", "", 0, 1, open = Scenario.Open(deeplink = "app://here")),
+                Scenario.Section("여기", "", 0, 1, open = Scenario.Open(deeplink = "app://here"), checkFile = "여기/확인.md"),
                 Scenario.Section("저기", "", 1, 1, open = Scenario.Open(deeplink = "app://there")),
             ),
         )
@@ -1210,22 +1210,31 @@ class RunnerTest {
     }
 
     @Test
-    fun `a failed look at another screen does not skip the sections after it, and a section with a place of its own starts there`() {
-        val looking = follow.copy(sections = listOf(
-            Scenario.Section("팔로우 취소", "@다른 화면에서도 취소로 보인다.", 0, 2, open = Scenario.Open(deeplink = "app://elsewhere"), mentions = listOf("다른 화면")),
+    fun `a failed check that was handed over does not skip the sections after it, and a failed section with a place of its own does`() {
+        fun startingElsewhere(checkFile: String?) = follow.copy(sections = listOf(
+            Scenario.Section(
+                "팔로우 취소", "@다른 화면에서도 취소로 보인다.", 0, 2,
+                open = Scenario.Open(deeplink = "app://elsewhere"), mentions = listOf("다른 화면"), checkFile = checkFile,
+            ),
             Scenario.Section("팔로우 추가", "", 2, 2),
         ))
         val h = followHarness(FollowApp(following = false))
 
-        val result = h.runner.run(looking, trace = null, mode = RunMode.LLM)
+        val result = h.runner.run(startingElsewhere(checkFile = "다른 화면/취소.md"), trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.FAILED, result.status)
-        assertEquals(listOf(StepStatus.FAILED, StepStatus.PASSED), result.sections.map { it.status }, "the section after the look ran")
+        assertEquals(listOf(StepStatus.FAILED, StepStatus.PASSED), result.sections.map { it.status }, "the section after the check ran")
         assertEquals(listOf(StepStatus.FAILED, StepStatus.SKIPPED, StepStatus.PASSED, StepStatus.PASSED), result.steps.map { it.status })
         assertEquals(listOf("com.example|false|app://elsewhere", "com.example|false|app://users/1"), h.ops.reopens, "the first section is opened at its own address, the next at the scenario's")
         assertEquals(Scenario.Open(deeplink = "app://elsewhere"), result.sections[0].open)
         assertEquals(listOf("다른 화면"), result.sections[0].mentions)
         assertNull(result.updatedTrace, "a failed scenario records no trace")
+
+        val aStageOfTheFlowHeldSomewhereElse = followHarness(FollowApp(following = false)).runner.run(startingElsewhere(checkFile = null), trace = null, mode = RunMode.LLM)
+        assertEquals(
+            listOf(StepStatus.FAILED, StepStatus.SKIPPED), aStageOfTheFlowHeldSomewhereElse.sections.map { it.status },
+            "its own start and the screen it mentions do not make it a look: the next section stands on what it was to change",
+        )
 
         val sectionsThatBuildOnEachOther = followHarness(FollowApp(following = false)).runner.run(follow, trace = null, mode = RunMode.LLM)
         assertEquals(listOf(StepStatus.FAILED, StepStatus.SKIPPED), sectionsThatBuildOnEachOther.sections.map { it.status })

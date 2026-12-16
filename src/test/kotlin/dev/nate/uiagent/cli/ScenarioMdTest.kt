@@ -347,7 +347,7 @@ class ScenarioMdTest {
             s.sections.map { it.open },
         )
         assertEquals("@나의왓챠-활동 코멘트 영역 맨 앞에 나온다.", s.sections[1].description, "the setup block is no part of its sentence")
-        assertEquals(listOf(false, true, true, true, true), s.sections.map { it.looksElsewhere }, "a setup of its own or a mention makes it a look from somewhere else")
+        assertTrue(s.sections.none { it.looksElsewhere }, "a setup of its own or a mention is still a stage of the flow — only a check handed over is a look from somewhere else")
         assertEquals(listOf(true, true, false), s.sections.subList(1, 4).mapNotNull { it.open?.elsewhere }, "another account alone is the scenario's own place")
 
         assertEquals(null, ScenarioMd.parse("## 가\n설명.\nsetup:\n  deeplink: app://x\n1. 스텝").sections[0].open, "after the sentence it is prose")
