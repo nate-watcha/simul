@@ -12,8 +12,8 @@ The runner runs the sections **in file order, each one after closing and reopeni
 counts one section as one check and lists, on the screen's page, the section titles and descriptions a line each with passed or failed. On the
 scenario's page they are blocks one under the other, numbered in order, each with its title, description, the video of that section and its
 steps.
-When one section is FAILED the sections after it do not run. A section with its own `setup` or with an `@screen` is the exception ("Between
-screens" below).
+When one section is FAILED the sections after it do not run: they stand on what it was to change. A check that a `shows:` block hands
+over to is the one exception ("Between screens" below).
 
 The state the sections start from is written not as a section but in **a `setup:` block above the first section**. It is not a test, so it
 has no title and no numbered steps. `ensure` is one sentence saying the state that has to hold, and `by` is what is done when it does not. On
@@ -345,4 +345,5 @@ The title just rated comes first in the area.
 
 **A section's `setup`: this section starts somewhere else, or as another account.** Use it when one stage of the flow happens somewhere
 other than where the scenario starts. `appState: account` sees it as that account, `entry: screen` goes in by that screen's `_entry.md`, and
-`deeplink: address` opens that address. Do not use it to see whether something shows on another screen: that is a `shows:` block.
+`deeplink: address` opens that address. It is a stage like the others: when it fails, the sections after it do not run. Do not use it to
+see whether something shows on another screen: that is a `shows:` block.

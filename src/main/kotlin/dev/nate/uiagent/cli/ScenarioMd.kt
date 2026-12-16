@@ -159,7 +159,7 @@ data class Scenario(
     ) {
         val steps: IntRange get() = first until first + size
 
-        val looksElsewhere: Boolean get() = open != null || Mentions.has(description)
+        val looksElsewhere: Boolean get() = checkFile != null
     }
 
     data class Open(val deeplink: String? = null, val entry: String? = null, val appState: String? = null) {
