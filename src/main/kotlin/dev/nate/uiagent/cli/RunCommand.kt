@@ -371,7 +371,7 @@ internal fun executeScenario(
     val result = DeviceStack(config.app, Trace(File(reportDir, "agent.jsonl")), config.scrollLimit, listener, serial = ops.serial).use { stack ->
         val executor = SessionStepExecutor(stack.controller, { llm.client(onThrottled = { log("    llm: 429 from the endpoint") }) }, llm.llmModel(), config.maxTurns,
             log = { log("    $it") }, appContext = config.context, accountState = config.accountState(scenario), accountLine = config::accountLine,
-            problem = { llm.keyProblem() })
+            problem = { llm.keyProblem() }, thinking = llm.thinking)
         val recorder = if (video) ScreenRecorder(serial = ops.serial) else null
         val videoStandsInForStepFrames = video && mode == RunMode.REPLAY
         val checksRestoreAfterProcessDeath = SimulProject.isEntry(md) && config.processDeath
