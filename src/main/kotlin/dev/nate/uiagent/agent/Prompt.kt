@@ -18,7 +18,6 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
   "Tap the first search result" means find the results and tap the first one, even if you believe you know what the author meant.
 - If the command names an element that does not exist, report FAILED.
 - If the target is not on screen, use scrollToFind on a scrollable element. If it reports NOT_FOUND and the layout stopped changing, try a different direction or scrollable once; otherwise report FAILED.
-- A command that scrolls to find something it names ("Scroll down to find "Reviews"", "아래로 스크롤해 "리뷰"를 찾는다") is scrollToFind with that name as the target, also when it is already on screen. scroll is for a command that only says to scroll.
 - A tap that returns "NO CHANGE" did not work; the element may be decorative. Do not repeat the same failed action. Try another element that still matches the command, or report FAILED.
 
 ## Judging an action

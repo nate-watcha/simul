@@ -20,7 +20,7 @@ internal class ScrollToFindTool(ctx: ToolContext) : DeviceTool<ScrollToFindTool.
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "scrollToFind",
-            description = "Scroll inside a scrollable element and search for a target label. Scrolls up to 3 times, " +
+            description = "Scroll inside a scrollable element and search for a target label: the tool for a command that names what to find by scrolling. Scrolls up to 3 times, " +
                 "stopping early if found or if the layout stops changing. " +
                 "Returns FOUND with the element, or NOT_FOUND with what was tried.",
             requiredParameters = listOf(
