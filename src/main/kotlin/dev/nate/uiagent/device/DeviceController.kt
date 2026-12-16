@@ -66,7 +66,11 @@ class DeviceController(
 
     fun layoutTool(): String = traced("layout") { fullLayout() }
 
-    fun resolve(target: String): Resolution {
+    fun resolve(target: String): Resolution = resolve(target, orNamedInPart = true)
+
+    fun resolveNamedInFull(target: String): Resolution = resolve(target, orNamedInPart = false)
+
+    private fun resolve(target: String, orNamedInPart: Boolean): Resolution {
         val elements = (grounding ?: return Resolution.NotFound).elements
         val name = target.trim()
 
@@ -74,7 +78,8 @@ class DeviceController(
             return elementAtOrNear(point, elements)?.let { Resolution.Match(it) } ?: Resolution.NotFound
         }
 
-        val matches = elements.filter { it.matchesExact(name) }.ifEmpty { elements.filter { it.matchesLoose(name) } }
+        val namedInFull = elements.filter { it.matchesExact(name) }
+        val matches = if (orNamedInPart) namedInFull.ifEmpty { elements.filter { it.matchesLoose(name) } } else namedInFull
         val clickableMatches = matches.filter { "clickable" in it.interactions }
         return when {
             matches.isEmpty() -> Resolution.NotFound

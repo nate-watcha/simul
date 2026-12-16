@@ -68,7 +68,7 @@ class ReplayerTest {
         recording.fullLayout()
         recording.tap("문화다양성 주간")
         val target = assertNotNull(recorder.actions.single().target)
-        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 563), nth = 0), target)
+        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 563), nth = 0, labelIsWhole = true), target)
 
         val listWithANewFirstCardAndSittingLower = cards("새로 좋아한 컬렉션", "문화다양성 주간", "노동 테마 챌린지", top = 520)
         val dev = FakeDevice(listWithANewFirstCardAndSittingLower)
@@ -136,6 +136,45 @@ class ReplayerTest {
         val replayed = replay(dev, tapStep(TraceTarget(null, "사라진 라벨", Point(100, 100))))
 
         assertEquals(0, assertNotNull(replayed.broken).atAction)
+        assertTrue(dev.gestures.isEmpty())
+    }
+
+    private fun sheetOffering(choice: String) = layout(
+        el("simul202", resourceId = "title", kind = "label", center = Point(360, 1015), id = 0),
+        el(choice, interactions = listOf("clickable"), center = Point(360, 1119), id = 1),
+    )
+
+    @Test
+    fun `a whole label is not found in an element that reads more — Block is not tapped where the sheet offers Unblock`() {
+        val dev = FakeDevice(sheetOffering("차단 해제"))
+
+        val replayed = replay(dev, tapStep(TraceTarget(null, "차단", Point(360, 1119), labelIsWhole = true)))
+
+        assertEquals(
+            "cannot re-ground target (resourceId=null, label=차단; the screen has \"차단 해제\", which is another label)",
+            assertNotNull(replayed.broken).why,
+        )
+        assertTrue(dev.gestures.isEmpty(), "the other choice sits where the recorded one did and must not be tapped")
+    }
+
+    @Test
+    fun `a whole label is found where it is all the element reads, and a part the step quoted wherever it is read`() {
+        val blocking = FakeDevice(sheetOffering("차단"))
+        assertNull(replay(blocking, tapStep(TraceTarget(null, "차단", Point(360, 1119), labelIsWhole = true))).broken)
+        assertEquals(listOf("tap 360 1119"), blocking.gestures)
+
+        val countThatChanges = FakeDevice(layout(el("13개 보기", interactions = listOf("clickable"), center = Point(360, 1180))))
+        assertNull(replay(countThatChanges, tapStep(TraceTarget(null, "개 보기", Point(360, 1180)))).broken)
+        assertEquals(listOf("tap 360 1180"), countThatChanges.gestures)
+    }
+
+    @Test
+    fun `an id that is gone is not found in a label that happens to hold its letters`() {
+        val dev = FakeDevice(layout(el("Search movies", interactions = listOf("clickable"), center = Point(360, 200))))
+
+        val replayed = replay(dev, tapStep(TraceTarget("search", null, null)))
+
+        assertNotNull(replayed.broken)
         assertTrue(dev.gestures.isEmpty())
     }
 

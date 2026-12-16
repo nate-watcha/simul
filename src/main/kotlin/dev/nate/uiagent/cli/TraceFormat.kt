@@ -75,6 +75,7 @@ data class TraceTarget(
     val lastCoords: Point?,
     val origin: String? = null,
     val nth: Int? = null,
+    val labelIsWhole: Boolean = false,
 )
 
 internal fun JsonObject.objectsOrSingleObject(listKey: String, singleObjectKey: String = listKey): List<JsonObject> =
@@ -84,6 +85,8 @@ object TraceJson {
 
     private val STATE_EVIDENCE_KEYS = listOf("states" to true, "off" to false)
     private const val IN_ITEM = "in"
+    private const val WHOLE_LABEL = "wholeLabel"
+    private val TOOLS_RECORDED_WITH_THE_ELEMENTS_LABEL = setOf(TraceTool.TAP, TraceTool.TYPE)
 
     fun render(t: TraceFile): String = prettyJson.encodeToString(JsonObject.serializer(), toJson(t)) + "\n"
 
@@ -109,7 +112,8 @@ object TraceJson {
         if (s.unverifiable) put("unverifiable", true)
         put("text", s.text)
         if (s.pointedAt.isNotEmpty()) put("because", buildJsonArray { s.pointedAt.forEach { add(becauseJson(it)) } })
-        put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it)) } })
+        val quotedByTheStep = quotedLabels(s.text)
+        put("actions", buildJsonArray { s.actions.forEach { add(actionJson(it, quotedByTheStep)) } })
         put("evidence", buildJsonObject {
             put("appeared", jsonStrings(s.evidence))
             for ((key, on) in STATE_EVIDENCE_KEYS) {
@@ -143,19 +147,20 @@ object TraceJson {
         return InItem(item.str("id") ?: return null, item.str("nth")?.toIntOrNull() ?: return null)
     }
 
-    fun actionJson(a: TraceAction): JsonObject = buildJsonObject {
+    fun actionJson(a: TraceAction, quotedByTheStep: List<String> = emptyList()): JsonObject = buildJsonObject {
         put("tool", a.tool)
-        a.target?.let { put("target", targetJson(it)) }
+        a.target?.let { put("target", targetJson(it, wholeLabelGoesWithoutSaying = a.keptTheElementsOwnLabel(quotedByTheStep))) }
         a.text?.let { put("text", it) }
         if (a.args.isNotEmpty()) {
             put("args", buildJsonObject { a.args.forEach { (k, v) -> put(k, v) } })
         }
     }
 
-    private fun targetJson(t: TraceTarget): JsonObject = buildJsonObject {
+    private fun targetJson(t: TraceTarget, wholeLabelGoesWithoutSaying: Boolean): JsonObject = buildJsonObject {
         put("resourceId", t.resourceId)
         t.nth?.let { put("nth", it) }
         put("label", t.label)
+        if (t.labelIsWhole && !wholeLabelGoesWithoutSaying) put(WHOLE_LABEL, true)
         put("lastCoords", t.lastCoords?.let { jsonInts(it.x, it.y) } ?: JsonNull)
         t.origin?.let { put("origin", it) }
     }
@@ -178,9 +183,11 @@ object TraceJson {
 
     private fun parseStep(o: JsonObject): TraceStep {
         val evidence = o.obj("evidence")
+        val text = o.str("text") ?: ""
+        val quotedByTheStep = quotedLabels(text)
         return TraceStep(
-            text = o.str("text") ?: "",
-            actions = o.arr("actions")?.map { parseAction(it.jsonObject) } ?: emptyList(),
+            text = text,
+            actions = o.arr("actions")?.map { parseAction(it.jsonObject).withTheLabelWholeUnlessQuoted(quotedByTheStep) } ?: emptyList(),
             evidence = evidence?.strList("appeared") ?: emptyList(),
             stateEvidence = STATE_EVIDENCE_KEYS.flatMap { (key, on) ->
                 evidence?.arr(key)?.mapNotNull { (it as? JsonObject)?.let { e -> parseStateEvidence(e, on) } } ?: emptyList()
@@ -210,6 +217,12 @@ object TraceJson {
         text = o.str("text"),
     )
 
+    private fun TraceAction.keptTheElementsOwnLabel(quotedByTheStep: List<String>): Boolean =
+        tool in TOOLS_RECORDED_WITH_THE_ELEMENTS_LABEL && target?.label != null && target.label !in quotedByTheStep
+
+    private fun TraceAction.withTheLabelWholeUnlessQuoted(quotedByTheStep: List<String>): TraceAction =
+        if (keptTheElementsOwnLabel(quotedByTheStep)) copy(target = target?.copy(labelIsWhole = true)) else this
+
     private fun parseTarget(o: JsonObject): TraceTarget = TraceTarget(
         resourceId = o.str("resourceId"),
         label = o.str("label"),
@@ -217,5 +230,6 @@ object TraceJson {
             ?.let { Point(it[0].jsonPrimitive.int, it[1].jsonPrimitive.int) },
         origin = o.str("origin"),
         nth = (o["nth"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toIntOrNull(),
+        labelIsWhole = o.str(WHOLE_LABEL) == "true",
     )
 }

@@ -38,7 +38,9 @@ When writing, it follows that:
 - A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. Text that changes every
   time put in quotes passes the recording and breaks only the replay.
 - The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
-  tapped element again by its id first, and by the label it had in the recording when it has none. A control with no id whose label
+  tapped element again by its id first, and by the label it had in the recording when it has none. That label has to be all the
+  element reads: a recorded `Follow` is not found in a button that now reads `Unfollow`, and the step breaks there instead of tapping
+  it. Only a part the step quoted (`Tap "results"` on `12 results`) is found wherever it is read. A control with no id whose label
   changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
   on a screen with `testTagsAsResourceId = true`.
 - The trace is committed together with the md. After changing steps, record again.

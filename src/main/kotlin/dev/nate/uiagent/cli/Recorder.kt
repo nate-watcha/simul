@@ -76,12 +76,14 @@ class StepRecorder(
     private fun targetOf(resolved: LogicalElement?, among: Among?): TraceTarget {
         val nameTheStepQuotes = resolved?.label?.let { stepQuotes.firstOrNull { resolved.matchesExact(it) || resolved.matchesLoose(it) } }
         val placeAmongItsKind = among.takeIf { nameTheStepQuotes == null }
+        val label = nameTheStepQuotes ?: resolved?.label
         return TraceTarget(
             resolved?.resourceId ?: placeAmongItsKind?.resourceId,
-            nameTheStepQuotes ?: resolved?.label,
+            label,
             resolved?.center,
             origin = if (resolved?.origin == Origin.WEB) WEB_ORIGIN else null,
             nth = placeAmongItsKind?.nth,
+            labelIsWhole = label != null && resolved?.matchesExact(label) == true,
         )
     }
 

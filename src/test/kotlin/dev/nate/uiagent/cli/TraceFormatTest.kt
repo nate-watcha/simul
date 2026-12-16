@@ -42,12 +42,34 @@ class TraceFormatTest {
     fun `a target's place among the elements sharing its id is written beside the id, and only when it has one`() {
         assertFalse("\"nth\"" in TraceJson.render(sample), "a target without a place writes no key — old traces read back as they were")
 
-        val cell = TraceTarget("liked_collection_card", "문화다양성 주간", Point(172, 352), nth = 2)
+        val cell = TraceTarget("liked_collection_card", "문화다양성 주간", Point(172, 352), nth = 2, labelIsWhole = true)
         val t = sample.copy(steps = listOf(TraceStep("첫 번째 컬렉션 카드를 누른다", listOf(TraceAction("tap", target = cell)), emptyList())))
         val text = TraceJson.render(t)
 
         assertTrue(text.indexOf("\"resourceId\"") < text.indexOf("\"nth\": 2") && text.indexOf("\"nth\": 2") < text.indexOf("\"label\""))
         assertEquals(t, TraceJson.parse(text))
+    }
+
+    private fun tapOn(label: String, labelIsWhole: Boolean = false) =
+        TraceAction("tap", target = TraceTarget(null, label, Point(360, 1119), labelIsWhole = labelIsWhole))
+
+    @Test
+    fun `a label the step quotes says whether it is the whole label, and one it does not quote always is`() {
+        val quotedInFull = traceOf(TraceStep("시트의 \"차단\"을 누른다", listOf(tapOn("차단", labelIsWhole = true)), emptyList()))
+        assertTrue("\"wholeLabel\": true" in TraceJson.render(quotedInFull))
+        assertEquals(quotedInFull, roundTrip(quotedInFull))
+
+        val quotedInPart = traceOf(TraceStep("\"개 보기\"를 누른다", listOf(tapOn("개 보기")), emptyList()))
+        assertFalse("wholeLabel" in TraceJson.render(quotedInPart))
+        assertEquals(quotedInPart, roundTrip(quotedInPart), "a quote recorded before traces said so is still read as a part")
+
+        val notQuoted = traceOf(TraceStep("시트의 차단을 누른다", listOf(tapOn("차단", labelIsWhole = true)), emptyList()))
+        assertFalse("wholeLabel" in TraceJson.render(notQuoted), "the element's own label is whole without a key")
+        assertEquals(notQuoted, roundTrip(notQuoted))
+
+        val recordedBeforeTracesSaidSo = traceOf(TraceStep("시트의 차단을 누른다", listOf(tapOn("차단")), emptyList()))
+        assertEquals(notQuoted, roundTrip(recordedBeforeTracesSaidSo))
+        assertEquals(TraceJson.render(recordedBeforeTracesSaidSo), TraceJson.render(roundTrip(recordedBeforeTracesSaidSo)), "and is written back as it was")
     }
 
     @Test
