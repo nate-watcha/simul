@@ -528,6 +528,23 @@ class DeviceControllerTest {
         assertContains(result, "auto-rotating")
     }
 
+    @Test
+    fun `cells of one testTag that read nothing and come up together have changed once, and are not left out as volatile`() {
+        val row = el("왓챠 최고 인기작", resourceId = "award_item", interactions = listOf("clickable"), center = Point(360, 236))
+        val title = el("왓챠 최고 인기작", resourceId = "toolbarTitle", kind = "label", center = Point(237, 104))
+        val grid = el(resourceId = "list", interactions = listOf("scrollable"), center = Point(360, 641))
+        fun cell(x: Int) = el(resourceId = "grid_content_item", interactions = listOf("clickable"), center = Point(x, 400), parentId = 1)
+        val listOfCollections = layout(row)
+        val openedBeforeItsCellsAreDrawn = layout(title, grid)
+        val opened = layout(title, grid, cell(120), cell(360), cell(600))
+        val c = observing(FakeDevice(listOfCollections, listOfCollections, openedBeforeItsCellsAreDrawn, opened, opened))
+
+        val result = c.tap("왓챠 최고 인기작")
+
+        assertContains(result, "grid_content_item")
+        assertEquals(emptySet(), c.volatileKeys)
+    }
+
     private val list = el("목록", interactions = listOf("scrollable"), center = Point(360, 645), bounds = Bounds(0, 170, 720, 1120))
     private val pager = el(interactions = listOf("scrollable"), center = Point(360, 664), bounds = Bounds(0, 358, 720, 970), parentId = 0)
 

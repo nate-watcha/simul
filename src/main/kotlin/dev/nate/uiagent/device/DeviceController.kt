@@ -284,7 +284,8 @@ class DeviceController(
 
     private fun learnWhatRolls(previous: LogicalLayout, next: LogicalLayout, turnsThisSettle: MutableMap<Rolling.ScrollArea, Int>) {
         val churn = computeDiff(previous.elements, next.elements)
-        (churn.added + churn.removed + churn.changed).forEach { rolling.changedByItself(diffKey(it)) }
+        val keysChangedBetweenTheTwoFrames = (churn.added + churn.removed + churn.changed).map(::diffKey).toSet()
+        keysChangedBetweenTheTwoFrames.forEach(rolling::changedByItself)
         val webRerendersLookLikeTurns = previous.hasWeb || next.hasWeb
         if (webRerendersLookLikeTurns) return
         Rolling.areasTurnedOver(previous.elements, next.elements).forEach { area ->
