@@ -122,6 +122,26 @@ class LayoutServerTest {
     }
 
     @Test
+    fun `a node that carries nothing but a testTag is in the layout, around what is under it - a view's id alone is not`() {
+        val name = wireNode(text = "simul202", resourceId = "name_text", bounds = rect(168, 225, 300, 263))
+        val release = wireNode(text = "해제", resourceId = "release", interactions = listOf(CLICKABLE, FOCUSABLE), bounds = rect(616, 196, 712, 292))
+        val row = wireNode(resourceId = "block_user_item", bounds = rect(0, 172, 720, 316), children = listOf(name, release))
+        val list = wireNode(resourceId = "list", bounds = rect(0, 162, 720, 1120), children = listOf(row))
+        val tagThatDoesNotShow = wireNode(resourceId = "loading_bar", visible = false)
+        val viewContainer = wireNode(resourceId = "com.app:id/fragment_container", bounds = rect(0, 0, 720, 1120), children = listOf(list, tagThatDoesNotShow))
+
+        val layout = InteractWire.layoutIn(wireResponse(SUCCESS, wireWindow(viewContainer))).toLogicalLayout()
+
+        assertEquals(listOf("list", "block_user_item", "name_text", "release"), layout.elements.map { it.resourceId })
+        val (theList, theRow, theName, theButton) = layout.elements
+        assertEquals(listOf(null, theList.id, theRow.id, theRow.id), layout.elements.map { it.parentId }, "the row holds what is in it")
+        assertEquals(listOf(null, null, "simul202", "해제"), layout.elements.map { it.label })
+        assertEquals(listOf(null, null, "label", null), layout.elements.map { it.kind }, "a tagged group is not text")
+        assertEquals(Point(360, 244), theRow.center)
+        assertEquals(emptySet(), layout.packages, "a testTag has no package")
+    }
+
+    @Test
     fun `containers the CLI does not print do not count toward the packages on screen`() {
         val label = wireNode(text = "구독", bounds = rect(0, 0, 100, 40))
         val frameworkContainer = wireNode(resourceId = "android:id/content", children = listOf(label))

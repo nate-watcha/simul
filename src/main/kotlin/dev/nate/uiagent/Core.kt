@@ -55,6 +55,7 @@ data class RawNode(
     val center: Point,
     val bounds: Bounds?,
     val children: List<RawNode> = emptyList(),
+    val hasTestTag: Boolean = false,
 ) {
     val isInteractive get() = interactions.isNotEmpty()
     val ownLabel get() = combineLabel(text, contentDesc)
