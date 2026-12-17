@@ -63,6 +63,7 @@ object LayoutAdapter {
                 center = center,
                 bounds = node.string("bounds")?.let(::parseBounds),
                 children = children,
+                hasTestTag = fullResourceId?.let(::isTestTag) == true,
             )
         )
     }
@@ -81,6 +82,8 @@ object LayoutAdapter {
     internal fun shortResourceId(id: String): String = PACKAGE_PREFIX.replace(id, "")
 
     internal fun packageOf(id: String): String? = PACKAGE_PREFIX.find(id)?.value?.removeSuffix(":id/")
+
+    internal fun isTestTag(id: String): Boolean = id.isNotBlank() && packageOf(id) == null
 
     private class Node(val raw: RawNode, var label: String?, val children: MutableList<Node>) {
         val isInteractive get() = raw.isInteractive
@@ -105,7 +108,7 @@ object LayoutAdapter {
 
     private fun logicalTree(roots: List<RawNode>): List<LogicalElement> {
         val forest = Node(FOREST_ROOT, null, roots.map(::toNode).toMutableList())
-        forest.spliceOutDescendants { !it.isInteractive && !it.isText }
+        forest.spliceOutDescendants { !it.isInteractive && !it.isText && !it.raw.hasTestTag }
         nameByOnlyTextChild(forest)
         val interactives = forest.descendants().filter { it.isInteractive }.toList()
         nameByNearbyText(forest, labelOwners = interactives.filter { !it.isScrollable })
@@ -180,7 +183,7 @@ object LayoutAdapter {
                     resourceId = node.raw.resourceId,
                     interactions = node.raw.interactions,
                     state = node.raw.state,
-                    kind = if (node.isInteractive) null else LogicalElement.KIND_LABEL,
+                    kind = if (node.isText) LogicalElement.KIND_LABEL else null,
                     center = node.raw.center,
                     bounds = node.raw.bounds,
                     parentId = parentId,
