@@ -1,6 +1,7 @@
 package dev.nate.uiagent.junit
 
 import dev.nate.uiagent.cli.FailedStep
+import dev.nate.uiagent.cli.RestoreOutcome
 import dev.nate.uiagent.cli.Scenario
 import dev.nate.uiagent.cli.ScenarioOutcome
 import dev.nate.uiagent.cli.SimulProject
@@ -97,13 +98,14 @@ class SimulTestEngineTest {
                     failedStep = FailedStep(1, "Tap \"Followers\"", "replay: \"Followers\" is not on the screen", null))
                 "share.md" -> outcomeWithout(p, md, sc, "SKIPPED", "no trace")
                 "week.md" -> outcomeWithout(p, md, sc, "CRASH", "not run — device: not responding")
+                "_entry.md" -> outcomeWithout(p, md, sc, "PASSED", "").copy(restore = RestoreOutcome("FAILED", "the screen did not come back: name not on screen"))
                 else -> outcomeWithout(p, md, sc, "PASSED", "")
             }
         }
         val results = runModuleSuite(root, stub)
 
         assertEquals(mapOf(
-            "Profile/_entry.md" to TestExecutionResult.Status.SUCCESSFUL,
+            "Profile/_entry.md" to TestExecutionResult.Status.FAILED,
             "Profile/Header/followers.md" to TestExecutionResult.Status.FAILED,
             "Profile/Header/share.md" to TestExecutionResult.Status.ABORTED,
             "Profile/Home/week.md" to TestExecutionResult.Status.FAILED,
@@ -113,6 +115,7 @@ class SimulTestEngineTest {
         assertTrue("report: ${File(SimulProject.find(root)!!.appRoot, ".simul/reports/x/Profile/Header/followers").path}" in failed, failed)
         assertEquals("no trace", results.why("Profile/Header/share.md"))
         assertEquals("not run — device: not responding", results.why("Profile/Home/week.md"))
+        assertEquals("killed in the background and reopened, the app was not back on this screen — the screen did not come back: name not on screen", results.why("Profile/_entry.md"))
     }
 
     @Test

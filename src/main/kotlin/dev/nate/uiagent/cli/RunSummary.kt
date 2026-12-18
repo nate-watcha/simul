@@ -43,6 +43,10 @@ object OutcomeStatus {
     const val CRASH = "CRASH"
 }
 
+data class RestoreOutcome(val status: String, val reason: String?) {
+    val failed get() = status == OutcomeStatus.FAILED
+}
+
 data class ScenarioOutcome(
     val name: String,
     val path: String,
@@ -61,7 +65,9 @@ data class ScenarioOutcome(
     val video: String? = null,
     val description: String = "",
     val unverifiableSteps: Int = 0,
+    val restore: RestoreOutcome? = null,
 ) {
+    val screenDidNotComeBack get() = restore?.failed == true
     val passed get() = status == OutcomeStatus.PASSED
     val failed get() = status == OutcomeStatus.FAILED
     val skipped get() = status == OutcomeStatus.SKIPPED
@@ -121,6 +127,7 @@ fun outcomeOf(project: SimulProject, md: File, scenario: Scenario, r: ScenarioRu
         llm = r.llm,
         video = r.video?.file?.relativeToOrSelf(project.appRoot)?.path,
         description = ModeData.plain(fillValues(scenario.description, r.values), scenario.modeValues.keys),
+        restore = r.restore?.let { RestoreOutcome(it.writtenStatus, it.reason) },
     )
 }
 
@@ -186,6 +193,12 @@ object RunSummaryJson {
         o.llm?.let { put("llm", llmJson(it)) }
         o.video?.let { put("video", it) }
         if (o.description.isNotEmpty()) put("description", o.description)
+        o.restore?.let { put("restore", restoreJson(it)) }
+    }
+
+    private fun restoreJson(r: RestoreOutcome): JsonObject = buildJsonObject {
+        put("status", r.status)
+        r.reason?.let { put("reason", it) }
     }
 
     private fun failedStepJson(f: FailedStep): JsonObject = buildJsonObject {
@@ -236,6 +249,7 @@ object RunSummaryJson {
             llm = llmFromJson(o.obj("llm")),
             video = o.str("video"),
             description = o.str("description") ?: "",
+            restore = o.obj("restore")?.let { RestoreOutcome(it.str("status") ?: OutcomeStatus.FAILED, it.str("reason")) },
         )
     }
 

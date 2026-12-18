@@ -54,6 +54,22 @@ class RunSummaryTest {
     }
 
     @Test
+    fun `whether the screen came back after a kill goes with what came of its way in`() {
+        val p = project()
+        val md = scenarioFile(p, "nav/_entry.md", "---\nname: nav\n---\n1. a\n")
+        fun wayIn(restore: RestoreReport?) = outcomeOf(p, md, ScenarioMd.parse(md),
+            ScenarioRunResult("nav", StepStatus.PASSED, listOf(step(1, StepStatus.PASSED, "replay")), updatedTrace = null, durationMs = 100, restore = restore))
+
+        val didNot = wayIn(RestoreReport(StepStatus.FAILED, "the screen did not come back: list not on screen", 2000, 9000))
+        assertEquals("PASSED", didNot.status)
+        assertEquals(RestoreOutcome("FAILED", "the screen did not come back: list not on screen"), didNot.restore)
+        assertTrue(didNot.screenDidNotComeBack)
+        assertTrue(!wayIn(RestoreReport(StepStatus.PASSED, null, 2000, 4000)).screenDidNotComeBack)
+        assertEquals("NOT_TRIED", wayIn(RestoreReport(StepStatus.UNVERIFIABLE, "the app could not be killed", 2000, 100)).restore?.status)
+        assertEquals(null, wayIn(null).restore)
+    }
+
+    @Test
     fun `setup failure surfaces as the failed step even though every step is SKIPPED`() {
         val p = project()
         val md = scenarioFile(p, "nav/basic.md", "---\nname: nav-basic\n---\n1. a\n")
