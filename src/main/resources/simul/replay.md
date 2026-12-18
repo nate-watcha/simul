@@ -18,9 +18,14 @@ stops the video with the element outlined: what is drawn there is what a replay 
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
     step is held by too;
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
-  - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words;
+  - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words; when those
+    words were already on the screen (a title that takes the name of the row tapped), that the id reads otherwise than before the step
+    (`a change of toolbarTitle`), which a replay compares with what it read before the step in its own run, so another day's row passes
+    and a tap that did nothing does not;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
-    when it has none, and its own label only when there is no id there.
+    when it has none, and its own label only when there is no id there. A step that acted is not held by that: when all the model
+    pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
+    (`not held by toolbarTitle, list: on screen before the step …`).
 
   When several on the screen share that id and it is inside a group whose id is repeated too (the wish button of every row of a
   list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a

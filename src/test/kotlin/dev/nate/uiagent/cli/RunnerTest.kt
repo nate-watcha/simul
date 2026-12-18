@@ -419,6 +419,70 @@ class RunnerTest {
         assertEquals(StepStatus.PASSED, replayRunner(unfollowThenFollow()).run(unfollow, trace = trace, mode = RunMode.REPLAY).status)
     }
 
+    private fun listOfCollections(vararg names: String) = layout(
+        el("Collections", resourceId = "toolbarTitle", id = 0, center = Point(250, 104)),
+        el(null, resourceId = "list", interactions = listOf("scrollable"), id = 1, center = Point(360, 641)),
+        *names.mapIndexed { i, name ->
+            el(name, resourceId = "collection_item", interactions = listOf("clickable"), id = 2 + i, center = Point(360, 236 + 110 * i), parentId = 1)
+        }.toTypedArray(),
+    )
+
+    private fun filmsOf(collection: String) = layout(
+        el(collection, resourceId = "toolbarTitle", id = 0, center = Point(250, 104)),
+        el(null, resourceId = "list", interactions = listOf("scrollable"), id = 1, center = Point(360, 641)),
+        el("Dune", id = 2, center = Point(136, 435), parentId = 1),
+    )
+
+    private val openTheFirstCollection = Scenario("c", emptyList(), null, listOf("Tap the first collection"))
+
+    @Test
+    fun `a pointed element that kept its id and came to read what was already on screen is held as changed by the step, against the screen before it in each run`() {
+        val recordedOn = listOfCollections("Top rated", "Classics")
+        val h = Harness(FakeDevice(recordedOn, recordedOn, filmsOf("Top rated"), filmsOf("Top rated"))) { c, _ ->
+            c.tap("Top rated")
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle"), lineOf(numbered, "\"list\"")) }
+        val trace = assertNotNull(h.runner.run(openTheFirstCollection, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf(true, false), trace.steps[0].pointedAt.map { it.changedByTheStep })
+        assertEquals(listOf("toolbarTitle", "list"), trace.steps[0].evidence)
+        assertEquals(trace.steps[0].pointedAt, TraceJson.parse(TraceJson.render(trace)).steps[0].pointedAt)
+
+        val onAnotherDaysData = listOfCollections("Classics", "Top rated")
+        val anotherCollectionIsFirst = replayRunner(FakeDevice(onAnotherDaysData, onAnotherDaysData, filmsOf("Classics")))
+        assertEquals(StepStatus.PASSED, anotherCollectionIsFirst.run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY).status)
+
+        val theTapDidNothing = replayRunner(FakeDevice(recordedOn)).run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, theTapDidNothing.status)
+        assertEquals("replay broken: evidence not on screen: a change of toolbarTitle", theTapDidNothing.steps[0].reason)
+    }
+
+    @Test
+    fun `a step that acted is not held by what it left as it was - the recording says so and the trace holds it by nothing`() {
+        val said = mutableListOf<String>()
+        val recordedOn = listOfCollections("Top rated", "Classics")
+        val h = Harness(FakeDevice(recordedOn, recordedOn, filmsOf("Collections"), filmsOf("Collections")), log = { said += it }) { c, _ ->
+            c.tap("Top rated")
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle"), lineOf(numbered, "\"list\"")) }
+        val trace = assertNotNull(h.runner.run(openTheFirstCollection, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertTrue(trace.steps[0].pointedAt.isEmpty() && trace.steps[0].evidence.isEmpty())
+        assertTrue(said.any { it.trim().startsWith("not held by toolbarTitle, list: on screen before the step and reading the same") }, said.joinToString("\n"))
+    }
+
+    @Test
+    fun `a check is held by what was there before it, as it is what a check looks at`() {
+        val h = Harness(FakeDevice(filmsOf("Top rated"))) { _, _ -> OK }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
+        val look = Scenario("c", emptyList(), null, listOf("Verify the title of the collection is visible"))
+        val trace = assertNotNull(h.runner.run(look, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf(PointedElement("toolbarTitle", trace.steps[0].pointedAt.single().bounds)), trace.steps[0].pointedAt)
+    }
+
     @Test
     fun `a pointed element that was there before the step is held by its own id, one with no id by the nearest id around it — not by what wraps the screen`() {
         fun ranking(vararg inTheList: LogicalElement) = layout(
