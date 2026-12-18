@@ -51,6 +51,14 @@ class ReplayerTest {
     }
 
     @Test
+    fun `evidence looked at again with nothing done - the check after a kill - asks only that what changed is there`() {
+        val changedWhenRecorded = theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle", changedByTheStep = true), PointedElement("list")))
+
+        assertNull(replay(FakeDevice(layout(title, list)), changedWhenRecorded).broken)
+        assertEquals(listOf("a change of toolbarTitle"), replay(FakeDevice(layout(list)), changedWhenRecorded).missing)
+    }
+
+    @Test
     fun `replays a tap by label and passes on evidence`() {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
         val before = layout(tab, el("구독", id = 1, center = Point(500, 1176)))

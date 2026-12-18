@@ -55,6 +55,7 @@ data class StepReport(
     val layout: String? = null,
     val pointedLines: List<Int>? = null,
     val pointedAt: List<PointedElement> = emptyList(),
+    val pointedAtWhatWasThereBefore: List<String> = emptyList(),
     val appCrash: AppCrash? = null,
 )
 
@@ -196,6 +197,8 @@ class ScenarioRunner(
         val screenBefore: List<LogicalElement>,
         val diffEvidence: Evidence,
         val scrolled: Boolean,
+        val acted: Boolean,
+        val markedAsNewOrChanged: Set<Int>,
     )
 
     private class AskedAfterLastStep(val question: WhyQuestion, val reportIndex: Int, val traceStepIndex: Int)
@@ -455,7 +458,10 @@ class ScenarioRunner(
                 if (onlyLookedAndPassed) leftByLastAction.turnedOff.filter { statePresent(after, it) } else evidence.turnedOff
             val why =
                 if (status == StepStatus.PASSED && after.isNotEmpty())
-                    WhyQuestion(text, reason, numberedScreen(before, after), after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled)
+                    WhyQuestion(
+                        text, reason, numberedScreen(before, after), after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled,
+                        acted, newOrChanged(before, after),
+                    )
                 else null
             val report = StepReport(
                 n, text, status, BY_MODEL, recorder.actions.toList(),
@@ -571,6 +577,7 @@ class ScenarioRunner(
                 val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt)
                 log("    step ${report.index} held by: ${heldBy.joinToString(", ").ifEmpty { "nothing" }}")
                 report.stateEvidence.mapNotNull { whyItDoesNotSayWhich(it, asked.question.screen) }.forEach { log("      $it") }
+                if (report.pointedAtWhatWasThereBefore.isNotEmpty()) log("      ${notOfTheStep(report.pointedAtWhatWasThereBefore)}")
             }
         }
 
@@ -737,19 +744,30 @@ class ScenarioRunner(
     private fun answered(report: StepReport, question: WhyQuestion): StepReport {
         val lines = llm.point(question.step, question.reason, question.numberedScreen, question.screen.size) ?: return report
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
-        val points =
+        val pointedAndWhatItIsWrittenAs =
             if (question.scrolled) emptyList()
-            else lines
-                .flatMap { replayEvidenceOf(question.screen[it - 1], question.screen, question.screenBefore, question.diffEvidence.turnedOff) }
-                .filterNot { it.ref in volatileRefs }
-                .distinctBy { Triple(it.ref, it.state, it.item) }
+            else lines.map { question.screen[it - 1] }.flatMap { pointed ->
+                replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff)
+                    .map { pointed to if (question.acted) it else it.copy(changedByTheStep = false) }
+            }
+                .filterNot { (_, writtenAs) -> writtenAs.ref in volatileRefs }
+                .distinctBy { (_, writtenAs) -> Triple(writtenAs.ref, writtenAs.state, writtenAs.item) }
+        val nothingPointedAtIsOfTheStep = question.acted && pointedAndWhatItIsWrittenAs.none { (pointed, writtenAs) ->
+            pointed.id in question.markedAsNewOrChanged || !writtenAs.wasThereBefore(question.screenBefore)
+        }
+        val writtenAs = pointedAndWhatItIsWrittenAs.map { it.second }
+        val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
             pointedLines = lines,
             pointedAt = points,
+            pointedAtWhatWasThereBefore = if (nothingPointedAtIsOfTheStep) writtenAs.map { it.heldAs } else emptyList(),
             evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
             stateEvidence = (question.diffEvidence.quotedStates + points.mapNotNull { it.asStateEvidence() }).distinct(),
         )
     }
+
+    private fun newOrChanged(before: List<LogicalElement>, after: List<LogicalElement>): Set<Int> =
+        computeDiff(before, after, controller.volatileKeys).let { diff -> (diff.added + diff.changed).map { it.id }.toSet() }
 
     private fun numberedScreen(before: List<LogicalElement>, after: List<LogicalElement>): String {
         val diff = computeDiff(before, after, controller.volatileKeys)

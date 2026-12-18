@@ -157,9 +157,25 @@ internal fun replayEvidenceOf(
     val wordsItCameToRead = pointed.label?.takeIf { words -> pointed.resourceId != null && screenBefore.none { it.label == words } }
     if (wordsItCameToRead != null) return listOf(because(wordsItCameToRead, pointed))
 
+    val byItsOwnId = pointed.resourceId?.takeIf { pointed.label != null }?.let { because(it, pointed) }
+    if (byItsOwnId != null && readsOtherwiseThanBefore(byItsOwnId, screenBefore, screen)) return listOf(byItsOwnId.copy(changedByTheStep = true))
+
     val ownIdOrNearestAround = idsAroundInnermostFirst.firstOrNull() ?: pointed.label?.let { it to pointed }
     return listOfNotNull(ownIdOrNearestAround?.let { (name, element) -> because(name, element) })
 }
+
+internal fun readsOtherwiseThanBefore(pointed: PointedElement, before: List<LogicalElement>, now: List<LogicalElement>): Boolean =
+    whatIsReadAt(pointed, before) != whatIsReadAt(pointed, now)
+
+private fun whatIsReadAt(pointed: PointedElement, screen: List<LogicalElement>): Set<String> =
+    whereToLook(pointed.item, screen).orEmpty().filter { it.resourceId == pointed.ref }.mapNotNull { it.label }.toSet()
+
+internal fun PointedElement.wasThereBefore(before: List<LogicalElement>): Boolean =
+    state == null && !changedByTheStep && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
+
+internal fun notOfTheStep(pointedAt: List<String>): String =
+    "not held by ${pointedAt.joinToString(", ")}: on screen before the step and reading the same, so a replay would pass had the step " +
+        "done nothing. Give what the step opens or changes a testTag of its own."
 
 internal fun PointedElement.asStateEvidence(): StateEvidence? =
     state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX), item = item) }

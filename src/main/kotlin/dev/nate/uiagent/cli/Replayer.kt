@@ -25,16 +25,17 @@ class Replayer(
 
     fun replayStep(step: TraceStep): StepReplay {
         val coordUpdates = mutableMapOf<Int, Point>()
+        val screenBeforeItActed = if (step.actions.isEmpty()) null else controller.currentElements
         step.actions.forEachIndexed { i, action ->
             val broken = replayAction(i, action, coordUpdates)
             if (broken != null) return StepReplay(broken, coordUpdates)
         }
 
-        var missing = missingEvidence(step)
+        var missing = missingEvidence(step, screenBeforeItActed)
         if (missing.isNotEmpty()) {
             log("  evidence not on the fast frame (${missing.joinToString(", ")}) — waiting for it…")
-            controller.waitUntil { missingEvidence(step).isEmpty() }
-            missing = missingEvidence(step)
+            controller.waitUntil { missingEvidence(step, screenBeforeItActed).isEmpty() }
+            missing = missingEvidence(step, screenBeforeItActed)
         }
         if (missing.isNotEmpty()) {
             return StepReplay(Broken(null, "evidence not on screen: ${missing.joinToString(", ")}"), coordUpdates, missing)
@@ -42,21 +43,23 @@ class Replayer(
         return StepReplay(null, coordUpdates)
     }
 
-    private fun missingEvidence(step: TraceStep): List<String> {
+    private fun missingEvidence(step: TraceStep, screenBeforeItActed: List<LogicalElement>?): List<String> {
         val screen = controller.currentElements
         val pointedAtWhole = step.pointedAt.filter { it.state == null }.groupBy { it.ref }
         fun notWhereItWas(name: String): List<String> {
             val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
-            return pointed.mapNotNull { whatIsMissingOf(it, screen) }
+            return pointed.mapNotNull { whatIsMissingOf(it, screen, screenBeforeItActed) }
         }
         return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
     }
 
-    private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>): String? {
+    private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>, screenBeforeItActed: List<LogicalElement>?): String? {
         val thereNow = whereToLook(pointed.item, screen)?.filter { it.matchesExact(pointed.ref) }.orEmpty()
         val heldSomethingWhenRecorded = pointed.inside > 0
+        val readsAsBeforeTheStep =
+            pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
         return when {
-            thereNow.isEmpty() -> pointed.whereItIs
+            thereNow.isEmpty() || readsAsBeforeTheStep -> pointed.heldAs
             heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
             else -> null
         }

@@ -3,6 +3,7 @@ package dev.nate.uiagent.cli
 import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.arr
+import dev.nate.uiagent.bool
 import dev.nate.uiagent.json
 import dev.nate.uiagent.obj
 import dev.nate.uiagent.prettyJson
@@ -49,12 +50,24 @@ data class InItem(val id: String, val nth: Int) {
 }
 
 internal fun heldBy(evidence: List<String>, states: List<StateEvidence>, pointedAt: List<PointedElement>): List<String> {
-    val whereThePointedAre = pointedAt.filter { it.state == null }.groupBy({ it.ref }, { it.whereItIs })
+    val whereThePointedAre = pointedAt.filter { it.state == null }.groupBy({ it.ref }, { it.heldAs })
     return (evidence.flatMap { whereThePointedAre[it] ?: listOf(it) } + states.map { it.whereItIs }).distinct()
 }
 
-data class PointedElement(val ref: String, val bounds: Bounds? = null, val inside: Int = 0, val state: String? = null, val item: InItem? = null) {
+data class PointedElement(
+    val ref: String,
+    val bounds: Bounds? = null,
+    val inside: Int = 0,
+    val state: String? = null,
+    val item: InItem? = null,
+    val changedByTheStep: Boolean = false,
+) {
     val whereItIs: String get() = item?.holding(ref) ?: ref
+    val heldAs: String get() = if (changedByTheStep) "$CHANGE_OF $whereItIs" else whereItIs
+
+    companion object {
+        const val CHANGE_OF = "a change of"
+    }
 }
 
 data class StateEvidence(val ref: String, val state: String, val on: Boolean = true, val item: InItem? = null) {
@@ -85,6 +98,7 @@ object TraceJson {
 
     private val STATE_EVIDENCE_KEYS = listOf("states" to true, "off" to false)
     private const val IN_ITEM = "in"
+    private const val CHANGED_BY_THE_STEP = "changed"
     private const val WHOLE_LABEL = "wholeLabel"
     private val TOOLS_RECORDED_WITH_THE_ELEMENTS_LABEL = setOf(TraceTool.TAP, TraceTool.TYPE)
 
@@ -129,6 +143,7 @@ object TraceJson {
         b.item?.let { put(IN_ITEM, itemJson(it)) }
         b.bounds?.let { put("bounds", it.cornersJson()) }
         if (b.inside > 0) put("inside", b.inside)
+        if (b.changedByTheStep) put(CHANGED_BY_THE_STEP, true)
     }
 
     private fun stateEvidenceJson(e: StateEvidence): JsonObject = buildJsonObject {
@@ -206,7 +221,7 @@ object TraceJson {
 
     private fun parseBecause(o: JsonObject): PointedElement? {
         val ref = o.str("ref") ?: return null
-        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o))
+        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o), o.bool(CHANGED_BY_THE_STEP) == true)
     }
 
     private fun parseAction(o: JsonObject): TraceAction = TraceAction(
