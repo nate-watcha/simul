@@ -279,7 +279,7 @@ scenario's steps start with what is done on that screen, and the video starts fr
 to fix, and when it breaks there is one failure. That screen's scenarios do not run and the report says so.
 
 - A scenario seen from another account writes only `appState` in `setup`. It comes in the same way as that account.
-- A scenario that has to start from another address writes its own `deeplink` as before. That scenario does not go through this way in.
+- A scenario that has to start from another address writes its own `deeplink`. That scenario does not go through this way in.
 - For a scenario in another directory (a bundle for an issue, say) to start this way, write `entry: screen` in `setup`.
 - `_entry.md` has steps only. No sections, `values` or `states`. It has to be recorded first, and a recording (`--mode llm`) runs this file
   first when needed.

@@ -17,15 +17,15 @@ setup:
 - `clearData: true` does only the pm clear, with no snapshot. It guarantees the guest (fresh install) state.
 - Every scenario runs in a declared state: it declares `appState:` or `clearData: true`, or comes in by an `_entry.md` that does. Without
   one the result depends on the state the device happens to be in.
-- Let the name and the tags show what is assumed: `guest-library-login-prompt`, `tags: [member]`.
+- Let the tags show what is assumed (`tags: [member]`), and the name too when the state is what the scenario is about (`Empty account`).
 - Which account a state is goes in config.yaml `states:` as one short line. [config.md](config.md).
 - Restoring a snapshot assumes a debuggable build (`run-as`). In an app whose tokens are encrypted with the Keystore the restore breaks, so
   use a logged-in AVD snapshot instead.
 - A snapshot tar holds the test account's tokens. Whether to commit it is decided by the team's security rules, and when it expires do
   `state save` again.
 - What a snapshot puts back is **the app's data only**. The account's server data, such as follows, blocks and profile values, stays as the
-  run before left it. A value that is saved goes under `values`, and a state that is turned on and off is written both ways as sections with
-  the body's `setup:` block bringing about the starting state ([writing.md](writing.md) "Values that must differ every run", [screens.md](screens.md) "One flow in one file").
+  run before left it. How a scenario that changes it is written: [writing.md](writing.md), "Values that must differ every run", and
+  [screens.md](screens.md), "One flow in one file".
 
 ## Several states in one file: `states:`
 

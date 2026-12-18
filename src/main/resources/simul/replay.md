@@ -31,7 +31,8 @@ stops the video with the element outlined: what is drawn there is what a replay 
 **Evidence is only as good as the app's ids.** A resourceId (a Compose `testTag`, a view id) names a view whatever it shows, so evidence
 written down as an id says which view the step brought and holds on another day's data: a rating with no id of its own becomes the id
 of the cell it is in, or of the list. Without an id the evidence is words as they read (a count, a title), and a replay breaks on the
-day they read otherwise; for an element with no name it is nothing. Putting testTags in the app is part of writing the scenario, not something to ask for afterwards.
+day they read otherwise; for an element with no name it is nothing. Putting testTags in the app is part of writing the scenario, not
+something to ask for afterwards.
 
 When writing, it follows that:
 
@@ -67,20 +68,13 @@ Such a check checked nothing: write it as something the screen shows, or take it
 
 **Read what a scenario that passed is held by.** Under `why:` the recording prints the evidence of each step (`step 3 held by: …`), and
 the HTML report shows the same as chips under the step. For each step ask two things: would it still be there had the step done nothing,
-and will it still read the same next month. `held by: nothing`, a text that is content (`4개`), an id that is the whole screen
+and will it still read the same next month. `held by: nothing`, a text that is content (`4 items`), an id that is the whole screen
 (`recyclerView`) or was there before the step: put a testTag on the view the step opens or changes (the sheet, the list, the section),
 build, record again and read the evidence again. A tag is named for the view (`filter_sheet`, not the scenario), and every cell of a list
 gets the same one; what is each a thing of its own (the tabs of a tab row) gets a tag of its own. A state held by an id that several
 share with no row around each cannot say which of them: the recording says so under the step
 (`text1=selected does not say which: 3 on screen share the id text1 …`), and the tags are what to fix. When everything is done, report
 together which element got which tag.
-
-**When writing several, get one of each kind through the replay first.** Scenarios of the same shape (switching tabs, scrolling to find,
-typing then saving, going in and coming back) break for the same reason. Writing all of them and running them at once shows the same failure
-as many times as there are.
-
-**Only the scenarios written or changed are run.** Do not run all the scenarios on your own. It takes long, so even when you want to check
-everything while wrapping up, or changed the app and worry about other scenarios, ask first whether to run them.
 
 When it fails, look in `<dir>` (`build/reports/simul/runs/mobile/<name>-<stamp>/`; a TV scenario's is under `runs/tv/`):
 
@@ -95,12 +89,12 @@ A `reason` that says `the app crashed: …` or `the app stopped responding (ANR)
 log when the step failed. The exception and the frame that threw it are in the reason, the stack under it in the run's output (`crash:`
 lines) and in that step's `crash`. The scenario stays as it is; the app is what to fix.
 
-What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
-the step. If it was written as the scenario and the app behaved differently, the scenario is not rewritten to what the app does to get it
-to pass.
+Which of the three it is to fix shows here: a label or an anchor that was wrong is the scenario's, and a step that held several actions,
+where the model wandered, is split. When it was written as the scenario and the app behaved differently, the scenario is not rewritten
+to what the app does to get it to pass.
 
 When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: a quoted
-anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it
-with the report path.
+anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem.
+Do not get it to pass by removing the step or making a way round: report it with the report path.
 
 The HTML report to show people is `simul report <file>`; to run by hand or to make a state snapshot, `simul` (the TUI).
