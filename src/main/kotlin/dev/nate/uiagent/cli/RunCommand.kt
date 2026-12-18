@@ -384,7 +384,8 @@ internal fun executeScenario(
             problem = { llm.keyProblem() }, thinking = llm.thinking)
         val recorder = if (video) ScreenRecorder(serial = ops.serial) else null
         val videoStandsInForStepFrames = video && mode == RunMode.REPLAY
-        val checksRestoreAfterProcessDeath = SimulProject.isEntry(md) && config.processDeath
+        val isTheWayInOfAScreen = SimulProject.isEntry(md) && !project.isATabOfItsScreen(md)
+        val checksRestoreAfterProcessDeath = isTheWayInOfAScreen && config.processDeath
         var restoreRecorder: ScreenRecorder? = null
         fun stopRecordingTheSteps() {
             if (recorder == null || recording != null) return
