@@ -35,8 +35,9 @@ day they read otherwise; for an element with no name it is nothing. Putting test
 
 When writing, it follows that:
 
-- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. Text that changes every
-  time put in quotes passes the recording and breaks only the replay.
+- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. A list that had rows
+  in the recording has to have something in it in a replay, whichever rows and however many: an empty list is `something in list` not on
+  screen. Text that changes every time put in quotes passes the recording and breaks only the replay.
 - The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
   tapped element again by its id first, and by the label it had in the recording when it has none. That label has to be all the
   element reads: a recorded `Follow` is not found in a button that now reads `Unfollow`, and the step breaks there instead of tapping

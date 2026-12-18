@@ -23,6 +23,33 @@ class ReplayerTest {
     private fun tapStep(target: TraceTarget, evidence: List<String> = emptyList()) =
         TraceStep("Tap", listOf(TraceAction("tap", target = target)), evidence = evidence)
 
+    private val title = el("왓챠피디아 컬렉션", resourceId = "toolbarTitle", kind = "label", center = Point(250, 104))
+    private val list = el(resourceId = "list", interactions = listOf("scrollable"), center = Point(360, 641))
+    private fun row(name: String, y: Int) = el(name, resourceId = "award_item", interactions = listOf("clickable"), center = Point(360, y), parentId = 1)
+    private val theListIsShown = TraceStep(
+        "컬렉션 목록이 보이는지 확인한다", emptyList(), evidence = listOf("toolbarTitle", "list"),
+        pointedAt = listOf(PointedElement("toolbarTitle"), PointedElement("list", inside = 18)),
+    )
+
+    @Test
+    fun `what a step was held by held something when it was recorded - it is not there while it holds nothing`() {
+        val withOtherRowsThanRecorded = layout(title, list, row("칸영화제 황금종려상 수상작", 236))
+        val empty = layout(title, list)
+
+        assertNull(replay(FakeDevice(withOtherRowsThanRecorded), theListIsShown).broken, "how many, and which, is not asked")
+        val replayed = replay(FakeDevice(empty), theListIsShown)
+        assertEquals(listOf("something in list"), replayed.missing)
+        assertEquals("evidence not on screen: something in list", replayed.broken?.why)
+    }
+
+    @Test
+    fun `what was recorded holding nothing is there when it is there, and a trace that does not say what it held is read as before`() {
+        val empty = layout(title, list)
+
+        assertNull(replay(FakeDevice(empty), theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle"), PointedElement("list")))).broken)
+        assertNull(replay(FakeDevice(empty), theListIsShown.copy(pointedAt = emptyList())).broken)
+    }
+
     @Test
     fun `replays a tap by label and passes on evidence`() {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
