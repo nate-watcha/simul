@@ -18,8 +18,6 @@ setup:
 - Every scenario runs in a declared state: it declares `appState:` or `clearData: true`, or comes in by an `_entry.md` that does. Without
   one the result depends on the state the device happens to be in.
 - Let the name and the tags show what is assumed: `guest-library-login-prompt`, `tags: [member]`.
-- When no snapshot holds the state a scenario needs, ask the user before writing it (SKILL.md, "What is asked first"): an account is
-  made and signed in to by a person.
 - Which account a state is goes in config.yaml `states:` as one short line. [config.md](config.md).
 - Restoring a snapshot assumes a debuggable build (`run-as`). In an app whose tokens are encrypted with the Keystore the restore breaks, so
   use a logged-in AVD snapshot instead.
@@ -66,11 +64,9 @@ setup:
 
 - **The way in is an address, then controls that are always on the screen.** An `_entry.md` opens the screen by its deeplink and checks
   the arrival, or opens the nearest screen that has one and taps in from there (the profile's address, then "Edit profile").
-- **When the way there is unclear and the app has no deeplink for the screen, ask the user before writing its scenarios.** Unclear is a
-  way in that has to look for the screen: open the app, scroll home's feed down to a section, tap its title. Say what the way in would be
-  and give the choices to pick from: add a deeplink for the screen in the app, walk that way, or start from somewhere the user names. A
-  deeplink is a change to the app and a way into it from outside, so whether to add one is the user's to say. When one is added, the walk
-  it replaces is a scenario of the screen it starts on, written once there with this screen's `@screen`.
+- **A way in that has to look for the screen is unclear**: open the app, scroll home's feed down to a section, tap its title. With no
+  deeplink in the app for that screen, which way in it gets is the user's to say. When a deeplink is added, the walk it replaces is a
+  scenario of the screen it starts on, written once there with this screen's `@screen`.
 - **In by launch** is for what is reached from where the app opens by a control that is always there (a bottom tab), and for a scenario
   about opening the app itself.
 - Before using a deeplink, check by hand once that it really reaches the destination. Gates on the way, like login or profile selection, do

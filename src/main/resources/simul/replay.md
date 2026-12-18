@@ -96,8 +96,8 @@ log when the step failed. The exception and the frame that threw it are in the r
 lines) and in that step's `crash`. The scenario stays as it is; the app is what to fix.
 
 What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
-the step. If it was written as the scenario and the app behaved differently, it is the app or the expectation: ask the user which
-(SKILL.md, "What is asked first"), and do not rewrite the scenario to what the app does to get it to pass.
+the step. If it was written as the scenario and the app behaved differently, the scenario is not rewritten to what the app does to get it
+to pass.
 
 When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: a quoted
 anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it

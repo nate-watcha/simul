@@ -65,25 +65,28 @@ What is not written:
 
 ## Order of work
 
-1. See where and how the screen is already written: `simul list`, the screen's directory, its `_screen.md` and `_entry.md`. Do not write a
-   scenario that overlaps one that exists.
-2. Decide what to write (the section above), and ask what is the user's to say before writing it ("What is asked first" below).
-3. Read [writing.md](references/writing.md) and write. When the flow is split into sections or reaches across screens, read
+1. Get to know the screen: where and how it is already written (`simul list`, the screen's directory, its `_screen.md` and
+   `_entry.md`), its code, and the screen itself on the device. Do not write a scenario that overlaps one that exists.
+2. Decide what to write (the section above).
+3. Ask the user what is theirs to say ("What is asked first" below).
+4. Read [writing.md](references/writing.md) and write. When the flow is split into sections or reaches across screens, read
    [screens.md](references/screens.md) too.
-4. Record and replay with `simul run <file> --mode both`. When writing several, get one of each kind through the replay first.
-5. When it passes, read what each step is held by. Where that is poor, put a testTag in the app and record again
+5. Record and replay with `simul run <file> --mode both`. When writing several, get one of each kind through the replay first.
+6. When it passes, read what each step is held by. Where that is poor, put a testTag in the app and record again
    ([replay.md](references/replay.md)).
-6. When it fails, what to fix is one of three: the scenario, a step to split, or the app. If it was written as the scenario and the app
-   behaved differently, ask which of the two is wrong. A scenario is never rewritten to what the app does to get it to pass.
-7. Go through "Checks after writing" below.
+7. When it fails, what to fix is one of three: the scenario, a step to split, or the app. If it was written as the scenario and the app
+   behaved differently, the screen does not say whether the app or the expectation is wrong. Ask the user: the app is wrong and the
+   scenario stays, the expectation was wrong and is written as the app is meant to behave, or the app is fixed now. A scenario is never
+   rewritten to what the app does to get it to pass.
+8. Go through "Checks after writing" below.
 
 Only the scenarios written or changed are run. Running all of them takes long: ask first.
 
 ## What is asked first
 
-How a scenario is written follows from the rules here. What the app is meant to do, which accounts there are, what may be left on the
-server and what the team calls a screen are in no file: ask the user, with the reason in a line and the choices to pick from, before
-writing what hangs on the answer.
+How a scenario is written follows from the rules here. Which way into the app a screen gets, what the team calls it, which accounts
+there are and what may be left on the server are in no file. Ask the user once, before writing: every row below that applies, together,
+each with its reason in a line and the choices to pick from. When no row applies, nothing is asked.
 
 | When | Why it is the user's to say | Choices |
 |---|---|---|
@@ -91,7 +94,6 @@ writing what hangs on the answer.
 | A screen is written for the first time | Its directory is its name and its shape in the report, and what the team calls it is not in the code | Show the tree (name, parts, tabs, modes): as shown · another name · another shape |
 | The state a scenario needs has no snapshot: an empty account, one with comments, another user | An account is made and signed in to by a person | The user saves the snapshot · bring the state about with `ensure` / `by` on an account there is · leave that scenario out |
 | A step would leave what other users see or what cannot be taken back: a comment on someone's post, a block, a deletion | Which content and which accounts may be written to is known to the team only | Write to what the user names · write it and remove it in the same file · leave it out |
-| The app does something else than the scenario says | Whether the app or the expectation is wrong does not show on the screen | The app is wrong: the scenario stays, and say so · the expectation was wrong: write what the app is meant to do · fix the app now |
 
 ## What to read
 
@@ -117,6 +119,6 @@ writing what hangs on the answer.
 - Cover the steps and read only `name`, the description, and the section titles and descriptions in turn. Someone who does not know the
   screen can picture the behaviour, and nothing is said twice.
 - **Look at changes that stay on the server.** A state snapshot puts back the app's data only, and the account's server data stays as it
-  is. What other users would see, or what cannot be taken back, was asked about before it was written. A value that is entered and saved gets candidates under `values` ([writing.md](references/writing.md), "Values that must differ every run"). An action that turns
+  is. A value that is entered and saved gets candidates under `values` ([writing.md](references/writing.md), "Values that must differ every run"). An action that turns
   something on and off, like following or blocking, is written both ways as sections in one file, with the body's `setup:` block
   (`ensure` / `by`) bringing about the starting state ([screens.md](references/screens.md), "One flow in one file").
