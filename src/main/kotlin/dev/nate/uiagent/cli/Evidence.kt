@@ -62,6 +62,10 @@ internal fun itemHolding(element: LogicalElement, namedBy: String, screen: List<
     return InItem(id, sharing(id, screen).indexOfFirst { it.id == item.id })
 }
 
+internal const val SOMETHING_IN = "something in"
+
+internal fun holdsSomething(element: LogicalElement, screen: List<LogicalElement>): Boolean = screen.any { it.parentId == element.id }
+
 internal fun whereToLook(item: InItem?, screen: List<LogicalElement>): List<LogicalElement>? {
     if (item == null) return screen
     val theItem = sharing(item.id, screen).getOrNull(item.nth) ?: return null

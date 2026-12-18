@@ -47,9 +47,19 @@ class Replayer(
         val pointedAtWhole = step.pointedAt.filter { it.state == null }.groupBy { it.ref }
         fun notWhereItWas(name: String): List<String> {
             val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
-            return pointed.filterNot { whereToLook(it.item, screen)?.any { element -> element.matchesExact(name) } == true }.map { it.whereItIs }
+            return pointed.mapNotNull { whatIsMissingOf(it, screen) }
         }
         return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
+    }
+
+    private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>): String? {
+        val thereNow = whereToLook(pointed.item, screen)?.filter { it.matchesExact(pointed.ref) }.orEmpty()
+        val heldSomethingWhenRecorded = pointed.inside > 0
+        return when {
+            thereNow.isEmpty() -> pointed.whereItIs
+            heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
+            else -> null
+        }
     }
 
     private fun replayAction(index: Int, action: TraceAction, coordUpdates: MutableMap<Int, Point>): Broken? {
