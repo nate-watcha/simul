@@ -1,6 +1,6 @@
 ---
 name: simul-scenario
-description: Use when deciding what to cover with simul (natural-language Android UI test runner), when writing, changing or reviewing a scenario .md, or when running one and reading its result. Covers what simul is for, what is written and what is not, how recording, trace and replay work, the order of work, and the checks after writing. The detailed rules for writing, for the structure of screens and for the replay are in references/.
+description: Use when deciding what to cover with simul (natural-language Android UI test runner), when writing, changing or reviewing a scenario .md, or when running one and reading its result. Covers what simul is for, what is written and what is not, how recording, trace and replay work, the order of work, what is asked of the user first, and the checks after writing. The detailed rules for writing, for the structure of screens and for the replay are in references/.
 ---
 
 simul is Android UI testing written in natural language. A flow a user goes through in the app is written in words a person reads, and that
@@ -66,19 +66,32 @@ What is not written:
 ## Order of work
 
 1. See where and how the screen is already written: `simul list`, the screen's directory, its `_screen.md` and `_entry.md`. Do not write a
-   scenario that overlaps one that exists. A screen with no way in written, no deeplink in the app and no clear way to it: ask the user
-   how to come in before writing ([setup.md](references/setup.md), "The way in").
-2. Decide what to write (the section above).
+   scenario that overlaps one that exists.
+2. Decide what to write (the section above), and ask what is the user's to say before writing it ("What is asked first" below).
 3. Read [writing.md](references/writing.md) and write. When the flow is split into sections or reaches across screens, read
    [screens.md](references/screens.md) too.
 4. Record and replay with `simul run <file> --mode both`. When writing several, get one of each kind through the replay first.
 5. When it passes, read what each step is held by. Where that is poor, put a testTag in the app and record again
    ([replay.md](references/replay.md)).
 6. When it fails, what to fix is one of three: the scenario, a step to split, or the app. If it was written as the scenario and the app
-   behaved differently, it is the app, and the scenario stays as it is.
+   behaved differently, ask which of the two is wrong. A scenario is never rewritten to what the app does to get it to pass.
 7. Go through "Checks after writing" below.
 
 Only the scenarios written or changed are run. Running all of them takes long: ask first.
+
+## What is asked first
+
+How a scenario is written follows from the rules here. What the app is meant to do, which accounts there are, what may be left on the
+server and what the team calls a screen are in no file: ask the user, with the reason in a line and the choices to pick from, before
+writing what hangs on the answer.
+
+| When | Why it is the user's to say | Choices |
+|---|---|---|
+| The way to the screen is unclear and the app has no deeplink for it ([setup.md](references/setup.md), "The way in") | A deeplink is a change to the app and a way into it from outside | Add a deeplink in the app · walk that way · start from somewhere the user names |
+| A screen is written for the first time | Its directory is its name and its shape in the report, and what the team calls it is not in the code | Show the tree (name, parts, tabs, modes): as shown · another name · another shape |
+| The state a scenario needs has no snapshot: an empty account, one with comments, another user | An account is made and signed in to by a person | The user saves the snapshot · bring the state about with `ensure` / `by` on an account there is · leave that scenario out |
+| A step would leave what other users see or what cannot be taken back: a comment on someone's post, a block, a deletion | Which content and which accounts may be written to is known to the team only | Write to what the user names · write it and remove it in the same file · leave it out |
+| The app does something else than the scenario says | Whether the app or the expectation is wrong does not show on the screen | The app is wrong: the scenario stays, and say so · the expectation was wrong: write what the app is meant to do · fix the app now |
 
 ## What to read
 
@@ -104,6 +117,6 @@ Only the scenarios written or changed are run. Running all of them takes long: a
 - Cover the steps and read only `name`, the description, and the section titles and descriptions in turn. Someone who does not know the
   screen can picture the behaviour, and nothing is said twice.
 - **Look at changes that stay on the server.** A state snapshot puts back the app's data only, and the account's server data stays as it
-  is. A value that is entered and saved gets candidates under `values` ([writing.md](references/writing.md), "Values that must differ every run"). An action that turns
+  is. What other users would see, or what cannot be taken back, was asked about before it was written. A value that is entered and saved gets candidates under `values` ([writing.md](references/writing.md), "Values that must differ every run"). An action that turns
   something on and off, like following or blocking, is written both ways as sections in one file, with the body's `setup:` block
   (`ensure` / `by`) bringing about the starting state ([screens.md](references/screens.md), "One flow in one file").

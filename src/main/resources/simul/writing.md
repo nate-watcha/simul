@@ -33,7 +33,8 @@ What it cannot do (do not write these as steps):
 
 `<module>/src/simulTest/<group>/<name>.md`. One file = one state + one flow. The group directory is one screen, and its
 name appears in the report as the screen's name as it is. Name it what the team calls that screen (`Profile`, `Edit profile`). Spaces and
-non-ASCII names are fine.
+non-ASCII names are fine. The code's name for a screen is often not the team's: before a screen is first written, show the user the name
+and the tree and ask (SKILL.md, "What is asked first").
 
 A screen's directory is beside the screen's code: under `src/simulTest/` of the Gradle module that has it
 (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across screens, a bundle for an issue — goes in the app

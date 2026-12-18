@@ -18,6 +18,8 @@ setup:
 - Every scenario runs in a declared state: it declares `appState:` or `clearData: true`, or comes in by an `_entry.md` that does. Without
   one the result depends on the state the device happens to be in.
 - Let the name and the tags show what is assumed: `guest-library-login-prompt`, `tags: [member]`.
+- When no snapshot holds the state a scenario needs, ask the user before writing it (SKILL.md, "What is asked first"): an account is
+  made and signed in to by a person.
 - Which account a state is goes in config.yaml `states:` as one short line. [config.md](config.md).
 - Restoring a snapshot assumes a debuggable build (`run-as`). In an app whose tokens are encrypted with the Keystore the restore breaks, so
   use a logged-in AVD snapshot instead.
