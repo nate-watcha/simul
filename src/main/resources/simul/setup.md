@@ -17,15 +17,15 @@ setup:
 - `clearData: true` does only the pm clear, with no snapshot. It guarantees the guest (fresh install) state.
 - Every scenario runs in a declared state: it declares `appState:` or `clearData: true`, or comes in by an `_entry.md` that does. Without
   one the result depends on the state the device happens to be in.
-- Let the name and the tags show what is assumed: `guest-library-login-prompt`, `tags: [member]`.
+- Let the tags show what is assumed (`tags: [member]`), and the name too when the state is what the scenario is about (`Empty account`).
 - Which account a state is goes in config.yaml `states:` as one short line. [config.md](config.md).
 - Restoring a snapshot assumes a debuggable build (`run-as`). In an app whose tokens are encrypted with the Keystore the restore breaks, so
   use a logged-in AVD snapshot instead.
 - A snapshot tar holds the test account's tokens. Whether to commit it is decided by the team's security rules, and when it expires do
   `state save` again.
 - What a snapshot puts back is **the app's data only**. The account's server data, such as follows, blocks and profile values, stays as the
-  run before left it. A value that is saved goes under `values`, and a state that is turned on and off is written both ways as sections with
-  the body's `setup:` block bringing about the starting state ([writing.md](writing.md) "Values that must differ every run", [screens.md](screens.md) "One flow in one file").
+  run before left it. How a scenario that changes it is written: [writing.md](writing.md), "Values that must differ every run", and
+  [screens.md](screens.md), "One flow in one file".
 
 ## Several states in one file: `states:`
 
@@ -62,9 +62,13 @@ setup:
   # deeplink: example://settings/coupons  # in by deeplink
 ```
 
-- **In by launch**: most journeys start with opening the app, and "can that screen be reached" is part of the journey.
-- **In by deeplink**: only for a journey users really enter by a push or a shared link, or to go on with a long journey from a point an
-  earlier scenario already guarantees. Do not use it to enumerate a screen's features.
+- **The way in is an address, then controls that are always on the screen.** An `_entry.md` opens the screen by its deeplink and checks
+  the arrival, or opens the nearest screen that has one and taps in from there (the profile's address, then "Edit profile").
+- **A way in that has to look for the screen is unclear**: open the app, scroll home's feed down to a section, tap its title. With no
+  deeplink in the app for that screen, which way in it gets is the user's to say. When a deeplink is added, the walk it replaces is a
+  scenario of the screen it starts on, written once there with this screen's `@screen`.
+- **In by launch** is for what is reached from where the app opens by a control that is always there (a bottom tab), and for a scenario
+  about opening the app itself.
 - Before using a deeplink, check by hand once that it really reaches the destination. Gates on the way, like login or profile selection, do
   swallow the destination in practice.
 - The first step starts after the destination activity has called `reportFullyDrawn()` (the runner waits for `Fully drawn` in logcat, so as

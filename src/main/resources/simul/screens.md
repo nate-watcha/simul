@@ -257,7 +257,8 @@ a few places, it is modes; if only the names are alike and what they do differs,
 Screens do not stand alone. Each has a way in, and what is changed on one shows on another. These relations are written in three ways.
 
 **`_entry.md`: the way in to that screen.** It is written once, in the screen's directory. `setup` opens the app, and the steps from there to
-the screen follow. If the address opens that screen directly, one step checking the arrival is enough.
+the screen follow. If the address opens that screen directly, one step checking the arrival is enough. How to choose the way in is in
+[setup.md](setup.md), "The way in".
 
 ```markdown
 ---
@@ -278,7 +279,7 @@ scenario's steps start with what is done on that screen, and the video starts fr
 to fix, and when it breaks there is one failure. That screen's scenarios do not run and the report says so.
 
 - A scenario seen from another account writes only `appState` in `setup`. It comes in the same way as that account.
-- A scenario that has to start from another address writes its own `deeplink` as before. That scenario does not go through this way in.
+- A scenario that has to start from another address writes its own `deeplink`. That scenario does not go through this way in.
 - For a scenario in another directory (a bundle for an issue, say) to start this way, write `entry: screen` in `setup`.
 - `_entry.md` has steps only. No sections, `values` or `states`. It has to be recorded first, and a recording (`--mode llm`) runs this file
   first when needed.
