@@ -50,7 +50,7 @@ simul report $V/record.json $V/run.json --title "simul nightly $(date +%F)" --li
 # for test reporters
 simul report $V/record.json $V/run.json --format junit --out $V/junit.xml
 
-# the gate: a regression, a flaky trace or a crash exits 1
+# the gate: a regression, a flaky trace, a crash or a screen not restored after a kill exits 1
 simul report $V/record.json $V/run.json --check >/dev/null
 ```
 
@@ -315,9 +315,11 @@ looked at the screen stops on the frame it read, with what it was held by outlin
 the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
 reopened — what was expected and what was there when it was not — beside its own recording (`restore.mp4`: the
 kill and the return; the way in's `replay.mp4` ends where its steps do). `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app
-did not return to the front), which says nothing about the app. The check is the screen's and not the way in's: it
-does not hold back the scenarios that start there, and it is not in `run.json`, the `md` and `junit` summaries or
-the exit code. `processDeath: false` in config.yaml leaves it out.
+did not return to the front), which says nothing about the app and fails nothing. The check is the screen's and not
+the way in's: it does not hold back the scenarios that start there, and the way in is still told as passed. A screen
+that did not come back fails the run all the same: it is in `run.json` (`restore` of its way in), the `md` and
+`junit` summaries name it as not restored, and `simul run`, `simul report` and `--check` exit `1`.
+`processDeath: false` in config.yaml leaves it out.
 
 A report of one scenario, of a feature branch or of the nightly run has the same structure; only the number of
 screens in it differs.

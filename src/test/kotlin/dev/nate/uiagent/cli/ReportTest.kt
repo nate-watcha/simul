@@ -125,6 +125,50 @@ class ReportTest {
         assertEquals(2, reportCommand(listOf("nav/a.md", "r/record.json"), dir), "scenario files and summaries never mix")
     }
 
+    private val notOnScreen = "the screen did not come back: award_item not on screen"
+
+    private fun wayInThatDidNotComeBack() = outcome("awards/_entry.md", "PASSED").copy(restore = RestoreOutcome("FAILED", notOnScreen))
+
+    @Test
+    fun `a screen that did not come back after a kill fails the run, and its way in is still told as passed`() {
+        val replayed = summary("replay", "replay", wayInThatDidNotComeBack(), outcome("awards/scroll.md", "PASSED"))
+        val report = PipelineReport.build("t", listOf(replayed))
+
+        assertEquals(listOf(VerdictKind.NOT_RESTORED, VerdictKind.PASS), report.rows.map { it.verdict })
+        assertEquals(Severity.FAIL, report.overall)
+        val md = renderMarkdown(report)
+        assertTrue("| `awards/_entry.md` | ✅ 12s · ❌ not restored | ❌ not restored after a kill |" in md, md)
+        assertTrue("- **replay** after a kill — $notOnScreen" in md, md)
+        val xml = renderJunit(report)
+        assertTrue("""tests="2" failures="1"""" in xml, xml)
+        assertTrue("<failure message=\"after a kill — $notOnScreen\"" in xml, xml)
+    }
+
+    @Test
+    fun `whether a screen came back is kept in run json, so the gate over it fails - a check that was not tried does not`() {
+        val dir = tempDir()
+        RunSummaryJson.write(summary("replay", "replay", wayInThatDidNotComeBack()), File(dir, "run.json"))
+
+        assertEquals(RestoreOutcome("FAILED", notOnScreen), RunSummaryJson.read(File(dir, "run.json")).scenarios.single().restore)
+        assertEquals(1, reportCommand(listOf("run.json", "--check", "--out", "o.md"), dir))
+
+        val notTried = outcome("awards/_entry.md", "PASSED").copy(restore = RestoreOutcome("NOT_TRIED", "the app could not be killed"))
+        RunSummaryJson.write(summary("replay", "replay", notTried), File(dir, "run.json"))
+        assertEquals(0, reportCommand(listOf("run.json", "--check", "--out", "o.md"), dir))
+
+        RunSummaryJson.write(summary("record", "llm", outcome("awards/_entry.md", "PASSED", mode = "llm", traceUpdated = true)), File(dir, "r.json"))
+        RunSummaryJson.write(summary("verify", "replay", wayInThatDidNotComeBack()), File(dir, "v.json"))
+        assertEquals(1, reportCommand(listOf("r.json", "v.json", "--check", "--out", "o.md"), dir), "recorded and replayed, and not restored")
+    }
+
+    @Test
+    fun `the lines after a run name the screens that did not come back`() {
+        val lines = recap(listOf(wayInThatDidNotComeBack(), outcome("awards/scroll.md", "PASSED")))
+
+        assertTrue("── 2/2 passed, 1 screen not restored after a kill ──" in lines, lines.joinToString("\n"))
+        assertTrue("NOT RESTORED awards/_entry.md — $notOnScreen" in lines, lines.joinToString("\n"))
+    }
+
     @Test
     fun `--check passes when every scenario is stable and fails on a flaky fresh trace`() {
         val dir = tempDir()

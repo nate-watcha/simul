@@ -315,6 +315,8 @@ class DevicePoolTest {
         assertTrue(skipped.asVerificationOfRecording().failsTheBatch, "the recording was not verified")
         assertTrue(BatchResult(outcomeWithout(p, md, scenario, "FAILED", ""), null).failsTheBatch)
         assertTrue(!BatchResult(outcomeWithout(p, md, scenario, "PASSED", ""), null).asVerificationOfRecording().failsTheBatch)
+        val wayInWhoseScreenDidNotComeBack = outcomeWithout(p, md, scenario, "PASSED", "").copy(restore = RestoreOutcome("FAILED", "list not on screen"))
+        assertTrue(BatchResult(wayInWhoseScreenDidNotComeBack, null).failsTheBatch)
     }
 
     @Test

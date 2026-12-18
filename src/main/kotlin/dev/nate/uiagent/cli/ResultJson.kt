@@ -24,6 +24,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 
+internal val RestoreReport.writtenStatus: String
+    get() = if (status == StepStatus.UNVERIFIABLE) ResultJson.Restore.NOT_TRIED else status.name
+
 object ResultJson {
     const val FILE = "result.json"
 
@@ -147,7 +150,7 @@ object ResultJson {
 
     private fun restoreJson(restore: RestoreReport, runStartedAtMs: Long, dir: File): JsonObject = buildJsonObject {
         val clock = RunClock(runStartedAtMs, restore.video?.startedAtMs)
-        put("status", if (restore.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else restore.status.name)
+        put("status", restore.writtenStatus)
         restore.reason?.let { put("reason", it) }
         if (restore.back == WayBack.TASK) put("back", Restore.BACK_BY_TASK)
         put("started_ms", restore.startedMs)

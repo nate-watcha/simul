@@ -273,7 +273,13 @@ private fun batchTimeLine(wallMs: Long, results: List<ScenarioRunResult>, device
 private fun passedLine(outcomes: List<ScenarioOutcome>): String {
     val unverifiable = outcomes.sumOf { it.unverifiableSteps }
     return "(${outcomes.count { it.passed }}/${outcomes.size} passed" +
-        (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") + ")"
+        (if (unverifiable > 0) ", $unverifiable step${if (unverifiable == 1) "" else "s"} unverifiable" else "") +
+        notRestored(outcomes) + ")"
+}
+
+private fun notRestored(outcomes: List<ScenarioOutcome>): String {
+    val screens = outcomes.count { it.screenDidNotComeBack }
+    return if (screens == 0) "" else ", $screens screen${if (screens == 1) "" else "s"} not restored after a kill"
 }
 
 private fun RunSummary.asWrittenIn(tree: SimulProject): RunSummary = copy(scenarios = scenarios.map { it.copy(path = tree.inThisTree(it.path)) })
@@ -317,13 +323,17 @@ internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenari
     return (entriesToRecordFirst + targets).sortedBy { (md, _) -> !SimulProject.isEntry(md) }
 }
 
-private fun recap(outcomes: List<ScenarioOutcome>): List<String> = buildList {
+internal fun recap(outcomes: List<ScenarioOutcome>): List<String> = buildList {
     add("")
-    add("── ${outcomes.count { it.passed }}/${outcomes.size} passed ──")
+    add("── ${outcomes.count { it.passed }}/${outcomes.size} passed${notRestored(outcomes)} ──")
     for (o in outcomes.filterNot { it.passed }) {
         val where = o.failedStep?.let { " step ${it.index}: ${it.text}" } ?: ""
         val why = (o.failedStep?.reason ?: o.reason)?.let { " — $it" } ?: ""
         add("${o.status} ${o.path}${o.mode?.let { " [$it]" } ?: ""}$where$why")
+        o.reportDir?.let { add("  $it") }
+    }
+    for (o in outcomes.filter { it.screenDidNotComeBack }) {
+        add("NOT RESTORED ${o.path}${o.restore?.reason?.let { " — $it" } ?: ""}")
         o.reportDir?.let { add("  $it") }
     }
 }
@@ -403,7 +413,8 @@ internal fun executeScenario(
         }
     }
 
-    log("${result.status}: ${scenario.name}  (${result.durationMs}ms, report: ${reportDir.path})")
+    val notRestored = if (result.restore?.status == StepStatus.FAILED) ", not restored after a kill" else ""
+    log("${result.status}$notRestored: ${scenario.name}  (${result.durationMs}ms, report: ${reportDir.path})")
     result.llm?.let { log("  ${it.summary(totalMs = result.durationMs)}") }
 
     if (video) {
