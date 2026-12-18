@@ -66,7 +66,8 @@ What is not written:
 ## Order of work
 
 1. See where and how the screen is already written: `simul list`, the screen's directory, its `_screen.md` and `_entry.md`. Do not write a
-   scenario that overlaps one that exists.
+   scenario that overlaps one that exists. A screen with no way in written, no deeplink in the app and no clear way to it: ask the user
+   how to come in before writing ([setup.md](references/setup.md), "The way in").
 2. Decide what to write (the section above).
 3. Read [writing.md](references/writing.md) and write. When the flow is split into sections or reaches across screens, read
    [screens.md](references/screens.md) too.

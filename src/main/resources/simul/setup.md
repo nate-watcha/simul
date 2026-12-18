@@ -62,14 +62,13 @@ setup:
   # deeplink: example://settings/coupons  # in by deeplink
 ```
 
-- **A screen that stands by itself is opened by its address.** If landing on it from a link would make sense (a title, a profile, a list
-  of collections), its `_entry.md` opens it by deeplink and checks the arrival. When the app has no address for it, add one in the app: a
-  link nobody is sent yet costs the user nothing, and adding it is part of writing the scenario, like a testTag. A way in that opens the
-  app and looks for the screen down a feed breaks on that day's feed, for a reason that is not this screen's.
-- **A screen that is a step of another starts from that one.** An edit screen, a sheet, a picker work on what the screen before them
-  holds, and nobody is sent to them: the way in is the address of the screen they open from, and the tap that opens them.
-- **How a screen is reached from elsewhere is a scenario of where it is reached from.** That the section title on home opens the list is
-  written once, in home's directory, with the list's `@screen`. It is not the way in of every scenario of the list.
+- **The way in is an address, then controls that are always on the screen.** An `_entry.md` opens the screen by its deeplink and checks
+  the arrival, or opens the nearest screen that has one and taps in from there (the profile's address, then "Edit profile").
+- **When the way there is unclear and the app has no deeplink for the screen, ask the user before writing its scenarios.** Unclear is a
+  way in that has to look for the screen: open the app, scroll home's feed down to a section, tap its title. Say what the way in would be
+  and give the choices to pick from: add a deeplink for the screen in the app, walk that way, or start from somewhere the user names. A
+  deeplink is a change to the app and a way into it from outside, so whether to add one is the user's to say. When one is added, the walk
+  it replaces is a scenario of the screen it starts on, written once there with this screen's `@screen`.
 - **In by launch** is for what is reached from where the app opens by a control that is always there (a bottom tab), and for a scenario
   about opening the app itself.
 - Before using a deeplink, check by hand once that it really reaches the destination. Gates on the way, like login or profile selection, do
