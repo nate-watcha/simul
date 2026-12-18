@@ -168,6 +168,8 @@ screen" and it follows the guide. In short:
   the recent apps (by its task, where a launcher's recent apps do not, and on a TV, which has none), and looks for what the way in's last step was held by. The report says, per screen, whether it
   came back. Nothing to write. A screen that does not come back fails the run: its way in is still told as passed and
   the scenarios after it run, and the run's summary, exit code and `--check` say the screen was not restored.
+  A tab is not checked: a directory named in its screen's row of tabs (`parts: [Header, [Home, Activity]]`) is a
+  place in that screen, and which tab was open is the screen's state, not whether the screen is back.
   `processDeath: false` in the config turns the check off.
 - **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
   the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across

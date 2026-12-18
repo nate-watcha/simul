@@ -294,6 +294,23 @@ class CliProjectTest {
     }
 
     @Test
+    fun `a tab is a place in its screen - a way in under a name in the screen's row of tabs is not a screen's, whichever mode it is of`() {
+        val root = makeProject()
+        val profile = File(root, "$scenarioTree/프로필")
+        profile.write("_screen.md", "---\nmodes: [본인, 타인]\nparts: [프로필 헤더, [홈, 활동]]\n---\n")
+        val ofTheScreen = profile.write("_entry@본인.md", entryMd("app://my", "\"프로필 수정\"이 보이는지 확인한다"))
+        val ofATab = profile.write("활동/_entry@타인.md", entryMd("app://users/1", "\"활동\" 탭을 누른다"))
+        profile.write("홈/empty.md", "---\nname: 빈 계정\n---\n1. 안내가 보이는지 확인한다\n")
+        val ofAPart = profile.write("프로필 헤더/_entry@본인.md", entryMd("app://my", "\"팔로워\"가 보이는지 확인한다"))
+        val ofAScreenOpenedFromIt = profile.write("프로필 수정/_entry@본인.md", entryMd("app://my", "\"프로필 수정\"을 누른다"))
+        val ofAScreenWithNoRowOfTabs = File(root, "$scenarioTree/검색").write("활동/_entry.md", entryMd("app://search", "\"활동\"을 누른다"))
+        val p = SimulProject(root)
+
+        assertTrue(p.isATabOfItsScreen(ofATab))
+        assertEquals(listOf(false, false, false, false), listOf(ofTheScreen, ofAPart, ofAScreenOpenedFromIt, ofAScreenWithNoRowOfTabs).map(p::isATabOfItsScreen))
+    }
+
+    @Test
     fun `screens nest as directories do - a part starts from the screen's way in, and the screen's own file says what it is made of`() {
         val root = makeProject()
         val my = File(root, "$scenarioTree/나의 왓챠")

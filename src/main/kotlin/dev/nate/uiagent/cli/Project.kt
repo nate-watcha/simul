@@ -201,6 +201,12 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
         return layout
     }
 
+    fun isATabOfItsScreen(md: File): Boolean {
+        val place = screenOf(md)
+        val screenItIsIn = place.substringBeforeLast('/', "").ifEmpty { return false }
+        return place.substringAfterLast('/') in layoutOf(screenItIsIn)?.tabs.orEmpty()
+    }
+
     fun layoutsFor(screen: String): Map<String, ScreenLayout> =
         screenAndAbove(screen).mapNotNull { at -> layoutOf(at)?.let { at to it } }.toMap()
 

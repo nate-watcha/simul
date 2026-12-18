@@ -311,7 +311,8 @@ kill — what other screens changed and this screen showed
 **`<screen>/<name>.html` — a scenario.** Its steps beside the video. Clicking a step plays it; a step that only
 looked at the screen stops on the frame it read, with what it was held by outlined.
 
-**`<screen>/_entry.restore.html` — the restore check.** Written when a way in was replayed as the scenario it is:
+**`<screen>/_entry.restore.html` — the restore check.** Written when a screen's way in was replayed as the scenario it is
+(a tab's way in is not checked — the tab is a place in its screen):
 the way in, the process kill (`am kill` in the background), and whether the screen was back when the app was
 reopened — what was expected and what was there when it was not — beside its own recording (`restore.mp4`: the
 kill and the return; the way in's `replay.mp4` ends where its steps do). `NOT_TRIED` means the device could not be asked (the process would not die in the background, the app

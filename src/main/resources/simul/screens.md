@@ -284,6 +284,7 @@ to fix, and when it breaks there is one failure. That screen's scenarios do not 
   first when needed.
 - The last step of `_entry.md` is also what says "this screen is back": after replaying a way in the runner kills the app in the
   background, reopens it, and looks for what that step was held by. End the way in on a check of something only this screen has.
+  A tab's `_entry.md` is not followed by the kill: a tab is a place in its screen, and the screen's own way in is what is checked.
 
 **`@screen`: this check is about that screen too.** In the description or a section description, write another screen's name (its directory
 name) after `@`. The name may contain spaces and text may follow it directly (`@Edit profile's link`). A screen that does not exist is reported
