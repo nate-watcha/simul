@@ -166,7 +166,10 @@ screen" and it follows the guide. In short:
 - **Every screen with a way in is checked to survive the app being killed.** When `_entry.md` is replayed, simul then
   sends the app to the background, kills its process as the system does for memory (`am kill`), brings it back from
   the recent apps (by its task, where a launcher's recent apps do not, and on a TV, which has none), and looks for what the way in's last step was held by. The report says, per screen, whether it
-  came back. Nothing to write; a screen that does not come back does not fail its way in or the scenarios after it.
+  came back. Nothing to write. A screen that does not come back fails the run: its way in is still told as passed and
+  the scenarios after it run, and the run's summary, exit code and `--check` say the screen was not restored.
+  A tab is not checked: a directory named in its screen's row of tabs (`parts: [Header, [Home, Activity]]`) is a
+  place in that screen, and which tab was open is the screen's state, not whether the screen is back.
   `processDeath: false` in the config turns the check off.
 - **Scenarios live beside the code.** A screen's directory is under `src/simulTest/` of the Gradle module that has
   the screen's code (`feature/profile/src/simulTest/Profile/…`). What belongs to no one module — a flow across
@@ -196,6 +199,7 @@ app: com.example.yourapp
 llm:
   url: http://localhost:8080     # OpenAI-compatible endpoint
   model: qwen                    # model name sent with each request
+  thinking: true                 # whether the model thinks before it answers
   # apiKey: ${OPENAI_API_KEY}    # hosted endpoints: read from the environment, never written here
 display:
   sizeClass: small               # the screen every run is forced to, so traces carry over between emulators
@@ -208,6 +212,7 @@ report:
 |---|---|
 | `app` | The application id under test. |
 | `llm.url`, `llm.model` | The endpoint and model used to record. Left out, `$SIMUL_LLM_URL` and `$SIMUL_LLM_MODEL` are used, then `http://localhost:8080` and `qwen`. |
+| `llm.thinking` | `true` (default) or `false`: sent with each request as the chat template's `enable_thinking`. Some models pick the wrong tool with it off: Qwen4 taps on steps that ask for a scroll or a check. |
 | `llm.apiKey` | `${VAR}` reads an environment variable. Left out, `$SIMUL_LLM_API_KEY` is used when set. Replays never need it. |
 | `display.sizeClass` | `small` (720×1280, 360dp wide), `medium` (640dp) or `large` (1066dp). Applied for the run and restored afterwards. |
 | `defaults.maxTurns`, `defaults.scrollLimit` | How many model turns one step may take, and how far a "scroll to find" goes. |
@@ -264,7 +269,8 @@ them yourself. The screenshots on this page are from that report.
 - No screenshot comparison and no visual judgement.
 - The check that a screen comes back after a kill looks for what its way in's last step was held by, and nothing
   else: what is done after arriving (typed text, a scroll further down) is not checked, and a screen that comes
-  back showing another item passes when that step would. It does not change the exit code.
+  back showing another item passes when that step would. A way in that scrolled to what its last step was held by
+  fails the check when the screen comes back at the top.
 - A replay cannot confirm that something is *absent*, and cannot follow content that changes on every run. The
   authoring guide says how to write around both.
 

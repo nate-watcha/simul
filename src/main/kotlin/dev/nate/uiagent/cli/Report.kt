@@ -153,7 +153,7 @@ private fun runsReport(cwd: File, runsDir: File, options: ReportOptions): Int {
     val appName = options.title
     val built = SitePages.build(runsDir, outDir, SitePages.Options(appName = appName, text = SimulProject.find(cwd)?.config?.reportText ?: ReportText.En))
     System.err.println("report: ${built.index.relativeToOrSelf(cwd.absoluteFile).path} (${built.pages.size} pages) — ${built.counts()}")
-    return if (options.check && built.failed > 0) EXIT_FAILED else EXIT_OK
+    return if (options.check && (built.failed > 0 || built.notRestored > 0)) EXIT_FAILED else EXIT_OK
 }
 
 enum class Severity { OK, FAIL }
@@ -165,6 +165,8 @@ enum class VerdictKind(val emoji: String, val severity: Severity, val title: Str
     TRACE_FLAKE("⚠️", Severity.FAIL, "fresh trace does not replay",
         "recorded fine but the replay of that recording failed — evidence is non-deterministic (dynamic label?) or the app is unstable"),
     FAIL("❌", Severity.FAIL, "failed", "replay broke — screen diverged from the committed trace: app regression or a legitimate change needing re-record"),
+    NOT_RESTORED("❌", Severity.FAIL, "not restored after a kill",
+        "the way in replayed, but killed in the background and reopened the app was not back on this screen — see the screen's restore page"),
     SKIPPED("⏭", Severity.OK, "skipped", "nothing ran"),
     STABLE("✅", Severity.OK, "stable", ""),
     PASS("✅", Severity.OK, "passed", ""),
@@ -258,13 +260,18 @@ class PipelineReport(
             if (present.any { it.crashed }) return VerdictKind.CRASH
             if (present.all { it.skipped }) return VerdictKind.SKIPPED
 
-            val passOrFail = if (present.any { it.failed }) VerdictKind.FAIL else VerdictKind.PASS
+            val passOrFail = when {
+                present.any { it.failed } -> VerdictKind.FAIL
+                present.any { it.screenDidNotComeBack } -> VerdictKind.NOT_RESTORED
+                else -> VerdictKind.PASS
+            }
             val record = outcomeIn(Role.RECORD) ?: return passOrFail
             val verify = outcomeIn(Role.VERIFY)
             return when {
                 record.failed -> VerdictKind.REGRESSION
                 record.skipped -> passOrFail
                 verify?.failed == true -> VerdictKind.TRACE_FLAKE
+                present.any { it.screenDidNotComeBack } -> VerdictKind.NOT_RESTORED
                 else -> VerdictKind.STABLE
             }
         }
@@ -273,6 +280,7 @@ class PipelineReport(
 
 fun cell(o: ScenarioOutcome?): String = when {
     o == null -> "–"
+    o.screenDidNotComeBack -> "✅ ${humanDuration(o.durationMs)} · ❌ not restored"
     o.passed -> "✅ ${humanDuration(o.durationMs)}"
     o.crashed -> "💥 crash"
     o.skipped -> "⏭ ${o.reason ?: "skipped"}"
@@ -285,6 +293,7 @@ private fun failureLine(o: ScenarioOutcome): String? = when {
         "$where — ${f.reason ?: "failed"}"
     } ?: "failed"
     o.crashed -> "crash — ${o.reason ?: ""}".trim()
+    o.screenDidNotComeBack -> "after a kill — ${o.restore?.reason ?: "the screen did not come back"}"
     else -> null
 }
 
@@ -395,13 +404,13 @@ fun renderJunit(r: PipelineReport): String = buildString {
     appendLine("""<testsuites name="${escapeHtml(r.title)}">""")
     for ((i, phase) in r.phases.withIndex()) {
         val outcomes = r.rows.mapNotNull { it.outcomes[i] }
-        val failures = outcomes.count { it.failed || it.crashed }
+        val failures = outcomes.count { it.failed || it.crashed || it.screenDidNotComeBack }
         val skipped = outcomes.count { it.skipped }
         appendLine("""  <testsuite name="${escapeHtml(phase.heading)}" tests="${outcomes.size}" failures="$failures" errors="0" skipped="$skipped" time="${phase.summary.durationMs / 1000.0}">""")
         for (o in outcomes) {
             append("""    <testcase classname="${escapeHtml(phase.label)}" name="${escapeHtml(o.path)}" time="${o.durationMs / 1000.0}"""")
             when {
-                o.passed -> appendLine("/>")
+                o.passed && !o.screenDidNotComeBack -> appendLine("/>")
                 o.skipped -> appendLine("><skipped message=\"${escapeHtml(o.reason ?: "")}\"/></testcase>")
                 else -> {
                     val message = failureLine(o) ?: o.status

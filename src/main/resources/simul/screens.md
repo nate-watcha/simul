@@ -12,8 +12,8 @@ The runner runs the sections **in file order, each one after closing and reopeni
 counts one section as one check and lists, on the screen's page, the section titles and descriptions a line each with passed or failed. On the
 scenario's page they are blocks one under the other, numbered in order, each with its title, description, the video of that section and its
 steps.
-When one section is FAILED the sections after it do not run. A section with its own `setup` or with an `@screen` is the exception ("Between
-screens" below).
+When one section is FAILED the sections after it do not run: they stand on what it was to change. A check that a `shows:` block hands
+over to is the one exception ("Between screens" below).
 
 The state the sections start from is written not as a section but in **a `setup:` block above the first section**. It is not a test, so it
 has no title and no numbered steps. `ensure` is one sentence saying the state that has to hold, and `by` is what is done when it does not. On
@@ -257,7 +257,8 @@ a few places, it is modes; if only the names are alike and what they do differs,
 Screens do not stand alone. Each has a way in, and what is changed on one shows on another. These relations are written in three ways.
 
 **`_entry.md`: the way in to that screen.** It is written once, in the screen's directory. `setup` opens the app, and the steps from there to
-the screen follow. If the address opens that screen directly, one step checking the arrival is enough.
+the screen follow. If the address opens that screen directly, one step checking the arrival is enough. How to choose the way in is in
+[setup.md](setup.md), "The way in".
 
 ```markdown
 ---
@@ -278,12 +279,13 @@ scenario's steps start with what is done on that screen, and the video starts fr
 to fix, and when it breaks there is one failure. That screen's scenarios do not run and the report says so.
 
 - A scenario seen from another account writes only `appState` in `setup`. It comes in the same way as that account.
-- A scenario that has to start from another address writes its own `deeplink` as before. That scenario does not go through this way in.
+- A scenario that has to start from another address writes its own `deeplink`. That scenario does not go through this way in.
 - For a scenario in another directory (a bundle for an issue, say) to start this way, write `entry: screen` in `setup`.
 - `_entry.md` has steps only. No sections, `values` or `states`. It has to be recorded first, and a recording (`--mode llm`) runs this file
   first when needed.
 - The last step of `_entry.md` is also what says "this screen is back": after replaying a way in the runner kills the app in the
   background, reopens it, and looks for what that step was held by. End the way in on a check of something only this screen has.
+  A tab's `_entry.md` is not followed by the kill: a tab is a place in its screen, and the screen's own way in is what is checked.
 
 **`@screen`: this check is about that screen too.** In the description or a section description, write another screen's name (its directory
 name) after `@`. The name may contain spaces and text may follow it directly (`@Edit profile's link`). A screen that does not exist is reported
@@ -345,4 +347,5 @@ The title just rated comes first in the area.
 
 **A section's `setup`: this section starts somewhere else, or as another account.** Use it when one stage of the flow happens somewhere
 other than where the scenario starts. `appState: account` sees it as that account, `entry: screen` goes in by that screen's `_entry.md`, and
-`deeplink: address` opens that address. Do not use it to see whether something shows on another screen: that is a `shows:` block.
+`deeplink: address` opens that address. It is a stage like the others: when it fails, the sections after it do not run. Do not use it to
+see whether something shows on another screen: that is a `shows:` block.

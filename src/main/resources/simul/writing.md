@@ -67,9 +67,10 @@ After typing a query, tapping the Titles tab lists the titles found.
   `#`.
 - `tags` are shown by `simul list`, and `simul run --tag <tag>` runs the scenarios that carry one. `title` and `owner` are optional.
 - `setup` is the way in. `appState` (or `clearData: true`) sets the state it assumes, and one of `deeplink` · `launch: true` · `entry: screen`
-  sets the screen it starts on. Every scenario runs in a declared state: its own, or the one the `_entry.md` it comes in by declares. Making snapshots and choosing between deeplink and launch are in
-  [setup.md](setup.md). How to adjust the environment to a scenario (device settings, app language, what an account is) is in
-  [config.md](config.md). When no starting screen is written, the `_entry.md` of that screen's directory decides it ([screens.md](screens.md), "Between screens").
+  sets the screen it starts on. Every scenario runs in a declared state: its own, or the one the `_entry.md` it comes in by declares.
+  Making snapshots and choosing between deeplink and launch are in [setup.md](setup.md). How to adjust the environment to a scenario
+  (device settings, app language, what an account is) is in [config.md](config.md). When no starting screen is written, the `_entry.md`
+  of that screen's directory decides it ([screens.md](screens.md), "Between screens").
 - **Only the numbered list is run.** The text above the first step is the description and goes into the report as it is. How to write it is
   the next section. Text written after the steps is neither run nor shown in the report. Only a `shows:` block under a section's steps
   is different: it hands over to checks of other screens ([screens.md](screens.md), "Between screens").
@@ -166,9 +167,9 @@ element's `text`, `contentDesc` and `resourceId` alike.
    model does only what is written and does not tap a similar element instead.
 3. **Do not guess labels.** Whether a string in the code appears on screen as it is is not known until checked. When unsure, put the device on
    that screen and run `simul --dump-layout --no-trace`. It prints the layout the model sees (labels, `resourceId`, states), and the strings
-   there are what a control is called and what can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not work round it by a
-   neighbour or a position: give that element a contentDescription in the app and go on. Write what a screen reader should say
-   (`"Change profile photo"`), and when everything is done report together which element got what.
+   there are what a control is called and what can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not
+   work round it by a neighbour or a position: give that element a contentDescription in the app and go on. Write what a screen reader
+   should say (`"Change profile photo"`), and when everything is done report together which element got what.
 4. **A control's name is the one people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag)
    grounds well but only developers read it: not `Tap my_tab_likes` but `Tap the Likes tab`.
 5. **Only fixed things are quoted.** Content titles, banner copy and count badges are used neither as targets nor as checks. If only part of
@@ -180,10 +181,10 @@ element's `text`, `contentDesc` and `resourceId` alike.
    If the screen has nothing to tell them by (the "Home" of the bottom navigation and a "Home" tab inside the screen), do not fall back to an
    id: give that element a distinguishing contentDescription in the same way.
 7. **Write the scroll.** The model does scroll to find a target that is not visible, but with the direction written it does not wander:
-   `Scroll down to find "Settings"`. If it is already visible there is no search: it is only brought to the middle of the screen.
+   `Scroll down to find "Settings"`.
 8. **Find what is to be tapped, then tap it.** Find and tap name the same element: `Scroll down to find "Title poster"` →
    `Tap the first title poster`. That is what tells, on a failure, not found from tapped to no effect. Do not find another element nearby
-   (that row's header, the next row) to line the screen up. The element found is brought to the middle of the screen.
+   (that row's header, the next row) to line the screen up.
 
 ## Check steps: what this scenario is there to check
 
@@ -218,14 +219,14 @@ Tapping the view switch shows the titles as a list.
 ```
 
 Do not write `2. Verify "View as grid" is visible`. It passes when only the button's text changed and the list stayed as it was, and the
-report says so without ever having seen the list change. Scenarios written round it that way remain from when a check without quotes had
-nothing for a replay to tell it by. A replay now tells a check without quotes too (by what the model pointed at on the screen for it). Do not
-copy the ones that remain, and when one has to be changed, write it straight. Do not rewrite the description to fit what can be checked either
-(`Tapping it changes the button text to "View as grid"`).
+report says so without ever having seen the list change. A replay tells a check without quotes too, by what the model pointed at on the
+screen for it. A scenario written round it that way is not one to copy: when it has to be changed, write it straight. Do not rewrite the
+description to fit what can be checked either (`Tapping it changes the button text to "View as grid"`).
 
-- Starts with `Verify …` (or ends with the Korean `… 확인한다`): that is how the report marks a check, and the model takes it as one from the sentence. Steps may otherwise
-  be written in any language, with labels quoted as they appear on screen. It is an assert about the current screen. The model neither taps
-  nor scrolls and judges from the layout as it is now. What is not on the screen now is not there.
+- Starts with `Verify …` (or ends with the Korean `… 확인한다`): that is how the report marks a check, and the model takes it as one
+  from the sentence. Steps may otherwise be written in any language, with labels quoted as they appear on screen. It is an assert about
+  the current screen. The model neither taps nor scrolls and judges from the layout as it is now. What is not on the screen now is not
+  there.
 - If the result has fixed text, quote it: `Verify "WELCOME" is visible in the "Redeemed coupons" list`. If it has none, write it without
   quotes. If a replay cannot tell the two states apart (`simul --dump-layout` shows the same ids), do not find text to put in: give that place
   in the app a testTag that differs by state.

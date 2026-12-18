@@ -25,16 +25,17 @@ class Replayer(
 
     fun replayStep(step: TraceStep): StepReplay {
         val coordUpdates = mutableMapOf<Int, Point>()
+        val screenBeforeItActed = if (step.actions.isEmpty()) null else controller.currentElements
         step.actions.forEachIndexed { i, action ->
             val broken = replayAction(i, action, coordUpdates)
             if (broken != null) return StepReplay(broken, coordUpdates)
         }
 
-        var missing = missingEvidence(step)
+        var missing = missingEvidence(step, screenBeforeItActed)
         if (missing.isNotEmpty()) {
             log("  evidence not on the fast frame (${missing.joinToString(", ")}) — waiting for it…")
-            controller.waitUntil { missingEvidence(step).isEmpty() }
-            missing = missingEvidence(step)
+            controller.waitUntil { missingEvidence(step, screenBeforeItActed).isEmpty() }
+            missing = missingEvidence(step, screenBeforeItActed)
         }
         if (missing.isNotEmpty()) {
             return StepReplay(Broken(null, "evidence not on screen: ${missing.joinToString(", ")}"), coordUpdates, missing)
@@ -42,14 +43,26 @@ class Replayer(
         return StepReplay(null, coordUpdates)
     }
 
-    private fun missingEvidence(step: TraceStep): List<String> {
+    private fun missingEvidence(step: TraceStep, screenBeforeItActed: List<LogicalElement>?): List<String> {
         val screen = controller.currentElements
         val pointedAtWhole = step.pointedAt.filter { it.state == null }.groupBy { it.ref }
         fun notWhereItWas(name: String): List<String> {
             val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
-            return pointed.filterNot { whereToLook(it.item, screen)?.any { element -> element.matchesExact(name) } == true }.map { it.whereItIs }
+            return pointed.mapNotNull { whatIsMissingOf(it, screen, screenBeforeItActed) }
         }
         return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
+    }
+
+    private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>, screenBeforeItActed: List<LogicalElement>?): String? {
+        val thereNow = whereToLook(pointed.item, screen)?.filter { it.matchesExact(pointed.ref) }.orEmpty()
+        val heldSomethingWhenRecorded = pointed.inside > 0
+        val readsAsBeforeTheStep =
+            pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
+        return when {
+            thereNow.isEmpty() || readsAsBeforeTheStep -> pointed.heldAs
+            heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
+            else -> null
+        }
     }
 
     private fun replayAction(index: Int, action: TraceAction, coordUpdates: MutableMap<Int, Point>): Broken? {
@@ -141,19 +154,20 @@ class Replayer(
             val sharingTheId = controller.sharing(id)
             if (sharingTheId.isNotEmpty()) return sharingTheId.getOrNull(placeAmongItsKind)?.let { Grounded(it, usedCoords = false) }
         } else if (id != null) {
-            (controller.resolve(id) as? Resolution.Match)?.let { return Grounded(it.element, usedCoords = false) }
+            (controller.resolveNamedInFull(id) as? Resolution.Match)?.let { return Grounded(it.element, usedCoords = false) }
         }
-        return if (target.label != null) groundByLabel(target.label, target.lastCoords)
+        return if (target.label != null) groundByLabel(target.label, target.labelIsWhole, target.lastCoords)
         else target.lastCoords?.let(::groundNearestTo)
     }
 
-    private fun groundByLabel(label: String, recordedAt: Point?): Grounded? = when (val found = controller.resolve(label)) {
-        is Resolution.Match -> Grounded(found.element, usedCoords = false)
-        is Resolution.Ambiguous -> recordedAt
-            ?.let { nearestWithinTolerance(found.candidates, it) }
-            ?.let { Grounded(it, usedCoords = true) }
-        is Resolution.NotFound -> null
-    }
+    private fun groundByLabel(label: String, isWhole: Boolean, recordedAt: Point?): Grounded? =
+        when (val found = if (isWhole) controller.resolveNamedInFull(label) else controller.resolve(label)) {
+            is Resolution.Match -> Grounded(found.element, usedCoords = false)
+            is Resolution.Ambiguous -> recordedAt
+                ?.let { nearestWithinTolerance(found.candidates, it) }
+                ?.let { Grounded(it, usedCoords = true) }
+            is Resolution.NotFound -> null
+        }
 
     private fun nearestWithinTolerance(candidates: List<LogicalElement>, recordedAt: Point): LogicalElement? =
         candidates.minByOrNull { it.center.squaredDistanceTo(recordedAt) }
@@ -172,7 +186,11 @@ class Replayer(
                 return "resourceId=$id: no ${ordinal(placeAmongItsKind + 1)} one on screen, $onScreen there"
             }
         }
-        return "resourceId=$id, label=${target.label}"
+        val readingMoreThanTheLabel = target.label?.takeIf { target.labelIsWhole }?.let { label ->
+            controller.currentElements.firstOrNull { it.matchesLoose(label) }?.label
+        }
+        return "resourceId=$id, label=${target.label}" +
+            (readingMoreThanTheLabel?.let { "; the screen has \"$it\", which is another label" } ?: "")
     }
 
     private fun ordinal(n: Int) = "$n" + when {

@@ -20,7 +20,7 @@ class RecorderTest {
         assertEquals(1, recorder.actions.size)
         val action = recorder.actions[0]
         assertEquals("tap", action.tool)
-        assertEquals(TraceTarget(null, "그린북", Point(360, 815)), action.target)
+        assertEquals(TraceTarget(null, "그린북", Point(360, 815), labelIsWhole = true), action.target)
     }
 
     @Test
@@ -30,9 +30,13 @@ class RecorderTest {
         quotingPartOfTheRow.after("tap", listOf("target" to "Test card, always declines. Change payment method"), paymentRow, "Tapped")
         assertEquals(TraceTarget(null, "Change payment method", Point(360, 636)), quotingPartOfTheRow.actions.single().target)
 
+        val quotingTheWholeRow = StepRecorder(1, stepQuotes = listOf("Test card, always declines. Change payment method"))
+        quotingTheWholeRow.after("tap", listOf("target" to "x"), paymentRow, "Tapped")
+        assertEquals(true, quotingTheWholeRow.actions.single().target?.labelIsWhole, "a quote that is all the element reads is kept as its whole label")
+
         val quotingSomethingElse = StepRecorder(1, stepQuotes = listOf("Subscribe"))
         quotingSomethingElse.after("tap", listOf("target" to "x"), paymentRow, "Tapped")
-        assertEquals("Test card, always declines. Change payment method", quotingSomethingElse.actions.single().target?.label)
+        assertEquals(TraceTarget(null, "Test card, always declines. Change payment method", Point(360, 636), labelIsWhole = true), quotingSomethingElse.actions.single().target)
     }
 
     @Test
@@ -41,12 +45,12 @@ class RecorderTest {
         val card = el("문화다양성 주간", resourceId = cardId, interactions = listOf("clickable"), center = Point(360, 486))
         val tappedTheCard = StepRecorder(1)
         tappedTheCard.after("tap", listOf("target" to "@x360y486"), card, "Tapped", Among(cardId, 0))
-        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 486), nth = 0), tappedTheCard.actions.single().target)
+        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 486), nth = 0, labelIsWhole = true), tappedTheCard.actions.single().target)
 
         val titleInSecondCard = el("노동 테마 챌린지", kind = "label", center = Point(339, 1172))
         val tappedTheTitle = StepRecorder(1)
         tappedTheTitle.after("tap", listOf("target" to "노동 테마 챌린지"), titleInSecondCard, "Tapped", Among(cardId, 1))
-        assertEquals(TraceTarget(cardId, "노동 테마 챌린지", Point(339, 1172), nth = 1), tappedTheTitle.actions.single().target)
+        assertEquals(TraceTarget(cardId, "노동 테마 챌린지", Point(339, 1172), nth = 1, labelIsWhole = true), tappedTheTitle.actions.single().target)
     }
 
     @Test
@@ -55,12 +59,12 @@ class RecorderTest {
         val poster = el("치이카와", resourceId = posterId, interactions = listOf("clickable"), center = Point(120, 640))
         val tappedThePoster = StepRecorder(1, stepQuotes = listOf("치이카와"))
         tappedThePoster.after("tap", listOf("target" to "치이카와"), poster, "Tapped", Among(posterId, 2))
-        assertEquals(TraceTarget(posterId, "치이카와", Point(120, 640)), tappedThePoster.actions.single().target)
+        assertEquals(TraceTarget(posterId, "치이카와", Point(120, 640), labelIsWhole = true), tappedThePoster.actions.single().target)
 
         val titleInThePoster = el("치이카와", kind = "label", center = Point(120, 700))
         val tappedTheTitle = StepRecorder(1, stepQuotes = listOf("치이카와"))
         tappedTheTitle.after("tap", listOf("target" to "치이카와"), titleInThePoster, "Tapped", Among(posterId, 2))
-        assertEquals(TraceTarget(null, "치이카와", Point(120, 700)), tappedTheTitle.actions.single().target)
+        assertEquals(TraceTarget(null, "치이카와", Point(120, 700), labelIsWhole = true), tappedTheTitle.actions.single().target)
     }
 
     @Test

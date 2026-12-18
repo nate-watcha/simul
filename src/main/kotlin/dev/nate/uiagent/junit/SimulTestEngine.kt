@@ -168,11 +168,15 @@ class SimulTestEngine internal constructor(
         }
 
         internal fun resultOf(outcome: ScenarioOutcome, appRoot: File): TestExecutionResult = when (outcome.status) {
-            "PASSED" -> TestExecutionResult.successful()
+            "PASSED" -> if (outcome.screenDidNotComeBack) TestExecutionResult.failed(AssertionError(notRestored(outcome) + reportLine(outcome, appRoot)).withoutStackTrace())
+                        else TestExecutionResult.successful()
             "SKIPPED" -> TestExecutionResult.aborted(TestAbortedException(outcome.reason ?: "not run").withoutStackTrace())
             "FAILED" -> TestExecutionResult.failed(AssertionError(whereItFailed(outcome) + reportLine(outcome, appRoot)).withoutStackTrace())
             else -> TestExecutionResult.failed(IllegalStateException((outcome.reason ?: outcome.status) + reportLine(outcome, appRoot)).withoutStackTrace())
         }
+
+        private fun notRestored(outcome: ScenarioOutcome): String =
+            "killed in the background and reopened, the app was not back on this screen" + (outcome.restore?.reason?.let { " — $it" } ?: "")
 
         private fun whereItFailed(outcome: ScenarioOutcome): String {
             val step = outcome.failedStep ?: return outcome.reason ?: "failed"

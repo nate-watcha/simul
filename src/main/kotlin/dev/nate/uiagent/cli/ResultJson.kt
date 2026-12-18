@@ -24,6 +24,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 
+internal val RestoreReport.writtenStatus: String
+    get() = if (status == StepStatus.UNVERIFIABLE) ResultJson.Restore.NOT_TRIED else status.name
+
 object ResultJson {
     const val FILE = "result.json"
 
@@ -147,7 +150,7 @@ object ResultJson {
 
     private fun restoreJson(restore: RestoreReport, runStartedAtMs: Long, dir: File): JsonObject = buildJsonObject {
         val clock = RunClock(runStartedAtMs, restore.video?.startedAtMs)
-        put("status", if (restore.status == StepStatus.UNVERIFIABLE) Restore.NOT_TRIED else restore.status.name)
+        put("status", restore.writtenStatus)
         restore.reason?.let { put("reason", it) }
         if (restore.back == WayBack.TASK) put("back", Restore.BACK_BY_TASK)
         put("started_ms", restore.startedMs)
@@ -218,6 +221,7 @@ object ResultJson {
         point.state?.let { put("state", it) }
         point.item?.let { put("in", buildJsonObject { put("id", it.id); put("nth", it.nth) }) }
         put("inside", point.inside)
+        if (point.changedByTheStep) put("changed", true)
         point.bounds?.let { put("bounds", it.cornersJson()) }
     }
 
@@ -330,9 +334,17 @@ object ResultJson {
         val crash: List<String> = emptyList(),
     )
 
-    data class Point(val handle: String, val bounds: List<Int>, val inside: Int, val state: String? = null, val item: InItem? = null) {
+    data class Point(
+        val handle: String,
+        val bounds: List<Int>,
+        val inside: Int,
+        val state: String? = null,
+        val item: InItem? = null,
+        val changedByTheStep: Boolean = false,
+    ) {
         private val whatItIs: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
-        val text: String get() = item?.holding(whatItIs) ?: whatItIs
+        private val whereItIs: String get() = item?.holding(whatItIs) ?: whatItIs
+        val text: String get() = if (changedByTheStep) "${PointedElement.CHANGE_OF} $whereItIs" else whereItIs
     }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
@@ -429,7 +441,7 @@ object ResultJson {
     private fun readPoint(p: JsonObject): Point? {
         val handle = p.str("handle") ?: return null
         val item = p.obj("in")?.let { InItem(it.str("id") ?: return@let null, it.int("nth") ?: return@let null) }
-        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item)
+        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true)
     }
 
     private fun readEvents(o: JsonObject, key: String): List<Event> = o.objects(key).mapNotNull { e ->

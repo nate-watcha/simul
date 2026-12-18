@@ -34,8 +34,11 @@ const val MAX_POINTS = 3
 private const val NOTHING_ON_SCREEN_SHOWS_IT = 0
 private val INTEGER = Regex("-?\\d+")
 
-fun pointAt(executor: PromptExecutor, model: LLModel, step: String, reason: String, numberedScreen: String, lines: Int): List<Int>? {
-    val question = prompt("simul-point", params = SimulLlm.PARAMS) {
+fun pointAt(
+    executor: PromptExecutor, model: LLModel, step: String, reason: String, numberedScreen: String, lines: Int,
+    thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT,
+): List<Int>? {
+    val question = prompt("simul-point", params = SimulLlm.params(thinking)) {
         system(POINTER_PROMPT)
         user("STEP: $step\nWHY IT PASSED: $reason\n\nSCREEN:\n$numberedScreen")
     }

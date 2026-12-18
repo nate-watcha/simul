@@ -34,6 +34,10 @@ class ServerNode(
 ) {
     val isInTheLayoutTheCliPrints: Boolean
         get() = visibleToUser && (interactions.isNotEmpty() || state.isNotEmpty() || text.isNotBlank() || contentDesc.isNotBlank())
+
+    val hasTestTag: Boolean get() = LayoutAdapter.isTestTag(resourceId)
+
+    val isInTheLayout: Boolean get() = isInTheLayoutTheCliPrints || (visibleToUser && hasTestTag)
 }
 
 fun ServerLayout.toLogicalLayout(): LogicalLayout {
@@ -50,7 +54,7 @@ private fun ServerLayout.windowsTheUserActsIn(): List<ServerWindow> {
 private fun rawNodes(node: ServerNode, packages: MutableSet<String>): List<RawNode> {
     val children = node.children.flatMap { rawNodes(it, packages) }
     val bounds = node.bounds
-    if (!node.isInTheLayoutTheCliPrints || bounds == null) return children
+    if (!node.isInTheLayout || bounds == null) return children
     val fullResourceId = node.resourceId.takeIf { it.isNotBlank() }
     fullResourceId?.let(LayoutAdapter::packageOf)?.let(packages::add)
     return listOf(
@@ -63,6 +67,7 @@ private fun rawNodes(node: ServerNode, packages: MutableSet<String>): List<RawNo
             center = Point(bounds.centerX, bounds.centerY),
             bounds = bounds,
             children = children,
+            hasTestTag = node.hasTestTag,
         )
     )
 }

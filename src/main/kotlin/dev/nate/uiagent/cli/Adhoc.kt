@@ -29,6 +29,7 @@ private class LayoutFileDevice(private val path: String) : Device {
 private class AdhocOptions(llm: LlmConfig, projectApp: String?) {
     var url = llm.url
     var model = llm.model
+    val thinking = llm.thinking
     var apiKey: String? = null
     var maxIterations = Defaults.MAX_TURNS_PER_STEP
     var layoutFile: String? = null
@@ -83,7 +84,7 @@ internal fun adhocCommand(argv: Array<String>, cwd: File): Int = exitCodeOf {
         val startedAt = System.currentTimeMillis()
         val initialLayout = controller.fullLayout()
         val session = ScenarioSession(SimulLlm.executor(options.url, key), controller, options.maxIterations,
-            log = { println("  $it") }, model = SimulLlm.model(options.model), appContext = project?.config?.context)
+            log = { println("  $it") }, model = SimulLlm.model(options.model), appContext = project?.config?.context, thinking = options.thinking)
         val verdict = session.runStep(spec.command, initialLayout, spec.criterion)
         val elapsed = System.currentTimeMillis() - startedAt
 

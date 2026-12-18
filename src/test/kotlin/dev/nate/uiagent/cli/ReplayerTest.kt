@@ -23,6 +23,41 @@ class ReplayerTest {
     private fun tapStep(target: TraceTarget, evidence: List<String> = emptyList()) =
         TraceStep("Tap", listOf(TraceAction("tap", target = target)), evidence = evidence)
 
+    private val title = el("왓챠피디아 컬렉션", resourceId = "toolbarTitle", kind = "label", center = Point(250, 104))
+    private val list = el(resourceId = "list", interactions = listOf("scrollable"), center = Point(360, 641))
+    private fun row(name: String, y: Int) = el(name, resourceId = "award_item", interactions = listOf("clickable"), center = Point(360, y), parentId = 1)
+    private val theListIsShown = TraceStep(
+        "컬렉션 목록이 보이는지 확인한다", emptyList(), evidence = listOf("toolbarTitle", "list"),
+        pointedAt = listOf(PointedElement("toolbarTitle"), PointedElement("list", inside = 18)),
+    )
+
+    @Test
+    fun `what a step was held by held something when it was recorded - it is not there while it holds nothing`() {
+        val withOtherRowsThanRecorded = layout(title, list, row("칸영화제 황금종려상 수상작", 236))
+        val empty = layout(title, list)
+
+        assertNull(replay(FakeDevice(withOtherRowsThanRecorded), theListIsShown).broken, "how many, and which, is not asked")
+        val replayed = replay(FakeDevice(empty), theListIsShown)
+        assertEquals(listOf("something in list"), replayed.missing)
+        assertEquals("evidence not on screen: something in list", replayed.broken?.why)
+    }
+
+    @Test
+    fun `what was recorded holding nothing is there when it is there, and a trace that does not say what it held is read as before`() {
+        val empty = layout(title, list)
+
+        assertNull(replay(FakeDevice(empty), theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle"), PointedElement("list")))).broken)
+        assertNull(replay(FakeDevice(empty), theListIsShown.copy(pointedAt = emptyList())).broken)
+    }
+
+    @Test
+    fun `evidence looked at again with nothing done - the check after a kill - asks only that what changed is there`() {
+        val changedWhenRecorded = theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle", changedByTheStep = true), PointedElement("list")))
+
+        assertNull(replay(FakeDevice(layout(title, list)), changedWhenRecorded).broken)
+        assertEquals(listOf("a change of toolbarTitle"), replay(FakeDevice(layout(list)), changedWhenRecorded).missing)
+    }
+
     @Test
     fun `replays a tap by label and passes on evidence`() {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
@@ -68,7 +103,7 @@ class ReplayerTest {
         recording.fullLayout()
         recording.tap("문화다양성 주간")
         val target = assertNotNull(recorder.actions.single().target)
-        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 563), nth = 0), target)
+        assertEquals(TraceTarget(cardId, "문화다양성 주간", Point(360, 563), nth = 0, labelIsWhole = true), target)
 
         val listWithANewFirstCardAndSittingLower = cards("새로 좋아한 컬렉션", "문화다양성 주간", "노동 테마 챌린지", top = 520)
         val dev = FakeDevice(listWithANewFirstCardAndSittingLower)
@@ -136,6 +171,45 @@ class ReplayerTest {
         val replayed = replay(dev, tapStep(TraceTarget(null, "사라진 라벨", Point(100, 100))))
 
         assertEquals(0, assertNotNull(replayed.broken).atAction)
+        assertTrue(dev.gestures.isEmpty())
+    }
+
+    private fun sheetOffering(choice: String) = layout(
+        el("simul202", resourceId = "title", kind = "label", center = Point(360, 1015), id = 0),
+        el(choice, interactions = listOf("clickable"), center = Point(360, 1119), id = 1),
+    )
+
+    @Test
+    fun `a whole label is not found in an element that reads more — Block is not tapped where the sheet offers Unblock`() {
+        val dev = FakeDevice(sheetOffering("차단 해제"))
+
+        val replayed = replay(dev, tapStep(TraceTarget(null, "차단", Point(360, 1119), labelIsWhole = true)))
+
+        assertEquals(
+            "cannot re-ground target (resourceId=null, label=차단; the screen has \"차단 해제\", which is another label)",
+            assertNotNull(replayed.broken).why,
+        )
+        assertTrue(dev.gestures.isEmpty(), "the other choice sits where the recorded one did and must not be tapped")
+    }
+
+    @Test
+    fun `a whole label is found where it is all the element reads, and a part the step quoted wherever it is read`() {
+        val blocking = FakeDevice(sheetOffering("차단"))
+        assertNull(replay(blocking, tapStep(TraceTarget(null, "차단", Point(360, 1119), labelIsWhole = true))).broken)
+        assertEquals(listOf("tap 360 1119"), blocking.gestures)
+
+        val countThatChanges = FakeDevice(layout(el("13개 보기", interactions = listOf("clickable"), center = Point(360, 1180))))
+        assertNull(replay(countThatChanges, tapStep(TraceTarget(null, "개 보기", Point(360, 1180)))).broken)
+        assertEquals(listOf("tap 360 1180"), countThatChanges.gestures)
+    }
+
+    @Test
+    fun `an id that is gone is not found in a label that happens to hold its letters`() {
+        val dev = FakeDevice(layout(el("Search movies", interactions = listOf("clickable"), center = Point(360, 200))))
+
+        val replayed = replay(dev, tapStep(TraceTarget("search", null, null)))
+
+        assertNotNull(replayed.broken)
         assertTrue(dev.gestures.isEmpty())
     }
 

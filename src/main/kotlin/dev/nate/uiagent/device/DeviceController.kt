@@ -66,7 +66,11 @@ class DeviceController(
 
     fun layoutTool(): String = traced("layout") { fullLayout() }
 
-    fun resolve(target: String): Resolution {
+    fun resolve(target: String): Resolution = resolve(target, orNamedInPart = true)
+
+    fun resolveNamedInFull(target: String): Resolution = resolve(target, orNamedInPart = false)
+
+    private fun resolve(target: String, orNamedInPart: Boolean): Resolution {
         val elements = (grounding ?: return Resolution.NotFound).elements
         val name = target.trim()
 
@@ -74,7 +78,8 @@ class DeviceController(
             return elementAtOrNear(point, elements)?.let { Resolution.Match(it) } ?: Resolution.NotFound
         }
 
-        val matches = elements.filter { it.matchesExact(name) }.ifEmpty { elements.filter { it.matchesLoose(name) } }
+        val namedInFull = elements.filter { it.matchesExact(name) }
+        val matches = if (orNamedInPart) namedInFull.ifEmpty { elements.filter { it.matchesLoose(name) } } else namedInFull
         val clickableMatches = matches.filter { "clickable" in it.interactions }
         return when {
             matches.isEmpty() -> Resolution.NotFound
@@ -279,7 +284,8 @@ class DeviceController(
 
     private fun learnWhatRolls(previous: LogicalLayout, next: LogicalLayout, turnsThisSettle: MutableMap<Rolling.ScrollArea, Int>) {
         val churn = computeDiff(previous.elements, next.elements)
-        (churn.added + churn.removed + churn.changed).forEach { rolling.changedByItself(diffKey(it)) }
+        val keysChangedBetweenTheTwoFrames = (churn.added + churn.removed + churn.changed).map(::diffKey).toSet()
+        keysChangedBetweenTheTwoFrames.forEach(rolling::changedByItself)
         val webRerendersLookLikeTurns = previous.hasWeb || next.hasWeb
         if (webRerendersLookLikeTurns) return
         Rolling.areasTurnedOver(previous.elements, next.elements).forEach { area ->

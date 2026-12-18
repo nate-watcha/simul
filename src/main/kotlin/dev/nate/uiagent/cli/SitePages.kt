@@ -14,12 +14,13 @@ object SitePages {
     class Built(val index: File, val pages: List<File>, val rows: List<Site.Row>, val screens: List<File> = emptyList(), val text: ReportText = ReportText.En) {
         val failed get() = rows.count { it.kind == Site.Kind.FAILED }
         val recordFailed get() = rows.count { it.recordFailed }
+        val notRestored get() = rows.count { it.restoreCheck?.status == OutcomeStatus.FAILED }
 
         fun counts(): String = Site.Kind.entries.mapNotNull { kind ->
             val count = rows.count { it.kind == kind }
             val ofWhichRecordings = if (kind == Site.Kind.FAILED && recordFailed > 0) " (${text.recordFailed} $recordFailed)" else ""
             if (count == 0 && kind != Site.Kind.PASSED) null else "${text.kind(kind)} $count$ofWhichRecordings"
-        }.joinToString(" · ")
+        }.plus(listOfNotNull("${text.restoreFailed} $notRestored".takeIf { notRestored > 0 })).joinToString(" · ")
     }
 
     fun build(runDir: File, out: File, opts: Options = Options()): Built {

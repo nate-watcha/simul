@@ -246,8 +246,10 @@ class SiteTest {
             restore = RestoreReport(StepStatus.FAILED, "the screen did not come back: person_name not on screen", 2000, 14000, listOf("person_name"), listOf("person_name")))
         scenario("2026-12-10", "auth", "login", null, StepStatus.FAILED, emptyList(), setupFailed = true)
 
-        SitePages.build(night.dir, night.dir)
+        val built = SitePages.build(night.dir, night.dir)
 
+        assertEquals(1, built.notRestored)
+        assertEquals("not run 1 · passed 1 · not restored 1", built.counts())
         val headline = File(night.dir, "index.html").readText().substringAfter("<header class=\"gate").substringBefore("</header>")
         assertTrue("<h1>Not restored 1</h1>" in headline, headline)
         assertTrue("<span class=\"chip big setup\">not run 1</span>" in headline, "nothing failed, and a scenario still did not run: $headline")

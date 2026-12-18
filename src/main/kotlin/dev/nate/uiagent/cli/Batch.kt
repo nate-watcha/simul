@@ -13,7 +13,8 @@ class BatchResult(
     val deviceGone: Boolean = false,
     val verifiesRecording: Boolean = false,
 ) {
-    val failsTheBatch: Boolean get() = outcome.failed || outcome.crashed || (verifiesRecording && !outcome.passed)
+    val failsTheBatch: Boolean
+        get() = outcome.failed || outcome.crashed || outcome.screenDidNotComeBack || (verifiesRecording && !outcome.passed)
 
     fun asVerificationOfRecording() = BatchResult(outcome, result, deviceGone, verifiesRecording = true)
 }

@@ -28,6 +28,7 @@ class SessionStepExecutor(
     private val accountState: String? = null,
     private val accountLine: (String) -> String? = { null },
     private val problem: () -> String? = { null },
+    private val thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT,
 ) : StepExecutor {
 
     private val client by lazy(executor)
@@ -49,11 +50,11 @@ class SessionStepExecutor(
     override fun unavailable(): String? = problem()
 
     override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? =
-        runCatching { pointAt(client, model, stepText, reason, numberedScreen, lines) }.getOrNull()
+        runCatching { pointAt(client, model, stepText, reason, numberedScreen, lines, thinking) }.getOrNull()
 
     private fun openSession(): ScenarioSession {
         val accountStateOfSection = sectionAccount?.let { accountLine(it) ?: it } ?: accountState
         return ScenarioSession(client, controller, maxIterations, log, model,
-            appContext = appContext, accountState = accountStateOfSection, preparation = sessionIsPreparation)
+            appContext = appContext, accountState = accountStateOfSection, preparation = sessionIsPreparation, thinking = thinking)
     }
 }

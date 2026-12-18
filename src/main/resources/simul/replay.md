@@ -18,9 +18,14 @@ stops the video with the element outlined: what is drawn there is what a replay 
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
     step is held by too;
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
-  - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words;
+  - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words; when those
+    words were already on the screen (a title that takes the name of the row tapped), that the id reads otherwise than before the step
+    (`a change of toolbarTitle`), which a replay compares with what it read before the step in its own run, so another day's row passes
+    and a tap that did nothing does not;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
-    when it has none, and its own label only when there is no id there.
+    when it has none, and its own label only when there is no id there. A step that acted is not held by that: when all the model
+    pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
+    (`not held by toolbarTitle, list: on screen before the step …`).
 
   When several on the screen share that id and it is inside a group whose id is repeated too (the wish button of every row of a
   list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a
@@ -31,16 +36,21 @@ stops the video with the element outlined: what is drawn there is what a replay 
 **Evidence is only as good as the app's ids.** A resourceId (a Compose `testTag`, a view id) names a view whatever it shows, so evidence
 written down as an id says which view the step brought and holds on another day's data: a rating with no id of its own becomes the id
 of the cell it is in, or of the list. Without an id the evidence is words as they read (a count, a title), and a replay breaks on the
-day they read otherwise; for an element with no name it is nothing. Putting testTags in the app is part of writing the scenario, not something to ask for afterwards.
+day they read otherwise; for an element with no name it is nothing. Putting testTags in the app is part of writing the scenario, not
+something to ask for afterwards.
 
 When writing, it follows that:
 
-- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. Text that changes every
-  time put in quotes passes the recording and breaks only the replay.
+- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. A list that had rows
+  in the recording has to have something in it in a replay, whichever rows and however many: an empty list is `something in list` not on
+  screen. Text that changes every time put in quotes passes the recording and breaks only the replay.
 - The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
-  tapped element again by its id first, and by the label it had in the recording when it has none. A control with no id whose label
+  tapped element again by its id first, and by the label it had in the recording when it has none. That label has to be all the
+  element reads: a recorded `Follow` is not found in a button that now reads `Unfollow`, and the step breaks there instead of tapping
+  it. Only a part the step quoted (`Tap "results"` on `12 results`) is found wherever it is read. A control with no id whose label
   changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
-  on a screen with `testTagsAsResourceId = true`.
+  on a screen with `testTagsAsResourceId = true`. It shows wherever it is put, also on a group that reads nothing and does nothing (a row,
+  the column around a section); a view's id shows only on a view that reads or does something.
 - The trace is committed together with the md. After changing steps, record again.
 - The md and its trace are in two trees. When you rename, move or delete an md, do the same to its trace under `traces/` (or delete
   the trace and record again). `simul list` names the traces left with no md at their path.
@@ -63,20 +73,13 @@ Such a check checked nothing: write it as something the screen shows, or take it
 
 **Read what a scenario that passed is held by.** Under `why:` the recording prints the evidence of each step (`step 3 held by: …`), and
 the HTML report shows the same as chips under the step. For each step ask two things: would it still be there had the step done nothing,
-and will it still read the same next month. `held by: nothing`, a text that is content (`4개`), an id that is the whole screen
+and will it still read the same next month. `held by: nothing`, a text that is content (`4 items`), an id that is the whole screen
 (`recyclerView`) or was there before the step: put a testTag on the view the step opens or changes (the sheet, the list, the section),
 build, record again and read the evidence again. A tag is named for the view (`filter_sheet`, not the scenario), and every cell of a list
 gets the same one; what is each a thing of its own (the tabs of a tab row) gets a tag of its own. A state held by an id that several
 share with no row around each cannot say which of them: the recording says so under the step
 (`text1=selected does not say which: 3 on screen share the id text1 …`), and the tags are what to fix. When everything is done, report
 together which element got which tag.
-
-**When writing several, get one of each kind through the replay first.** Scenarios of the same shape (switching tabs, scrolling to find,
-typing then saving, going in and coming back) break for the same reason. Writing all of them and running them at once shows the same failure
-as many times as there are.
-
-**Only the scenarios written or changed are run.** Do not run all the scenarios on your own. It takes long, so even when you want to check
-everything while wrapping up, or changed the app and worry about other scenarios, ask first whether to run them.
 
 When it fails, look in `<dir>` (`build/reports/simul/runs/mobile/<name>-<stamp>/`; a TV scenario's is under `runs/tv/`):
 
@@ -91,11 +94,12 @@ A `reason` that says `the app crashed: …` or `the app stopped responding (ANR)
 log when the step failed. The exception and the frame that threw it are in the reason, the stack under it in the run's output (`crash:`
 lines) and in that step's `crash`. The scenario stays as it is; the app is what to fix.
 
-What to fix is one of three. If a label or an anchor was wrong, the scenario. If one step held several actions and the model wandered, split
-the step. If it was written as the scenario and the app behaved differently, the app, and the scenario stays as it is.
+Which of the three it is to fix shows here: a label or an anchor that was wrong is the scenario's, and a step that held several actions,
+where the model wandered, is split. When it was written as the scenario and the app behaved differently, the scenario is not rewritten
+to what the app does to get it to pass.
 
 When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: a quoted
-anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem. Do not get it to pass by removing the step or making a way round: report it
-with the report path.
+anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem.
+Do not get it to pass by removing the step or making a way round: report it with the report path.
 
 The HTML report to show people is `simul report <file>`; to run by hand or to make a state snapshot, `simul` (the TUI).

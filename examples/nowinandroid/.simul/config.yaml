@@ -4,6 +4,8 @@ llm:
   url: http://localhost:8080   # OpenAI-compatible endpoint with tool calling: a local llama-server (Qwen, Gemma, …),
                                # Ollama, a gateway, or a hosted API
   model: qwen                  # model name sent with every request
+  thinking: true               # whether the model thinks before it answers (the chat template's
+                               # `enable_thinking`, sent with every request)
   # apiKey: ${OPENAI_API_KEY}  # endpoints that need a key: ${VAR} reads the environment —
   #                            # never a literal here (this file is committed). Without this
   #                            # line SIMUL_LLM_API_KEY is used when set.
