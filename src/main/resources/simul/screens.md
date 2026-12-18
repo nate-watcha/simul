@@ -257,7 +257,8 @@ a few places, it is modes; if only the names are alike and what they do differs,
 Screens do not stand alone. Each has a way in, and what is changed on one shows on another. These relations are written in three ways.
 
 **`_entry.md`: the way in to that screen.** It is written once, in the screen's directory. `setup` opens the app, and the steps from there to
-the screen follow. If the address opens that screen directly, one step checking the arrival is enough.
+the screen follow. If the address opens that screen directly, one step checking the arrival is enough. Which screens are opened by an
+address of their own, and which from the screen they open from, is in [setup.md](setup.md), "The way in".
 
 ```markdown
 ---

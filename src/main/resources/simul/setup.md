@@ -62,9 +62,16 @@ setup:
   # deeplink: example://settings/coupons  # in by deeplink
 ```
 
-- **In by launch**: most journeys start with opening the app, and "can that screen be reached" is part of the journey.
-- **In by deeplink**: only for a journey users really enter by a push or a shared link, or to go on with a long journey from a point an
-  earlier scenario already guarantees. Do not use it to enumerate a screen's features.
+- **A screen that stands by itself is opened by its address.** If landing on it from a link would make sense (a title, a profile, a list
+  of collections), its `_entry.md` opens it by deeplink and checks the arrival. When the app has no address for it, add one in the app: a
+  link nobody is sent yet costs the user nothing, and adding it is part of writing the scenario, like a testTag. A way in that opens the
+  app and looks for the screen down a feed breaks on that day's feed, for a reason that is not this screen's.
+- **A screen that is a step of another starts from that one.** An edit screen, a sheet, a picker work on what the screen before them
+  holds, and nobody is sent to them: the way in is the address of the screen they open from, and the tap that opens them.
+- **How a screen is reached from elsewhere is a scenario of where it is reached from.** That the section title on home opens the list is
+  written once, in home's directory, with the list's `@screen`. It is not the way in of every scenario of the list.
+- **In by launch** is for what is reached from where the app opens by a control that is always there (a bottom tab), and for a scenario
+  about opening the app itself.
 - Before using a deeplink, check by hand once that it really reaches the destination. Gates on the way, like login or profile selection, do
   swallow the destination in practice.
 - The first step starts after the destination activity has called `reportFullyDrawn()` (the runner waits for `Fully drawn` in logcat, so as
