@@ -399,6 +399,7 @@ internal fun executeScenario(
         }
         val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, config.app,
             locale = config.device.locale, network = config.device.network, stepFrames = !videoStandsInForStepFrames, log = log, onSetupDone = { recorder?.start() },
+            onStepsDone = { stopRecordingTheSteps() },
             onRestoreCheckStarts = { recordRestoreCheckInItsOwnFile() },
             entries = project::entryOf, checksRestoreAfterKill = checksRestoreAfterProcessDeath)
 
