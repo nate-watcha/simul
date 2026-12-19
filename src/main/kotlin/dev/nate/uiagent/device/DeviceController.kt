@@ -27,6 +27,9 @@ class DeviceController(
 
     var replaying: Boolean = false
 
+    var whatWasLastTapped: WhatWasTapped? = null
+        private set
+
     val remote: RemoteController? by lazy { if (device.isTv) RemoteController(this, device) else null }
 
     internal val lastSeen: LogicalLayout? get() = grounding
@@ -51,6 +54,10 @@ class DeviceController(
     fun forget() {
         grounding = null
         settledWithNothingDoneSince = null
+    }
+
+    fun forgetWhatWasTapped() {
+        whatWasLastTapped = null
     }
 
     fun resetVerdict() {
@@ -101,6 +108,7 @@ class DeviceController(
                     return@traced "ERROR: '${handleOf(r.element)}' is plain text (no interactions); tapping it does nothing."
                 }
                 rememberGrounded(r.element)
+                whatWasLastTapped = WhatWasTapped.on(r.element, currentElements)
                 userTap(r.element)
                 "Tapped '${handleOf(r.element)}'.\n" + settleAndDiff("tap $target")
             }

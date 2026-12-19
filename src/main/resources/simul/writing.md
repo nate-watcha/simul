@@ -15,6 +15,8 @@ Actions (one step = one action):
 Checks (they look at the current screen only and operate nothing):
 
 - Label, state — `Verify the "Library" tab is selected`, `Verify the "Redeemed coupons" list is visible`
+- What was just tapped — `Verify the name of the friend just tapped is shown on the profile that opened`. The model knows what the steps
+  before did, and a replay compares the element with what the tap read in its own run ([replay.md](replay.md), "trace: what a replay looks at").
 - Absence — `Verify there is no "Edit"`. Say what is not there. The model judges it in a recording, but a replay does not look again:
   what is not there leaves no evidence.
 - One sentence may hold several expectations. If any one is false, the step is FAILED.
@@ -24,8 +26,8 @@ What it cannot do (do not write these as steps):
 - Long press, double tap, two-finger gestures, drag, screen rotation.
 - Content correctness ("are only films listed", a particular title, a price). It changes every time and a replay cannot judge it. If a person
   has to look, write it separately at the end of the description as `To watch in the video: …` and let the steps only get there.
-- Counting, branching ("if … then …"), remembering a value from an earlier step to compare. What depends on the state the last run left is
-  written in the body's `setup:` block, not as a step ([screens.md](screens.md), "One flow in one file").
+- Counting ("one more like than before"), branching ("if … then …"). What depends on the state the last run left is written in the
+  body's `setup:` block, not as a step ([screens.md](screens.md), "One flow in one file").
 - Waiting, starting the app. Neither is a step: the runner launches the app and waits for the screen to be drawn before the first step
   starts, and the model waits by itself for a screen that is loading to settle.
 
@@ -172,7 +174,8 @@ element's `text`, `contentDesc` and `resourceId` alike.
    should say (`"Change profile photo"`), and when everything is done report together which element got what.
 4. **A control's name is the one people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag)
    grounds well but only developers read it: not `Tap my_tab_likes` but `Tap the Likes tab`.
-5. **Only fixed things are quoted.** Content titles, banner copy and count badges are used neither as targets nor as checks. If only part of
+5. **Only fixed things are quoted.** Content titles, banner copy and count badges go in no quotes, of a target or of a check: what a
+   check has to say about them is said without quotes (`the name of the friend just tapped`). If only part of
    a label a check looks for is fixed, quote that part only (partial match): `Verify "'s collections" is visible`. A cell of a list is named
    by its order: `Tap the first collection card`. A replay finds it again not by the text in the cell but by which one it is among the cells
    with the same id. If the cells have no id, give every cell of that list the same testTag in the app.
@@ -222,6 +225,17 @@ Do not write `2. Verify "View as grid" is visible`. It passes when only the butt
 report says so without ever having seen the list change. A replay tells a check without quotes too, by what the model pointed at on the
 screen for it. A scenario written round it that way is not one to copy: when it has to be changed, write it straight. Do not rewrite the
 description to fit what can be checked either (`Tapping it changes the button text to "View as grid"`).
+
+The same holds for a row that opens a screen of its own. What is to be checked is that the screen is the one of the row tapped:
+
+```markdown
+Tapping a friend opens that friend's profile.
+
+1. Tap the first friend
+2. Verify the name of the friend just tapped is shown on the profile that opened
+```
+
+Do not write `2. Verify "Followers" is visible`. Every profile has it, so it passes when another person's profile opened.
 
 - Starts with `Verify …` (or ends with the Korean `… 확인한다`): that is how the report marks a check, and the model takes it as one
   from the sentence. Steps may otherwise be written in any language, with labels quoted as they appear on screen. It is an assert about

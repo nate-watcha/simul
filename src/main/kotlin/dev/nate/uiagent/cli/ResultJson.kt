@@ -222,6 +222,7 @@ object ResultJson {
         point.item?.let { put("in", buildJsonObject { put("id", it.id); put("nth", it.nth) }) }
         put("inside", point.inside)
         if (point.changedByTheStep) put("changed", true)
+        if (point.readsWhatWasTapped) put("tapped", true)
         point.bounds?.let { put("bounds", it.cornersJson()) }
     }
 
@@ -341,10 +342,11 @@ object ResultJson {
         val state: String? = null,
         val item: InItem? = null,
         val changedByTheStep: Boolean = false,
+        val readsWhatWasTapped: Boolean = false,
     ) {
         private val whatItIs: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
         private val whereItIs: String get() = item?.holding(whatItIs) ?: whatItIs
-        val text: String get() = if (changedByTheStep) "${PointedElement.CHANGE_OF} $whereItIs" else whereItIs
+        val text: String get() = PointedElement.heldAs(whereItIs, changedByTheStep, readsWhatWasTapped)
     }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
@@ -441,7 +443,7 @@ object ResultJson {
     private fun readPoint(p: JsonObject): Point? {
         val handle = p.str("handle") ?: return null
         val item = p.obj("in")?.let { InItem(it.str("id") ?: return@let null, it.int("nth") ?: return@let null) }
-        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true)
+        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true, p.bool("tapped") == true)
     }
 
     private fun readEvents(o: JsonObject, key: String): List<Event> = o.objects(key).mapNotNull { e ->

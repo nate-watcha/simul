@@ -61,12 +61,20 @@ data class PointedElement(
     val state: String? = null,
     val item: InItem? = null,
     val changedByTheStep: Boolean = false,
+    val readsWhatWasTapped: Boolean = false,
 ) {
     val whereItIs: String get() = item?.holding(ref) ?: ref
-    val heldAs: String get() = if (changedByTheStep) "$CHANGE_OF $whereItIs" else whereItIs
+    val heldAs: String get() = heldAs(whereItIs, changedByTheStep, readsWhatWasTapped)
 
     companion object {
         const val CHANGE_OF = "a change of"
+        const val READING_WHAT_WAS_TAPPED = "reading what was tapped"
+
+        fun heldAs(whereItIs: String, changedByTheStep: Boolean, readsWhatWasTapped: Boolean): String = when {
+            readsWhatWasTapped -> "$whereItIs $READING_WHAT_WAS_TAPPED"
+            changedByTheStep -> "$CHANGE_OF $whereItIs"
+            else -> whereItIs
+        }
     }
 }
 
@@ -99,6 +107,7 @@ object TraceJson {
     private val STATE_EVIDENCE_KEYS = listOf("states" to true, "off" to false)
     private const val IN_ITEM = "in"
     private const val CHANGED_BY_THE_STEP = "changed"
+    private const val READS_WHAT_WAS_TAPPED = "tapped"
     private const val WHOLE_LABEL = "wholeLabel"
     private val TOOLS_RECORDED_WITH_THE_ELEMENTS_LABEL = setOf(TraceTool.TAP, TraceTool.TYPE)
 
@@ -144,6 +153,7 @@ object TraceJson {
         b.bounds?.let { put("bounds", it.cornersJson()) }
         if (b.inside > 0) put("inside", b.inside)
         if (b.changedByTheStep) put(CHANGED_BY_THE_STEP, true)
+        if (b.readsWhatWasTapped) put(READS_WHAT_WAS_TAPPED, true)
     }
 
     private fun stateEvidenceJson(e: StateEvidence): JsonObject = buildJsonObject {
@@ -221,7 +231,7 @@ object TraceJson {
 
     private fun parseBecause(o: JsonObject): PointedElement? {
         val ref = o.str("ref") ?: return null
-        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o), o.bool(CHANGED_BY_THE_STEP) == true)
+        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o), o.bool(CHANGED_BY_THE_STEP) == true, o.bool(READS_WHAT_WAS_TAPPED) == true)
     }
 
     private fun parseAction(o: JsonObject): TraceAction = TraceAction(

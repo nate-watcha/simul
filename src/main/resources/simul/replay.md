@@ -17,11 +17,15 @@ stops the video with the element outlined: what is drawn there is what a replay 
 - **What the model pointed at**, up to three elements a step, written down as the thing about it that stays:
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
     step is held by too;
+  - else, for an element that came to read what the last tap read (the name on a profile opened from a row, a title that takes the name
+    of the row tapped), that it reads what was tapped (`my_profile_name reading what was tapped`): a replay compares it with what its own
+    tap read — the element tapped, what is inside it, and the row it is in — so another day's row passes, and another one's screen
+    or a tap that did nothing does not;
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
   - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words; when those
-    words were already on the screen (a title that takes the name of the row tapped), that the id reads otherwise than before the step
-    (`a change of toolbarTitle`), which a replay compares with what it read before the step in its own run, so another day's row passes
-    and a tap that did nothing does not;
+    words were already on the screen and are not what was tapped (a title that takes the name of the page coming next), that the id
+    reads otherwise than before the step (`a change of toolbarTitle`), which a replay compares with what it read before the step in
+    its own run, so another day's page passes and a tap that did nothing does not;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
     when it has none, and its own label only when there is no id there. A step that acted is not held by that: when all the model
     pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it

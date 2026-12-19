@@ -58,8 +58,10 @@ class Replayer(
         val heldSomethingWhenRecorded = pointed.inside > 0
         val readsAsBeforeTheStep =
             pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
+        val tappedInThisRun = controller.whatWasLastTapped
+        val readsSomethingElseThanWasTapped = pointed.readsWhatWasTapped && tappedInThisRun != null && thereNow.none(tappedInThisRun::isReadBy)
         return when {
-            thereNow.isEmpty() || readsAsBeforeTheStep -> pointed.heldAs
+            thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped -> pointed.heldAs
             heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
             else -> null
         }

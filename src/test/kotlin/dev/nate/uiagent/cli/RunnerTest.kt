@@ -435,27 +435,99 @@ class RunnerTest {
 
     private val openTheFirstCollection = Scenario("c", emptyList(), null, listOf("Tap the first collection"))
 
+    private fun pageOf(title: String, comingNext: String) = layout(
+        el(title, resourceId = "toolbarTitle", id = 0, center = Point(250, 104)),
+        el("Next", resourceId = "next", interactions = listOf("clickable"), id = 1, center = Point(600, 104)),
+        el(comingNext, resourceId = "coming_next", id = 2, center = Point(360, 400)),
+    )
+
+    private val goToTheNextPage = Scenario("n", emptyList(), null, listOf("Tap Next"))
+
     @Test
     fun `a pointed element that kept its id and came to read what was already on screen is held as changed by the step, against the screen before it in each run`() {
+        val recordedOn = pageOf("Top rated", comingNext = "Classics")
+        val h = Harness(FakeDevice(recordedOn, recordedOn, pageOf("Classics", comingNext = "Dramas"), pageOf("Classics", comingNext = "Dramas"))) { c, _ ->
+            c.tap("Next")
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
+        val trace = assertNotNull(h.runner.run(goToTheNextPage, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf(PointedElement("toolbarTitle", changedByTheStep = true)), trace.steps[0].pointedAt.map { it.copy(bounds = null) })
+        assertEquals(trace.steps[0].pointedAt, TraceJson.parse(TraceJson.render(trace)).steps[0].pointedAt)
+
+        val onAnotherDaysData = pageOf("Westerns", comingNext = "Noir")
+        val otherPagesThatDay = replayRunner(FakeDevice(onAnotherDaysData, onAnotherDaysData, pageOf("Noir", comingNext = "Epics")))
+        assertEquals(StepStatus.PASSED, otherPagesThatDay.run(goToTheNextPage, trace = trace, mode = RunMode.REPLAY).status)
+
+        val theTapDidNothing = replayRunner(FakeDevice(recordedOn)).run(goToTheNextPage, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, theTapDidNothing.status)
+        assertEquals("replay broken: evidence not on screen: a change of toolbarTitle", theTapDidNothing.steps[0].reason)
+    }
+
+    @Test
+    fun `a pointed element that came to read what the tap read is held as reading what was tapped, against what the tap of each run read`() {
         val recordedOn = listOfCollections("Top rated", "Classics")
         val h = Harness(FakeDevice(recordedOn, recordedOn, filmsOf("Top rated"), filmsOf("Top rated"))) { c, _ ->
             c.tap("Top rated")
             OK
         }
-        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle"), lineOf(numbered, "\"list\"")) }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
         val trace = assertNotNull(h.runner.run(openTheFirstCollection, trace = null, mode = RunMode.LLM).updatedTrace)
 
-        assertEquals(listOf(true, false), trace.steps[0].pointedAt.map { it.changedByTheStep })
-        assertEquals(listOf("toolbarTitle", "list"), trace.steps[0].evidence)
+        assertEquals(listOf(PointedElement("toolbarTitle", readsWhatWasTapped = true)), trace.steps[0].pointedAt.map { it.copy(bounds = null) })
+        assertEquals(listOf("toolbarTitle reading what was tapped"), heldBy(trace.steps[0].evidence, trace.steps[0].stateEvidence, trace.steps[0].pointedAt))
         assertEquals(trace.steps[0].pointedAt, TraceJson.parse(TraceJson.render(trace)).steps[0].pointedAt)
 
         val onAnotherDaysData = listOfCollections("Classics", "Top rated")
         val anotherCollectionIsFirst = replayRunner(FakeDevice(onAnotherDaysData, onAnotherDaysData, filmsOf("Classics")))
         assertEquals(StepStatus.PASSED, anotherCollectionIsFirst.run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY).status)
 
-        val theTapDidNothing = replayRunner(FakeDevice(recordedOn)).run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY)
-        assertEquals(StepStatus.FAILED, theTapDidNothing.status)
-        assertEquals("replay broken: evidence not on screen: a change of toolbarTitle", theTapDidNothing.steps[0].reason)
+        val anotherOnesScreenOpened = replayRunner(FakeDevice(recordedOn, recordedOn, filmsOf("Classics")))
+            .run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, anotherOnesScreenOpened.status)
+        assertEquals("replay broken: evidence not on screen: toolbarTitle reading what was tapped", anotherOnesScreenOpened.steps[0].reason)
+
+        assertEquals(StepStatus.FAILED, replayRunner(FakeDevice(recordedOn)).run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY).status)
+    }
+
+    private fun friends(vararg names: String) = layout(
+        el("Friends", resourceId = "toolbarTitle", id = 0, center = Point(250, 104)),
+        *names.mapIndexed { i, name ->
+            el(name, resourceId = "friend_item", interactions = listOf("clickable"), id = 1 + i, center = Point(360, 236 + 110 * i))
+        }.toTypedArray(),
+    )
+
+    private fun profileOf(name: String) = layout(
+        el(name, resourceId = "profile_name", id = 0, center = Point(100, 660)),
+        el("Followers", resourceId = "followers", interactions = listOf("clickable"), id = 1, center = Point(73, 716)),
+    )
+
+    private val openAFriendsProfile = Scenario(
+        "f", emptyList(), null,
+        listOf("Tap the first friend", "Verify the name of the friend just tapped is shown on the profile that opened"),
+    )
+
+    @Test
+    fun `a check of what was just tapped is held by the element reading what the tap read - another one's screen fails it in a replay`() {
+        val recordedOn = friends("Ann", "Bob")
+        val h = Harness(FakeDevice(recordedOn, recordedOn, profileOf("Ann"), profileOf("Ann"))) { c, step ->
+            if (step.startsWith("Tap")) c.tap("Ann")
+            OK
+        }
+        h.executor.pointer = { step, numbered -> listOf(lineOf(numbered, if (step.startsWith("Tap")) "followers" else "profile_name")) }
+        val trace = assertNotNull(h.runner.run(openAFriendsProfile, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf("followers"), trace.steps[0].pointedAt.map { it.heldAs })
+        assertEquals(listOf("profile_name reading what was tapped"), trace.steps[1].pointedAt.map { it.heldAs })
+
+        val onAnotherDaysData = friends("Bob", "Ann")
+        val anotherFriendIsFirst = replayRunner(FakeDevice(onAnotherDaysData, onAnotherDaysData, profileOf("Bob")))
+        assertEquals(StepStatus.PASSED, anotherFriendIsFirst.run(openAFriendsProfile, trace = trace, mode = RunMode.REPLAY).status)
+
+        val anotherOnesProfileOpened = replayRunner(FakeDevice(recordedOn, recordedOn, profileOf("Bob"))).run(openAFriendsProfile, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(listOf(StepStatus.PASSED, StepStatus.FAILED), anotherOnesProfileOpened.steps.map { it.status })
+        assertEquals("replay broken: evidence not on screen: profile_name reading what was tapped", anotherOnesProfileOpened.steps[1].reason)
     }
 
     @Test

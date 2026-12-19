@@ -59,6 +59,14 @@ class ReplayerTest {
     }
 
     @Test
+    fun `what was recorded reading what was tapped asks only that it is there in a run that tapped nothing`() {
+        val readWhatWasTapped = theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle", readsWhatWasTapped = true), PointedElement("list")))
+
+        assertNull(replay(FakeDevice(layout(title, list)), readWhatWasTapped).broken)
+        assertEquals(listOf("toolbarTitle reading what was tapped"), replay(FakeDevice(layout(list)), readWhatWasTapped).missing)
+    }
+
+    @Test
     fun `replays a tap by label and passes on evidence`() {
         val tab = el("웹툰", interactions = listOf("clickable"), center = Point(360, 1176), id = 0)
         val before = layout(tab, el("구독", id = 1, center = Point(500, 1176)))
