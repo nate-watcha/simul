@@ -17,11 +17,17 @@ stops the video with the element outlined: what is drawn there is what a replay 
 - **What the model pointed at**, up to three elements a step, written down as the thing about it that stays:
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
     step is held by too;
+  - else, for an element that came to read what was tapped (a title that takes the name of the row tapped), that it reads what was
+    tapped (`toolbarTitle reading what was tapped`), or the one part of it that reads so (`my_profile_name reading name_text of what was
+    tapped`, a profile opened from a row that holds the name). A replay compares it with what that part reads in its own run, so
+    another day's row passes, and another one's screen or a tap that did nothing does not. It holds for the step that tapped and the
+    checks straight after it. The words have to be the same, and the part has to be the only one in the row that reads them and have
+    an id of its own: otherwise the element is written down as below. A replay whose row has no such part does not compare, and says so;
   - else the resourceId of the view the step opened: the outermost id on it or around it that was not on screen before;
   - else, for an element that kept its id and changed its words (a button that reads "Follow", then "Unfollow"), the words; when those
-    words were already on the screen (a title that takes the name of the row tapped), that the id reads otherwise than before the step
-    (`a change of toolbarTitle`), which a replay compares with what it read before the step in its own run, so another day's row passes
-    and a tap that did nothing does not;
+    words were already on the screen and are not what was tapped (a title that takes the name of the page coming next), that the id
+    reads otherwise than before the step (`a change of toolbarTitle`), which a replay compares with what it read before the step in
+    its own run, so another day's page passes and a tap that did nothing does not;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
     when it has none, and its own label only when there is no id there. A step that acted is not held by that: when all the model
     pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
