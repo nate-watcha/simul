@@ -116,7 +116,7 @@ each with its reason in a line and the choices to pick from. When no row applies
 - For every check: **had what the description says not happened, would this check still pass?** Text beside it picked to have something to
   quote, something that was on the screen before the tap, and the first screen come back to after going away all pass. A label the
   previous screen had too is no evidence of arrival: use what only the screen arrived at has.
-- The last step closes by checking the result with a fixed anchor.
+- The last step closes by checking the result the description names: in quotes where its text is fixed, as what it is where it is not.
 - Screen, behaviour and state do not overlap with an existing scenario. If the steps that get to the screen are repeated in every scenario,
   move them to `_entry.md`.
 - Cover the steps and read only `name`, the description, and the section titles and descriptions in turn. Someone who does not know the

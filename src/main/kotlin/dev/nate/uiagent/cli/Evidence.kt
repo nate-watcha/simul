@@ -1,6 +1,7 @@
 package dev.nate.uiagent.cli
 
 import dev.nate.uiagent.LogicalElement
+import dev.nate.uiagent.device.WhatWasTapped
 import dev.nate.uiagent.device.computeDiff
 import dev.nate.uiagent.device.diffKey
 
@@ -140,6 +141,7 @@ internal fun replayEvidenceOf(
     screen: List<LogicalElement>,
     screenBefore: List<LogicalElement>,
     turnedOff: List<StateEvidence>,
+    tapped: WhatWasTapped? = null,
 ): List<PointedElement> {
     fun because(ref: String, element: LogicalElement, state: String? = null) =
         PointedElement(ref, element.bounds, descendantsOf(element, screen).size, state, itemHolding(element, ref, screen))
@@ -150,6 +152,11 @@ internal fun replayEvidenceOf(
         turnedOff.filter { it.ref == ref && it.item == itsItem }.map { TURNED_OFF_PREFIX + it.state }
     if (ref != null && states.isNotEmpty()) return states.map { because(ref, pointed, it) }
 
+    val byItsOwnId = pointed.resourceId?.takeIf { pointed.label != null }?.let { because(it, pointed) }
+    val partOfTheTappedItReads = tapped?.partReadBy(pointed)
+    val readSoBeforeTheTap = byItsOwnId != null && tapped != null && elementsAt(byItsOwnId, tapped.screenBeforeTheTap).any { it.words.any(pointed.words::contains) }
+    if (byItsOwnId != null && partOfTheTappedItReads != null && !readSoBeforeTheTap) return listOf(byItsOwnId.copy(readsOfTheTapped = partOfTheTappedItReads))
+
     val idsAroundInnermostFirst = selfAndAncestors(pointed, screen).mapNotNull { element -> element.resourceId?.let { it to element } }
     val idsBefore = screenBefore.mapNotNull { it.resourceId }.toSet()
     idsAroundInnermostFirst.lastOrNull { (id, _) -> id !in idsBefore }?.let { (id, element) -> return listOf(because(id, element)) }
@@ -157,7 +164,6 @@ internal fun replayEvidenceOf(
     val wordsItCameToRead = pointed.label?.takeIf { words -> pointed.resourceId != null && screenBefore.none { it.label == words } }
     if (wordsItCameToRead != null) return listOf(because(wordsItCameToRead, pointed))
 
-    val byItsOwnId = pointed.resourceId?.takeIf { pointed.label != null }?.let { because(it, pointed) }
     if (byItsOwnId != null && readsOtherwiseThanBefore(byItsOwnId, screenBefore, screen)) return listOf(byItsOwnId.copy(changedByTheStep = true))
 
     val ownIdOrNearestAround = idsAroundInnermostFirst.firstOrNull() ?: pointed.label?.let { it to pointed }
@@ -168,10 +174,13 @@ internal fun readsOtherwiseThanBefore(pointed: PointedElement, before: List<Logi
     whatIsReadAt(pointed, before) != whatIsReadAt(pointed, now)
 
 private fun whatIsReadAt(pointed: PointedElement, screen: List<LogicalElement>): Set<String> =
-    whereToLook(pointed.item, screen).orEmpty().filter { it.resourceId == pointed.ref }.mapNotNull { it.label }.toSet()
+    elementsAt(pointed, screen).mapNotNull { it.label }.toSet()
+
+internal fun elementsAt(pointed: PointedElement, screen: List<LogicalElement>): List<LogicalElement> =
+    whereToLook(pointed.item, screen).orEmpty().filter { it.resourceId == pointed.ref }
 
 internal fun PointedElement.wasThereBefore(before: List<LogicalElement>): Boolean =
-    state == null && !changedByTheStep && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
+    state == null && !changedByTheStep && readsOfTheTapped == null && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
 
 internal fun notOfTheStep(pointedAt: List<String>): String =
     "not held by ${pointedAt.joinToString(", ")}: on screen before the step and reading the same, so a replay would pass had the step " +

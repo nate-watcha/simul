@@ -15,6 +15,7 @@ import dev.nate.uiagent.device.DevicePins
 import dev.nate.uiagent.device.DeviceSettings
 import dev.nate.uiagent.device.SettingChange
 import dev.nate.uiagent.device.WayBack
+import dev.nate.uiagent.device.WhatWasTapped
 import dev.nate.uiagent.device.computeDiff
 import dev.nate.uiagent.device.elementJson
 import dev.nate.uiagent.secs
@@ -199,6 +200,7 @@ class ScenarioRunner(
         val scrolled: Boolean,
         val acted: Boolean,
         val markedAsNewOrChanged: Set<Int>,
+        val tapped: WhatWasTapped?,
     )
 
     private class AskedAfterLastStep(val question: WhyQuestion, val reportIndex: Int, val traceStepIndex: Int)
@@ -247,6 +249,7 @@ class ScenarioRunner(
         }
 
         private fun bringAppToEntry() {
+            controller.forgetWhatWasTapped()
             scenario.setup?.let {
                 appLocale = deviceChanges.applyBeforeLaunch(it.device)
                 enter(it, appLocale, alreadyInAccount = false)
@@ -460,7 +463,7 @@ class ScenarioRunner(
                 if (status == StepStatus.PASSED && after.isNotEmpty())
                     WhyQuestion(
                         text, reason, numberedScreen(before, after), after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled,
-                        acted, newOrChanged(before, after),
+                        acted, newOrChanged(before, after), controller.whatWasLastTapped,
                     )
                 else null
             val report = StepReport(
@@ -747,7 +750,7 @@ class ScenarioRunner(
         val pointedAndWhatItIsWrittenAs =
             if (question.scrolled) emptyList()
             else lines.map { question.screen[it - 1] }.flatMap { pointed ->
-                replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff)
+                replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff, question.tapped)
                     .map { pointed to if (question.acted) it else it.copy(changedByTheStep = false) }
             }
                 .filterNot { (_, writtenAs) -> writtenAs.ref in volatileRefs }

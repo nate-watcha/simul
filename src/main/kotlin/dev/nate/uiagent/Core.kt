@@ -75,9 +75,11 @@ data class LogicalElement(
     val origin: Origin = Origin.NATIVE,
     val parentId: Int? = null,
 ) {
+    val words: List<String> get() = label?.split(LABEL_PART_SEPARATOR).orEmpty()
+
     fun matchesExact(t: String): Boolean =
         label.equals(t, ignoreCase = true) ||
-            label?.split(LABEL_PART_SEPARATOR)?.any { it.equals(t, ignoreCase = true) } == true ||
+            words.any { it.equals(t, ignoreCase = true) } ||
             resourceId.equals(t, ignoreCase = true)
 
     fun matchesLoose(t: String): Boolean = label?.contains(t, ignoreCase = true) == true

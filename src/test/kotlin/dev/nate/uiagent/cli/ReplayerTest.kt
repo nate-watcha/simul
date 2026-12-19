@@ -7,6 +7,7 @@ import dev.nate.uiagent.el
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.TappedPart
 import dev.nate.uiagent.LogicalLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +57,14 @@ class ReplayerTest {
 
         assertNull(replay(FakeDevice(layout(title, list)), changedWhenRecorded).broken)
         assertEquals(listOf("a change of toolbarTitle"), replay(FakeDevice(layout(list)), changedWhenRecorded).missing)
+    }
+
+    @Test
+    fun `what was recorded reading what was tapped asks only that it is there in a run that tapped nothing`() {
+        val readWhatWasTapped = theListIsShown.copy(pointedAt = listOf(PointedElement("toolbarTitle", readsOfTheTapped = TappedPart.ITSELF), PointedElement("list")))
+
+        assertNull(replay(FakeDevice(layout(title, list)), readWhatWasTapped).broken)
+        assertEquals(listOf("toolbarTitle reading what was tapped"), replay(FakeDevice(layout(list)), readWhatWasTapped).missing)
     }
 
     @Test
