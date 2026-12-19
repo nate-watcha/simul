@@ -121,6 +121,7 @@ class ScenarioRunner(
     private val stepFrames: Boolean = true,
     private val log: (String) -> Unit = {},
     private val onSetupDone: () -> Unit = {},
+    private val onStepsDone: () -> Unit = {},
     private val onRestoreCheckStarts: () -> Unit = {},
     private val entries: (String) -> ScreenEntry? = { null },
     private val checksRestoreAfterKill: Boolean = false,
@@ -244,6 +245,7 @@ class ScenarioRunner(
             }
             if (mode == RunMode.REPLAY && trace != null) warnWhereDeviceDiffersFromRecording(trace)
             for ((index, section) in sections.withIndex()) runSection(index, section)
+            onStepsDone()
             askWhyStepsPassed()
             return result()
         }

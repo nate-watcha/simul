@@ -35,6 +35,7 @@ private class Harness(
     device: Device,
     locale: String? = null,
     log: (String) -> Unit = {},
+    onStepsDone: () -> Unit = {},
     behavior: (DeviceController, String) -> Verdict,
 ) {
     val listener = SwitchableListener()
@@ -42,7 +43,7 @@ private class Harness(
     val executor = ScriptedExecutor { text -> behavior(controller, text) }
     val ops = FakeOps()
     val reportDir = tempDir()
-    val runner = ScenarioRunner(controller, listener, ops, executor, reportDir, app = APP, locale = locale, log = log)
+    val runner = ScenarioRunner(controller, listener, ops, executor, reportDir, app = APP, locale = locale, log = log, onStepsDone = onStepsDone)
 }
 
 private fun replayRunner(
@@ -344,7 +345,7 @@ class RunnerTest {
     @Test
     fun `a passed step is held by what the model pointed at, asked once the last step is done — a state for what carries one, the component's id for what is inside one`() {
         val order = mutableListOf<String>()
-        val h = Harness(tabThenFeed()) { c, text ->
+        val h = Harness(tabThenFeed(), onStepsDone = { order += "steps done" }) { c, text ->
             order += "step"
             tapsTheTabWhenToldTo(c, text)
         }
@@ -359,7 +360,7 @@ class RunnerTest {
         val recorded = h.runner.run(feedScenario, trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.PASSED, recorded.status)
-        assertEquals(listOf("step", "step", "why", "why"), order)
+        assertEquals(listOf("step", "step", "steps done", "why", "why"), order, "the video of the steps ends before the model is asked why")
         assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
         val trace = assertNotNull(recorded.updatedTrace)
         assertEquals(listOf(PointedElement("웹툰", tab.bounds, 0, "selected"), PointedElement("feed_list", feedListBounds, 1)), trace.steps[0].pointedAt)
