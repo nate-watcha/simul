@@ -5,6 +5,7 @@ import dev.nate.uiagent.agent.llmFromJson
 import dev.nate.uiagent.agent.llmJson
 import dev.nate.uiagent.arr
 import dev.nate.uiagent.bool
+import dev.nate.uiagent.device.TappedPart
 import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.int
 import dev.nate.uiagent.json
@@ -222,7 +223,7 @@ object ResultJson {
         point.item?.let { put("in", buildJsonObject { put("id", it.id); put("nth", it.nth) }) }
         put("inside", point.inside)
         if (point.changedByTheStep) put("changed", true)
-        if (point.readsWhatWasTapped) put("tapped", true)
+        point.readsOfTheTapped?.let { part -> put("tapped", buildJsonObject { part.id?.let { put("part", it) } }) }
         point.bounds?.let { put("bounds", it.cornersJson()) }
     }
 
@@ -342,11 +343,11 @@ object ResultJson {
         val state: String? = null,
         val item: InItem? = null,
         val changedByTheStep: Boolean = false,
-        val readsWhatWasTapped: Boolean = false,
+        val readsOfTheTapped: TappedPart? = null,
     ) {
         private val whatItIs: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
         private val whereItIs: String get() = item?.holding(whatItIs) ?: whatItIs
-        val text: String get() = PointedElement.heldAs(whereItIs, changedByTheStep, readsWhatWasTapped)
+        val text: String get() = PointedElement.heldAs(whereItIs, changedByTheStep, readsOfTheTapped)
     }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
@@ -443,7 +444,7 @@ object ResultJson {
     private fun readPoint(p: JsonObject): Point? {
         val handle = p.str("handle") ?: return null
         val item = p.obj("in")?.let { InItem(it.str("id") ?: return@let null, it.int("nth") ?: return@let null) }
-        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true, p.bool("tapped") == true)
+        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true, p.obj("tapped")?.let { TappedPart(it.str("part")) })
     }
 
     private fun readEvents(o: JsonObject, key: String): List<Event> = o.objects(key).mapNotNull { e ->

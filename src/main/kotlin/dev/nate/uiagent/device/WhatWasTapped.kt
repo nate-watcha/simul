@@ -2,22 +2,33 @@ package dev.nate.uiagent.device
 
 import dev.nate.uiagent.LogicalElement
 
-class WhatWasTapped(val words: Set<String>, val screenBeforeTheTap: List<LogicalElement>) {
-    fun isReadBy(element: LogicalElement): Boolean = element.words.any { it in words }
+data class TappedPart(val id: String?) {
+    val isTheTappedItself: Boolean get() = id == null
 
     companion object {
-        fun on(tapped: LogicalElement, screen: List<LogicalElement>): WhatWasTapped {
-            val cellItIsIn = ancestorsOf(tapped, screen).firstOrNull { around -> around.resourceId?.let { id -> screen.count { it.resourceId == id } > 1 } == true }
-            val read = listOfNotNull(tapped, cellItIsIn).flatMap { withAllInside(it, screen) }.flatMap { it.words }
-            return WhatWasTapped(read.toSet(), screen)
-        }
-
-        private fun ancestorsOf(element: LogicalElement, screen: List<LogicalElement>): List<LogicalElement> =
-            generateSequence(element) { inner -> inner.parentId?.let { parentId -> screen.firstOrNull { it.id == parentId } } }.drop(1).toList()
-
-        private fun withAllInside(element: LogicalElement, screen: List<LogicalElement>): List<LogicalElement> =
-            generateSequence(listOf(element)) { parents -> parents.map { it.id }.let { ids -> screen.filter { it.parentId in ids } }.ifEmpty { null } }
-                .flatten()
-                .toList()
+        val ITSELF = TappedPart(null)
     }
+}
+
+class WhatWasTapped(val element: LogicalElement, val screenBeforeTheTap: List<LogicalElement>) {
+    private val inside: List<LogicalElement> =
+        generateSequence(listOf(element)) { parents -> parents.map { it.id }.let { ids -> screenBeforeTheTap.filter { it.parentId in ids } }.ifEmpty { null } }
+            .drop(1)
+            .flatten()
+            .toList()
+
+    fun partReadBy(reader: LogicalElement): TappedPart? {
+        if (element.sharesAWordWith(reader)) return TappedPart.ITSELF
+        val theOnePartReadingSo = inside.singleOrNull { it.sharesAWordWith(reader) } ?: return null
+        return theOnePart(theOnePartReadingSo.resourceId)?.let { TappedPart(it.resourceId) }
+    }
+
+    fun wordsOf(part: TappedPart): Set<String>? {
+        val read = if (part.isTheTappedItself) element else theOnePart(part.id)
+        return read?.words?.toSet()?.ifEmpty { null }
+    }
+
+    private fun theOnePart(id: String?): LogicalElement? = id?.let { named -> inside.singleOrNull { it.resourceId == named } }
+
+    private fun LogicalElement.sharesAWordWith(other: LogicalElement): Boolean = words.any { it in other.words }
 }

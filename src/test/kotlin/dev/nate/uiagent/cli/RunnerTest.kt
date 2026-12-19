@@ -14,6 +14,7 @@ import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceOps
 import dev.nate.uiagent.device.DevicePins
+import dev.nate.uiagent.device.TappedPart
 import dev.nate.uiagent.device.DeviceSetting
 import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.device.syntheticHandle
@@ -475,7 +476,7 @@ class RunnerTest {
         h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
         val trace = assertNotNull(h.runner.run(openTheFirstCollection, trace = null, mode = RunMode.LLM).updatedTrace)
 
-        assertEquals(listOf(PointedElement("toolbarTitle", readsWhatWasTapped = true)), trace.steps[0].pointedAt.map { it.copy(bounds = null) })
+        assertEquals(listOf(PointedElement("toolbarTitle", readsOfTheTapped = TappedPart.ITSELF)), trace.steps[0].pointedAt.map { it.copy(bounds = null) })
         assertEquals(listOf("toolbarTitle reading what was tapped"), heldBy(trace.steps[0].evidence, trace.steps[0].stateEvidence, trace.steps[0].pointedAt))
         assertEquals(trace.steps[0].pointedAt, TraceJson.parse(TraceJson.render(trace)).steps[0].pointedAt)
 
@@ -491,10 +492,16 @@ class RunnerTest {
         assertEquals(StepStatus.FAILED, replayRunner(FakeDevice(recordedOn)).run(openTheFirstCollection, trace = trace, mode = RunMode.REPLAY).status)
     }
 
-    private fun friends(vararg names: String) = layout(
+    private fun friends(vararg names: String, nameIs: String = "friend_name", alsoReadsTheName: String? = null) = layout(
         el("Friends", resourceId = "toolbarTitle", id = 0, center = Point(250, 104)),
-        *names.mapIndexed { i, name ->
-            el(name, resourceId = "friend_item", interactions = listOf("clickable"), id = 1 + i, center = Point(360, 236 + 110 * i))
+        *names.flatMapIndexed { i, name ->
+            val row = 1 + i * 10
+            listOfNotNull(
+                el(null, resourceId = "friend_item", interactions = listOf("clickable"), id = row, center = Point(360, 236 + 110 * i)),
+                el(name, resourceId = nameIs, id = row + 1, center = Point(200, 226 + 110 * i), parentId = row),
+                el("Rated 4.5", resourceId = "friend_meta", id = row + 2, center = Point(200, 256 + 110 * i), parentId = row),
+                alsoReadsTheName?.let { el(name, resourceId = it, id = row + 3, center = Point(600, 236 + 110 * i), parentId = row) },
+            )
         }.toTypedArray(),
     )
 
@@ -508,18 +515,23 @@ class RunnerTest {
         listOf("Tap the first friend", "Verify the name of the friend just tapped is shown on the profile that opened"),
     )
 
-    @Test
-    fun `a check of what was just tapped is held by the element reading what the tap read - another one's screen fails it in a replay`() {
-        val recordedOn = friends("Ann", "Bob")
-        val h = Harness(FakeDevice(recordedOn, recordedOn, profileOf("Ann"), profileOf("Ann"))) { c, step ->
-            if (step.startsWith("Tap")) c.tap("Ann")
+    private fun recordedOpeningAFriendsProfile(friendsList: LogicalLayout): TraceFile {
+        val h = Harness(FakeDevice(friendsList, friendsList, profileOf("Ann"), profileOf("Ann"))) { c, step ->
+            if (step.startsWith("Tap")) c.tap(syntheticHandle(friendsList.elements.first { it.resourceId == "friend_item" }))
             OK
         }
         h.executor.pointer = { step, numbered -> listOf(lineOf(numbered, if (step.startsWith("Tap")) "followers" else "profile_name")) }
-        val trace = assertNotNull(h.runner.run(openAFriendsProfile, trace = null, mode = RunMode.LLM).updatedTrace)
+        return assertNotNull(h.runner.run(openAFriendsProfile, trace = null, mode = RunMode.LLM).updatedTrace)
+    }
+
+    @Test
+    fun `a check of the row just tapped is held by the part of the row the element reads - another one's screen fails it in a replay`() {
+        val recordedOn = friends("Ann", "Bob")
+        val trace = recordedOpeningAFriendsProfile(recordedOn)
 
         assertEquals(listOf("followers"), trace.steps[0].pointedAt.map { it.heldAs })
-        assertEquals(listOf("profile_name reading what was tapped"), trace.steps[1].pointedAt.map { it.heldAs })
+        assertEquals(listOf("profile_name reading friend_name of what was tapped"), trace.steps[1].pointedAt.map { it.heldAs })
+        assertEquals(trace.steps[1].pointedAt, TraceJson.parse(TraceJson.render(trace)).steps[1].pointedAt)
 
         val onAnotherDaysData = friends("Bob", "Ann")
         val anotherFriendIsFirst = replayRunner(FakeDevice(onAnotherDaysData, onAnotherDaysData, profileOf("Bob")))
@@ -527,7 +539,44 @@ class RunnerTest {
 
         val anotherOnesProfileOpened = replayRunner(FakeDevice(recordedOn, recordedOn, profileOf("Bob"))).run(openAFriendsProfile, trace = trace, mode = RunMode.REPLAY)
         assertEquals(listOf(StepStatus.PASSED, StepStatus.FAILED), anotherOnesProfileOpened.steps.map { it.status })
-        assertEquals("replay broken: evidence not on screen: profile_name reading what was tapped", anotherOnesProfileOpened.steps[1].reason)
+        assertEquals("replay broken: evidence not on screen: profile_name reading friend_name of what was tapped", anotherOnesProfileOpened.steps[1].reason)
+    }
+
+    @Test
+    fun `what the row tapped reads in two places, or in a place with no id, is not written down as read off it`() {
+        val twoPartsReadTheName = recordedOpeningAFriendsProfile(friends("Ann", "Bob", alsoReadsTheName = "friend_initials"))
+        assertEquals(listOf("profile_name"), twoPartsReadTheName.steps[1].pointedAt.map { it.heldAs })
+
+        val everyRowHoldsTwoOfThatId = recordedOpeningAFriendsProfile(friends("Ann", "Bob", alsoReadsTheName = "friend_name"))
+        assertEquals(listOf("profile_name"), everyRowHoldsTwoOfThatId.steps[1].pointedAt.map { it.heldAs })
+    }
+
+    @Test
+    fun `a row that has no such part in a replay is not compared - the step is held by the id alone and the run says so`() {
+        val trace = recordedOpeningAFriendsProfile(friends("Ann", "Bob"))
+        val said = mutableListOf<String>()
+        val theNameIsTaggedOtherwiseNow = friends("Ann", "Bob", nameIs = "friend_title")
+        val replayed = replayRunner(FakeDevice(theNameIsTaggedOtherwiseNow, theNameIsTaggedOtherwiseNow, profileOf("Bob")), log = { said += it })
+            .run(openAFriendsProfile, trace = trace, mode = RunMode.REPLAY)
+
+        assertEquals(StepStatus.PASSED, replayed.status)
+        assertTrue(said.any { "profile_name reading friend_name of what was tapped — held by its id alone in this run" in it }, said.joinToString("\n"))
+    }
+
+    @Test
+    fun `what was tapped is read off only until something else is done - a check after going back is held as before`() {
+        val friendsList = friends("Ann", "Bob")
+        val scenario = Scenario("s", emptyList(), null, listOf("Tap the first friend", "Go back", "Verify the name is shown"))
+        val h = Harness(FakeDevice(friendsList, friendsList, profileOf("Ann"), profileOf("Ann"))) { c, step ->
+            if (step.startsWith("Tap")) c.tap(syntheticHandle(friendsList.elements.first { it.resourceId == "friend_item" }))
+            if (step.startsWith("Go")) c.back()
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "profile_name")) }
+        val trace = assertNotNull(h.runner.run(scenario, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals("profile_name reading friend_name of what was tapped", trace.steps[0].pointedAt.single().heldAs)
+        assertEquals(listOf("profile_name"), trace.steps[2].pointedAt.map { it.heldAs })
     }
 
     @Test

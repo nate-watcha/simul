@@ -153,10 +153,9 @@ internal fun replayEvidenceOf(
     if (ref != null && states.isNotEmpty()) return states.map { because(ref, pointed, it) }
 
     val byItsOwnId = pointed.resourceId?.takeIf { pointed.label != null }?.let { because(it, pointed) }
-    val cameToReadWhatWasTapped = byItsOwnId?.takeIf {
-        tapped != null && tapped.isReadBy(pointed) && elementsAt(it, tapped.screenBeforeTheTap).none(tapped::isReadBy)
-    }
-    if (cameToReadWhatWasTapped != null) return listOf(cameToReadWhatWasTapped.copy(readsWhatWasTapped = true))
+    val partOfTheTappedItReads = tapped?.partReadBy(pointed)
+    val readSoBeforeTheTap = byItsOwnId != null && tapped != null && elementsAt(byItsOwnId, tapped.screenBeforeTheTap).any { it.words.any(pointed.words::contains) }
+    if (byItsOwnId != null && partOfTheTappedItReads != null && !readSoBeforeTheTap) return listOf(byItsOwnId.copy(readsOfTheTapped = partOfTheTappedItReads))
 
     val idsAroundInnermostFirst = selfAndAncestors(pointed, screen).mapNotNull { element -> element.resourceId?.let { it to element } }
     val idsBefore = screenBefore.mapNotNull { it.resourceId }.toSet()
@@ -181,7 +180,7 @@ internal fun elementsAt(pointed: PointedElement, screen: List<LogicalElement>): 
     whereToLook(pointed.item, screen).orEmpty().filter { it.resourceId == pointed.ref }
 
 internal fun PointedElement.wasThereBefore(before: List<LogicalElement>): Boolean =
-    state == null && !changedByTheStep && !readsWhatWasTapped && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
+    state == null && !changedByTheStep && readsOfTheTapped == null && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
 
 internal fun notOfTheStep(pointedAt: List<String>): String =
     "not held by ${pointedAt.joinToString(", ")}: on screen before the step and reading the same, so a replay would pass had the step " +

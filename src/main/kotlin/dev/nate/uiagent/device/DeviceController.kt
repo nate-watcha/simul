@@ -108,8 +108,9 @@ class DeviceController(
                     return@traced "ERROR: '${handleOf(r.element)}' is plain text (no interactions); tapping it does nothing."
                 }
                 rememberGrounded(r.element)
-                whatWasLastTapped = WhatWasTapped.on(r.element, currentElements)
+                val tapped = WhatWasTapped(r.element, currentElements)
                 userTap(r.element)
+                whatWasLastTapped = tapped
                 "Tapped '${handleOf(r.element)}'.\n" + settleAndDiff("tap $target")
             }
         }
@@ -246,6 +247,7 @@ class DeviceController(
 
     internal fun gesture(act: () -> Unit) {
         settledWithNothingDoneSince = null
+        whatWasLastTapped = null
         meter.timed(meter::gesture, act)
     }
 

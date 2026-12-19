@@ -40,6 +40,7 @@ class Replayer(
         if (missing.isNotEmpty()) {
             return StepReplay(Broken(null, "evidence not on screen: ${missing.joinToString(", ")}"), coordUpdates, missing)
         }
+        notComparedWithWhatWasTapped(step).forEach { log("  $it — held by its id alone in this run: what was tapped has no such part, or the part reads nothing") }
         return StepReplay(null, coordUpdates)
     }
 
@@ -58,14 +59,19 @@ class Replayer(
         val heldSomethingWhenRecorded = pointed.inside > 0
         val readsAsBeforeTheStep =
             pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
-        val tappedInThisRun = controller.whatWasLastTapped
-        val readsSomethingElseThanWasTapped = pointed.readsWhatWasTapped && tappedInThisRun != null && thereNow.none(tappedInThisRun::isReadBy)
+        val readsSomethingElseThanWasTapped = whatWasTappedReads(pointed)?.let { tapped -> thereNow.none { it.words.any(tapped::contains) } } == true
         return when {
             thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped -> pointed.heldAs
             heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
             else -> null
         }
     }
+
+    private fun whatWasTappedReads(pointed: PointedElement): Set<String>? =
+        pointed.readsOfTheTapped?.let { part -> controller.whatWasLastTapped?.wordsOf(part) }
+
+    private fun notComparedWithWhatWasTapped(step: TraceStep): List<String> =
+        step.pointedAt.filter { it.readsOfTheTapped != null && controller.whatWasLastTapped != null && whatWasTappedReads(it) == null }.map { it.heldAs }
 
     private fun replayAction(index: Int, action: TraceAction, coordUpdates: MutableMap<Int, Point>): Broken? {
         replayActionOnce(index, action, coordUpdates) ?: return null

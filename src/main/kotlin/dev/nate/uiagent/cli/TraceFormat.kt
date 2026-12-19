@@ -4,6 +4,7 @@ import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.arr
 import dev.nate.uiagent.bool
+import dev.nate.uiagent.device.TappedPart
 import dev.nate.uiagent.json
 import dev.nate.uiagent.obj
 import dev.nate.uiagent.prettyJson
@@ -61,17 +62,16 @@ data class PointedElement(
     val state: String? = null,
     val item: InItem? = null,
     val changedByTheStep: Boolean = false,
-    val readsWhatWasTapped: Boolean = false,
+    val readsOfTheTapped: TappedPart? = null,
 ) {
     val whereItIs: String get() = item?.holding(ref) ?: ref
-    val heldAs: String get() = heldAs(whereItIs, changedByTheStep, readsWhatWasTapped)
+    val heldAs: String get() = heldAs(whereItIs, changedByTheStep, readsOfTheTapped)
 
     companion object {
         const val CHANGE_OF = "a change of"
-        const val READING_WHAT_WAS_TAPPED = "reading what was tapped"
 
-        fun heldAs(whereItIs: String, changedByTheStep: Boolean, readsWhatWasTapped: Boolean): String = when {
-            readsWhatWasTapped -> "$whereItIs $READING_WHAT_WAS_TAPPED"
+        fun heldAs(whereItIs: String, changedByTheStep: Boolean, readsOfTheTapped: TappedPart?): String = when {
+            readsOfTheTapped != null -> "$whereItIs reading ${readsOfTheTapped.id?.let { "$it of " }.orEmpty()}what was tapped"
             changedByTheStep -> "$CHANGE_OF $whereItIs"
             else -> whereItIs
         }
@@ -107,7 +107,8 @@ object TraceJson {
     private val STATE_EVIDENCE_KEYS = listOf("states" to true, "off" to false)
     private const val IN_ITEM = "in"
     private const val CHANGED_BY_THE_STEP = "changed"
-    private const val READS_WHAT_WAS_TAPPED = "tapped"
+    private const val READS_OF_THE_TAPPED = "tapped"
+    private const val PART_OF_THE_TAPPED = "part"
     private const val WHOLE_LABEL = "wholeLabel"
     private val TOOLS_RECORDED_WITH_THE_ELEMENTS_LABEL = setOf(TraceTool.TAP, TraceTool.TYPE)
 
@@ -153,7 +154,7 @@ object TraceJson {
         b.bounds?.let { put("bounds", it.cornersJson()) }
         if (b.inside > 0) put("inside", b.inside)
         if (b.changedByTheStep) put(CHANGED_BY_THE_STEP, true)
-        if (b.readsWhatWasTapped) put(READS_WHAT_WAS_TAPPED, true)
+        b.readsOfTheTapped?.let { part -> put(READS_OF_THE_TAPPED, buildJsonObject { part.id?.let { put(PART_OF_THE_TAPPED, it) } }) }
     }
 
     private fun stateEvidenceJson(e: StateEvidence): JsonObject = buildJsonObject {
@@ -231,7 +232,7 @@ object TraceJson {
 
     private fun parseBecause(o: JsonObject): PointedElement? {
         val ref = o.str("ref") ?: return null
-        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o), o.bool(CHANGED_BY_THE_STEP) == true, o.bool(READS_WHAT_WAS_TAPPED) == true)
+        return PointedElement(ref, o.bounds("bounds"), o.str("inside")?.toIntOrNull() ?: 0, o.str("state"), parseItem(o), o.bool(CHANGED_BY_THE_STEP) == true, o.obj(READS_OF_THE_TAPPED)?.let { TappedPart(it.str(PART_OF_THE_TAPPED)) })
     }
 
     private fun parseAction(o: JsonObject): TraceAction = TraceAction(
