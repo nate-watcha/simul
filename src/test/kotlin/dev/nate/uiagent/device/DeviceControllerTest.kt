@@ -93,6 +93,77 @@ class DeviceControllerTest {
         assertEquals(listOf("770,381,118"), (after - before).stillChanging)
     }
 
+    private val homeTab = el("홈", resourceId = "home", center = Point(72, 1176), bounds = Bounds(0, 1120, 144, 1232))
+    private val ratingsSoFar = el("지금까지", kind = "label", center = Point(180, 1201), bounds = Bounds(135, 1187, 225, 1216))
+
+    private fun ratingsCounter(count: String) =
+        el(count, kind = "label", center = Point(317, 1201), bounds = Bounds(253, 1187, 381, 1216))
+
+    private fun row(title: String, top: Int) =
+        el(title, resourceId = "title", kind = "label", center = Point(360, top + 50), bounds = Bounds(0, top, 720, top + 100))
+
+    @Test
+    fun `a text that changes in its place twice in one settle is left out of the comparison - the settle ends on the next pair`() {
+        val counterTickingOnEveryPoll = FakeDevice(*(1..9).map { layout(homeTab, ratingsSoFar, ratingsCounter("770,381,11$it")) }.toTypedArray())
+        val c = observing(counterTickingOnEveryPoll)
+
+        assertEquals(3, c.meter.cost.dumps)
+        assertEquals(0, c.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a text left out of the settle is still in the diff the model reads`() {
+        val tab = el("검색", resourceId = "search", interactions = listOf("clickable"), center = Point(216, 1176), bounds = Bounds(144, 1120, 288, 1232))
+        val frames = (1..9).map { layout(homeTab, tab, ratingsSoFar, ratingsCounter("770,381,11$it")) }
+        val c = observing(FakeDevice(*frames.toTypedArray()))
+
+        val result = c.tap("검색")
+
+        assertContains(result, "+ {\"label\":\"770,381,115\"")
+    }
+
+    @Test
+    fun `a text that changes once in a settle is compared as before`() {
+        val likedOnce = FakeDevice(
+            layout(homeTab, ratingsCounter("좋아요 12")),
+            layout(homeTab, ratingsCounter("좋아요 13")),
+            layout(homeTab, ratingsCounter("좋아요 13")),
+            layout(homeTab, ratingsCounter("좋아요 14")),
+            layout(homeTab, ratingsCounter("좋아요 15")),
+            layout(homeTab, ratingsCounter("좋아요 15")),
+        )
+        val c = observing(likedOnce)
+        assertEquals(3, c.meter.cost.dumps)
+
+        c.forget()
+        c.fullLayout()
+
+        assertEquals(6, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `rows of a list still moving are not texts changing in place - what takes a row's place was on the screen before`() {
+        val titles = (1..12).map { "작품 $it" }
+        val listMovingARowOnEveryPoll = FakeDevice(*(0..8).map { moved ->
+            layout(homeTab, row(titles[moved], 200), row(titles[moved + 1], 300), row(titles[moved + 2], 400))
+        }.toTypedArray())
+        val c = observing(listMovingARowOnEveryPoll)
+
+        assertEquals(8, c.meter.cost.dumps)
+        assertEquals(1, c.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a screenful of new rows on every poll is not texts changing in place either - more change at once than a ticker's`() {
+        val listFlungAScreenfulOnEveryPoll = FakeDevice(*(0..8).map { page ->
+            layout(homeTab, row("작품 ${page}a", 200), row("작품 ${page}b", 300), row("작품 ${page}c", 400), row("작품 ${page}d", 500))
+        }.toTypedArray())
+        val c = observing(listFlungAScreenfulOnEveryPoll)
+
+        assertEquals(8, c.meter.cost.dumps)
+        assertEquals(1, c.meter.cost.unsettled)
+    }
+
     @Test
     fun `a tap on another package's window releases the automation client first - in-app taps do not`() {
         val subscribe = el("Subscribe", interactions = listOf("clickable"), center = Point(360, 1168))
