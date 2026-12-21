@@ -76,6 +76,24 @@ class DeviceControllerTest {
     }
 
     @Test
+    fun `a settle that ran out names what was still changing between its last two frames`() {
+        val nav = el("홈", resourceId = "home")
+        val counterTickingOnEveryPoll = FakeDevice(*(1..9).map { layout(nav, el("770,381,11$it")) }.toTypedArray())
+        val c = observing(counterTickingOnEveryPoll)
+
+        assertEquals(listOf("770,381,118"), c.meter.cost.stillChanging)
+        assertEquals("observe 0.0s/8 dumps (1 settle ran out with \"770,381,118\" still changing)", c.meter.cost.copy(dumpMs = 0).observed())
+    }
+
+    @Test
+    fun `what was still changing stays with the step whose settle ran out`() {
+        val before = DeviceCost(unsettled = 1, stillChanging = listOf("배너 8"))
+        val after = before + DeviceCost(unsettled = 1, stillChanging = listOf("770,381,118"))
+
+        assertEquals(listOf("770,381,118"), (after - before).stillChanging)
+    }
+
+    @Test
     fun `a tap on another package's window releases the automation client first - in-app taps do not`() {
         val subscribe = el("Subscribe", interactions = listOf("clickable"), center = Point(360, 1168))
         fun tapOn(packages: Set<String>): List<String> {
