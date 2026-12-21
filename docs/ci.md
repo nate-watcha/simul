@@ -171,8 +171,9 @@ checkout — a git worktree — of a trace branch: one for each code branch, in 
 `git -C build/simul/traces status` says what a recording changed, and under `build/` there is nothing to ignore.
 
 - `traces-pull.sh` checks out `simul-traces/<branch checked out>` into the directory, making it from the base
-  branch's (`SIMUL_TRACES_BASE`, `main` unless set) the first time. After a `clean` it is checked out again. A
-  directory that holds recordings not yet kept is left as it is.
+  branch's (`SIMUL_TRACES_BASE`, `main` unless set) the first time. After a `clean` it is checked out again. On a
+  feature's trace branch a trace a replay rewrote (its coordinates) is put back first, so the directory goes on
+  following origin; recordings not yet kept on the base branch, and a commit whose push failed, are left and said.
 - `traces-push.sh` keeps a feature's recordings as **one** commit on top of the base's traces: every recording
   writes that commit over and force-pushes it, so a feature's trace branch never grows. That commit is what the
   feature recorded, and what its workflow replays (above).
