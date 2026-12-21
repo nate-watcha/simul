@@ -114,6 +114,18 @@ class ScenarioSession(
         }
     }
 
+    fun askWhatHoldsTheLastStep(): List<String>? {
+        gate.answeringInText = true
+        return try {
+            namesIn(say(WHAT_HOLDS_THE_STEP)).also { turns.tool("asked what holds the step") }
+        } catch (ex: Exception) {
+            null
+        } finally {
+            gate.answeringInText = false
+            turns.flush()
+        }
+    }
+
     private fun command(stepText: String, initialLayout: String?): String = buildString {
         append("COMMAND: ").append(stepText)
         if (initialLayout != null) append("\n\nINITIAL LAYOUT:\n").append(initialLayout)

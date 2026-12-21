@@ -1,53 +1,27 @@
 package dev.nate.uiagent.agent
 
-import ai.koog.prompt.dsl.prompt
-import ai.koog.prompt.executor.model.PromptExecutor
-import ai.koog.prompt.llm.LLModel
-import kotlinx.coroutines.runBlocking
-
-val POINTER_PROMPT = """
-You are shown one step of an Android UI test that has ALREADY PASSED, and the screen it ended on.
-Your only job: say which lines of the screen are the evidence that the step did what it says.
-
-## Input
-
-- STEP: the step as the test wrote it.
-- WHY IT PASSED: what the tester said.
-- SCREEN: one element per line, numbered. An indented line is inside the nearest less-indented line above it, so a line with lines under it is a GROUP (a dialog, a card, a list, a row).
-- `+` marks a line that appeared in this step, `~` one whose state changed in this step.
-
-## Choosing
-
-- Pick the line a person would circle on a screenshot to show "here, this is why it passed".
-- The evidence is the RESULT of the step, not the thing that was tapped — unless the tapped thing itself changed (it became checked or selected).
-- When the result is a whole group (a screen that opened, a sheet, a list, a card that was added), pick the GROUP's line, not one text inside it.
-- One line is usually the whole of it. Give a second or a third only when the step did or says more than one thing ("the tab is selected and the list shows"), never more than $MAX_POINTS.
-- When the step says something is gone or not there, nothing on screen shows it: answer 0.
-
-## Answer
-
-Answer with the line numbers only, separated by commas. No words.
-""".trimIndent()
-
 const val MAX_POINTS = 3
 
-private const val NOTHING_ON_SCREEN_SHOWS_IT = 0
-private val INTEGER = Regex("-?\\d+")
+internal const val NOTHING_ON_SCREEN_SHOWS_IT = "NONE"
 
-fun pointAt(
-    executor: PromptExecutor, model: LLModel, step: String, reason: String, numberedScreen: String, lines: Int,
-    thinking: Boolean = SimulLlm.THINKING_BY_DEFAULT,
-): List<Int>? {
-    val question = prompt("simul-point", params = SimulLlm.params(thinking)) {
-        system(POINTER_PROMPT)
-        user("STEP: $step\nWHY IT PASSED: $reason\n\nSCREEN:\n$numberedScreen")
-    }
-    val said = runBlocking { executor.execute(question, model) }.textContent()
-    return pointsIn(said, lines)
-}
+val WHAT_HOLDS_THE_STEP = """
+The step is recorded as PASSED. One more thing, answered in text, with no tool call: say which elements are the evidence that the step did what it says.
+- Pick what a person would circle on a screenshot to show "here, this is why it passed".
+- The evidence is the RESULT of the step, not the thing that was tapped — unless the tapped thing itself changed (it became checked or selected).
+- Answer ONE element. Give a second or a third only when the step itself does or names two or three things, never more than $MAX_POINTS. Never add a control that was there before the step and did not change (a back button, a title that stayed).
+- When the step says something is gone or not there, nothing on screen shows it: answer $NOTHING_ON_SCREEN_SHOWS_IT.
+- Never pick an element that has no text of its own and only holds other elements (a list, a scroll area, a pager, a layout): pick the element inside it whose text or state shows what the step says.
+- Pick from what this step brought: the elements in the LAYOUT DIFF of this step (`+` lines, or a changed state), or, when the step only looked, the elements the step names.
 
-internal fun pointsIn(said: String, lines: Int): List<Int>? {
-    val answered = INTEGER.findAll(said).mapNotNull { it.value.toIntOrNull() }.filter { it in NOTHING_ON_SCREEN_SHOWS_IT..lines }.toList()
-    if (answered.isEmpty()) return null
-    return answered.filter { it != NOTHING_ON_SCREEN_SHOWS_IT }.distinct().take(MAX_POINTS)
+Name each element the way you name a tool's target: its `label`, exactly as it was shown to you. One element a line. No other words.
+""".trimIndent()
+
+internal const val ANSWERED_IN_TEXT = "No tool was run: this question is answered in text, one label a line."
+
+private val AROUND_A_NAME = charArrayOf('"', '\'', '`', '-', '*', ' ', '\t', ',')
+
+internal fun namesIn(said: String): List<String>? {
+    val lines = said.lines().map { it.trim(*AROUND_A_NAME) }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return null
+    return lines.filterNot { it.equals(NOTHING_ON_SCREEN_SHOWS_IT, ignoreCase = true) }.distinct()
 }

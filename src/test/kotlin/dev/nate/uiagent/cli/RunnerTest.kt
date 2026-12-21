@@ -9,7 +9,7 @@ import dev.nate.uiagent.ProcessTimeout
 import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.agent.ScenarioSession.Verdict
-import dev.nate.uiagent.agent.pointsIn
+import dev.nate.uiagent.agent.namesIn
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceOps
@@ -343,16 +343,14 @@ class RunnerTest {
     private fun lineOf(numbered: String, what: String) = numbered.lines().indexOfFirst { what in it } + 1
 
     @Test
-    fun `a passed step is held by what the model pointed at, asked once the last step is done — a state for what carries one, the component's id for what is inside one`() {
+    fun `a passed step is held by what the model pointed at, asked as soon as the step passed — a state for what carries one, the component's id for what is inside one`() {
         val order = mutableListOf<String>()
         val h = Harness(tabThenFeed(), onStepsDone = { order += "steps done" }) { c, text ->
             order += "step"
             tapsTheTabWhenToldTo(c, text)
         }
-        val screens = mutableListOf<String>()
         h.executor.pointer = { step, numbered ->
             order += "why"
-            screens += numbered
             val feedTitle = lineOf(numbered, "오늘의 웹툰")
             if (step.startsWith("Tap")) listOf(lineOf(numbered, "\"웹툰\""), feedTitle) else listOf(feedTitle)
         }
@@ -360,8 +358,7 @@ class RunnerTest {
         val recorded = h.runner.run(feedScenario, trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.PASSED, recorded.status)
-        assertEquals(listOf("step", "step", "steps done", "why", "why"), order, "the video of the steps ends before the model is asked why")
-        assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
+        assertEquals(listOf("step", "why", "step", "why", "steps done"), order, "each step is asked about while its conversation is the last thing the model read")
         val trace = assertNotNull(recorded.updatedTrace)
         assertEquals(listOf(PointedElement("웹툰", tab.bounds, 0, "selected"), PointedElement("feed_list", feedListBounds, 1)), trace.steps[0].pointedAt)
         assertEquals(listOf("feed_list"), trace.steps[0].evidence)
@@ -628,12 +625,11 @@ class RunnerTest {
     }
 
     @Test
-    fun `the answer to the question is read as line numbers — in range, each once, three at most, 0 for nothing`() {
-        assertEquals(listOf(3, 17), pointsIn("3, 17", 20))
-        assertEquals(listOf(3), pointsIn("3 3 99", 20))
-        assertEquals(listOf(1, 2, 3), pointsIn("1,2,3,4", 20))
-        assertEquals(emptyList(), pointsIn("0", 20))
-        assertNull(pointsIn("the list", 20))
+    fun `the answer to the question is read as one name a line — each once, without what was put around it, NONE for nothing`() {
+        assertEquals(listOf("오늘의 웹툰", "feed_list"), namesIn("오늘의 웹툰\nfeed_list\n"))
+        assertEquals(listOf("평가함"), namesIn("- \"평가함\"\n- `평가함`"))
+        assertEquals(emptyList(), namesIn("NONE"))
+        assertNull(namesIn("  \n"))
     }
 
     @Test
