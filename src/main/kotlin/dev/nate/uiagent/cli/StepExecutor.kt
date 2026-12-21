@@ -4,9 +4,13 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.llm.LLModel
 import dev.nate.uiagent.Defaults
 import dev.nate.uiagent.agent.ScenarioSession
+import dev.nate.uiagent.agent.MAX_POINTS
 import dev.nate.uiagent.agent.SimulLlm
-import dev.nate.uiagent.agent.pointAt
+import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.handleOf
+
+private const val ID_BEFORE_LABEL = ":"
 
 interface StepExecutor {
     fun runStep(stepText: String, initialLayout: String?, criterion: String? = null): ScenarioSession.Verdict
@@ -15,7 +19,7 @@ interface StepExecutor {
 
     fun unavailable(): String? = null
 
-    fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? = null
+    fun linesThatHoldTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): List<Int>? = null
 }
 
 class SessionStepExecutor(
@@ -49,8 +53,21 @@ class SessionStepExecutor(
 
     override fun unavailable(): String? = problem()
 
-    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? =
-        runCatching { pointAt(client, model, stepText, reason, numberedScreen, lines, thinking) }.getOrNull()
+    override fun linesThatHoldTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): List<Int>? {
+        val names = session?.askWhatHoldsTheLastStep() ?: return null
+        val lines = names.mapNotNull { lineNamed(it, screen, ofTheStep) }
+        val namedOnlyWhatIsNotOnTheScreen = names.isNotEmpty() && lines.isEmpty()
+        return if (namedOnlyWhatIsNotOnTheScreen) null else lines.distinct().take(MAX_POINTS)
+    }
+
+    private fun lineNamed(name: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): Int? {
+        val idThenLabel = name.split(ID_BEFORE_LABEL, limit = 2).takeIf { it.size == 2 }
+        val named = screen.withIndex().filter { (_, element) ->
+            handleOf(element) == name || element.resourceId == name ||
+                (idThenLabel != null && element.resourceId == idThenLabel[0].trim() && element.label == idThenLabel[1].trim())
+        }
+        return (named.firstOrNull { (_, element) -> element.id in ofTheStep } ?: named.firstOrNull())?.let { it.index + 1 }
+    }
 
     private fun openSession(): ScenarioSession {
         val accountStateOfSection = sectionAccount?.let { accountLine(it) ?: it } ?: accountState
