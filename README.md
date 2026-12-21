@@ -137,6 +137,9 @@ it. This is the loop to stay in while writing: a scenario is done when its repla
 
 Commit the scenario and its trace, `app/src/simulTest/traces/Onboarding/pick topics.trace.json`. A module's
 `src/simulTest/` holds what people write and read; its `traces/` holds what the recordings wrote, at the same paths.
+A repository that would rather not have traces in its pull requests ignores those directories and names two commands
+of its own, `traces.before` and `traces.after`, that fetch them and keep them:
+[docs/ci.md](docs/ci.md#traces-out-of-the-code-branches).
 
 ### 7. Get the report
 

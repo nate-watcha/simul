@@ -25,7 +25,7 @@ places.
   FAILED. When one step is FAILED, every step after it is SKIPPED. A check that asks what the screen does not say is UNVERIFIABLE,
   neither of the two: the scenario goes on, and that check checked nothing.
 - **Trace.** A recording that passes to the end is kept as a trace. For every step it holds the action the model took and **the step's
-  evidence**: what the model pointed at on the screen the step passed on, and the quotes of the step sentence. It is committed with the md.
+  evidence**: what the model pointed at on the screen the step passed on, and the quotes of the step sentence. It is kept for the md: committed with it, or kept by the repository's own `traces.after` command where `traces/` is ignored.
 - **Replay.** What runs every day is the replay. It repeats the actions without the model and looks only at whether the evidence is on
   screen when each step ends.
 - **Report.** Each screen has a page where its scenarios read as lines of spec, with the video beside the steps. Whoever reads it does not

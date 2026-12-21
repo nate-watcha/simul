@@ -88,6 +88,7 @@ internal fun runCommand(args: List<String>, cwd: File, only: Form? = null): Int 
     val project = SimulProject.find(cwd)
         ?: fail("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
+    TraceScripts.beforeARun(project, ::println)
     val trees = project.ofEveryForm.filter { only == null || it.form == only }
     trees.forEach { tree -> tree.strayTracesNote()?.let { println("note: $it") } }
 
@@ -160,6 +161,7 @@ internal fun runCommand(args: List<String>, cwd: File, only: Form? = null): Int 
         outcomesOfEachTree += tree to tally.outcomes.drop(outcomesBefore)
     }
 
+    if (mode == RunMode.LLM) TraceScripts.afterRecording(project, ::println)
     if (!tally.anyRan) println("warning: no scenario was executed (all skipped)")
     if (tally.outcomes.size > 1) recap(tally.outcomes).forEach(::println)
     if (tally.results.size > 1) println(batchTimeLine(System.currentTimeMillis() - batchStart, tally.results, devices.size))
@@ -317,8 +319,9 @@ internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenari
     val screensEntered = targets.flatMap { (_, scenario) -> listOfNotNull(scenario.entryKey) + scenario.sections.mapNotNull { it.open?.entry } }.distinct()
     val entriesToRecordFirst = if (mode != RunMode.LLM) emptyList() else screensEntered.mapNotNull { screen ->
         val entry = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
-        val needsRecording = entry.absoluteFile !in asked && TraceState.of(entry, project.traceFileFor(entry)) != TraceState.OK
-        if (needsRecording) entry to project.load(entry) else null
+        val itsScenario = project.load(entry)
+        val needsRecording = entry.absoluteFile !in asked && project.traceState(entry, itsScenario) != TraceState.OK
+        if (needsRecording) entry to itsScenario else null
     }
     return (entriesToRecordFirst + targets).sortedBy { (md, _) -> !SimulProject.isEntry(md) }
 }
@@ -436,6 +439,7 @@ internal fun executeScenario(
             TraceJson.write(updated, File(reportDir, "trace.updated.json"))
             log("  trace updated (lastCoords) — review the diff of ${kept.path}")
         } else {
+            TraceScripts.recorded(project, kept)
             log("  trace recorded: ${kept.path}")
         }
     }

@@ -177,7 +177,7 @@ class CliProjectTest {
         val text = dryRun(root, pathFromRepositoryRoot, pathUnderTraces)
         assertTrue("play-from-detail@nosub (billing/play-from-detail.md@nosub)" in text && "browse-greenbook (subscription/browse-greenbook.md)" in text, text)
         assertTrue("play-from-detail@member" !in text && "play-from-detail@guest" !in text, "the other states are not this trace's\n$text")
-        assertTrue("mode: replay  trace: ok" in text, "the trace under traces/ is the scenario's\n$text")
+        assertTrue("mode: replay  trace: stale" in text, "the trace under traces/ is the scenario's, and holds none of its steps\n$text")
         assertContains(text, "note: traces with no scenario at their path")
         assertTrue("  $scenarioTree/traces/billing/gone.trace.json" in text && "  $scenarioTree/traces/billing/play-from-detail" !in text, "the one whose scenario file is not there\n$text")
 
@@ -191,7 +191,8 @@ class CliProjectTest {
         val root = makeProject()
         val p = project(root)
         val md = p.scenarios().single()
-        val kept = p.keepTrace(md, p.load(md), TraceFile("t", AGENT_VERSION, null, emptyList()))
+        val scenario = p.load(md)
+        val kept = p.keepTrace(md, scenario, TraceFile("t", AGENT_VERSION, null, scenario.steps.map { TraceStep(it, emptyList(), emptyList()) }))
         assertEquals(File(p.tracesDir, "subscription/browse-greenbook.trace.json"), kept)
         assertEquals(listOf("browse-greenbook.md"), md.parentFile.list().orEmpty().toList(), "the scenario's directory holds what people wrote")
         assertEquals(kept, p.traceFileFor(md))

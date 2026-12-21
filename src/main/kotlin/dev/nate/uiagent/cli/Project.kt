@@ -456,13 +456,7 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
     private fun pathUnder(base: File, file: File): String? =
         file.absoluteFile.relativeToOrNull(base.absoluteFile)?.invariantSeparatorsPath?.takeUnless { it == ".." || it.startsWith("../") }
 
-    fun traceState(md: File, scenario: Scenario): TraceState {
-        val trace = traceFileFor(md, scenario)
-        val own = TraceState.of(md, trace)
-        if (own != TraceState.OK) return own
-        val handedChecksModified = scenario.sections.mapNotNull { it.checkFile }.maxOfOrNull { fileAt(it).lastModified() } ?: return own
-        return if (trace.lastModified() < handedChecksModified) TraceState.STALE else own
-    }
+    fun traceState(md: File, scenario: Scenario): TraceState = TraceState.of(scenario, traceFileFor(md, scenario))
 
     fun scenarioOfTrace(trace: File): Pair<File, String?> {
         val stem = trace.name.removeSuffix(TRACE_SUFFIX)

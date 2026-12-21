@@ -57,7 +57,9 @@ When writing, it follows that:
   changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
   on a screen with `testTagsAsResourceId = true`. It shows wherever it is put, also on a group that reads nothing and does nothing (a row,
   the column around a section); a view's id shows only on a view that reads or does something.
-- The trace is committed together with the md. After changing steps, record again.
+- The trace is committed together with the md. Where the repository ignores `traces/` and `config.yaml` has `traces:`, there is nothing
+  to commit: its `after` command keeps what a recording wrote, and its `before` command fetches the traces ahead of a run. After
+  changing steps, record again.
 - The md and its trace are in two trees. When you rename, move or delete an md, do the same to its trace under `traces/` (or delete
   the trace and record again). `simul list` names the traces left with no md at their path.
 

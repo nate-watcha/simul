@@ -3,6 +3,7 @@ package dev.nate.uiagent.junit
 import dev.nate.uiagent.cli.Devices
 import dev.nate.uiagent.cli.RunMode
 import dev.nate.uiagent.cli.Scenario
+import dev.nate.uiagent.cli.TraceScripts
 import dev.nate.uiagent.cli.ScenarioOutcome
 import dev.nate.uiagent.cli.Form
 import dev.nate.uiagent.cli.SimulProject
@@ -202,6 +203,7 @@ class SimulTestEngine internal constructor(
             end: (File, Scenario, ScenarioOutcome) -> Unit,
         ): List<ScenarioOutcome> {
             project.versionWarning()?.let(::println)
+            TraceScripts.beforeARun(project, ::println)
             project.strayTracesNote()?.let { println("note: $it") }
             val noneHasATrace = runs.none { (md, scenario) -> project.traceFileFor(md, scenario).isFile }
             if (noneHasATrace) return runs.map { (md, scenario) ->

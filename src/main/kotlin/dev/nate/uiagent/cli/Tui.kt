@@ -372,6 +372,7 @@ class Tui(private val project: SimulProject) {
                         result.result?.video?.let { progress.videos.add(it.file) }
                     }
                 }
+                if (mode == RunMode.LLM) TraceScripts.afterRecording(project, progress.log::add)
             } finally {
                 progress.done.set(true)
             }

@@ -222,8 +222,7 @@ class ScenarioRunner(
         private var appLocale: String? = null
 
         private val sectioned = scenario.sections.isNotEmpty()
-        private val sections = scenario.sections.ifEmpty { listOf(Scenario.Section(title = "", description = "", first = 0, size = scenario.steps.size)) }
-        private val recordedBySection = trace?.steps?.groupBy { it.section }
+        private val sections = scenario.sectionsOrTheWhole()
         private val stepsRunBy = if (mode == RunMode.LLM) BY_MODEL else BY_REPLAY
 
         private val reports = mutableListOf<StepReport>()
@@ -328,7 +327,7 @@ class ScenarioRunner(
         }
 
         private fun runSteps(section: Scenario.Section, account: String?, cannotStart: String?): Boolean {
-            val recorded = (if (sectioned) recordedBySection?.get(section.title) else trace?.steps) ?: emptyList()
+            val recorded = trace?.stepsOf(scenario, section) ?: emptyList()
             val runBy = if (section.preparation) BY_MODEL else stepsRunBy
             var gesturesWhenOnEntryScreen = controller.meter.cost.gestures
             val startOverOnEntryScreen = {

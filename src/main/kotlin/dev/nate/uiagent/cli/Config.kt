@@ -96,6 +96,7 @@ data class SimulConfig(
     val reportText: ReportText = ReportText.En,
     val processDeath: Boolean = true,
     val tv: OnTv = OnTv(),
+    val traces: TraceCommands = TraceCommands(),
 ) {
     data class OnTv(val display: DisplayProfile? = null, val device: DevicePins = DevicePins.NONE, val context: String? = null)
 
@@ -146,6 +147,7 @@ data class SimulConfig(
                     device = DevicePins.parse((y["tv"] as? Map<*, *>)?.get("device"), "${file.name} tv"),
                     context = MiniYaml.string(y, "tv", "context")?.trim()?.ifEmpty { null },
                 ),
+                traces = TraceCommands.fromYaml(y),
             )
         }
     }

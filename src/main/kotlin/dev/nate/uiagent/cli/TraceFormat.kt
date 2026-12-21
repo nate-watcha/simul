@@ -99,6 +99,18 @@ data class TraceTarget(
     val labelIsWhole: Boolean = false,
 )
 
+internal fun TraceFile.stepsOf(scenario: Scenario, section: Scenario.Section): List<TraceStep> =
+    if (scenario.sections.isEmpty()) steps else steps.filter { it.section == section.title }
+
+internal fun Scenario.sectionsOrTheWhole(): List<Scenario.Section> =
+    sections.ifEmpty { listOf(Scenario.Section(title = "", description = "", first = 0, size = steps.size)) }
+
+internal fun TraceFile.holdsTheStepsOf(scenario: Scenario): Boolean =
+    scenario.sectionsOrTheWhole().filterNot { it.preparation }.all { section ->
+        val recorded = stepsOf(scenario, section)
+        section.steps.all { i -> recorded.getOrNull(i - section.first)?.text == scenario.steps[i] }
+    }
+
 internal fun JsonObject.objectsOrSingleObject(listKey: String, singleObjectKey: String = listKey): List<JsonObject> =
     arr(listKey)?.mapNotNull { it as? JsonObject } ?: listOfNotNull(obj(singleObjectKey))
 
