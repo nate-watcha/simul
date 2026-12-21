@@ -273,6 +273,7 @@ class DeviceController(
         settledWithNothingDoneSince = null
         var previous = alreadySettledOn?.layout ?: dump()
         var dumps = if (alreadySettledOn == null) 1 else 0
+        var changedInTheLastPair = emptyList<LogicalElement>()
         var pauseBeforeNextDumpMs = alreadySettledOn?.let { (settleIntervalMs - (startedAt - it.atMs)).coerceAtLeast(0) } ?: settleIntervalMs
         repeat(maxSettlePolls) {
             pause(pauseBeforeNextDumpMs)
@@ -285,10 +286,12 @@ class DeviceController(
                 settledWithNothingDoneSince = SettledFrame(next, atMs = System.currentTimeMillis())
                 return next
             }
+            changedInTheLastPair = rolling.changedApartFromWhatRolls(previous.elements, next.elements)
             previous = next
         }
-        meter.unsettled()
-        traceSettle(dumps, startedAt, settled = false)
+        val stillChanging = changedInTheLastPair.map(::handleOf).distinct().take(STILL_CHANGING_NAMED)
+        meter.unsettled(stillChanging)
+        traceSettle(dumps, startedAt, settled = false, stillChanging)
         return previous
     }
 
@@ -310,10 +313,11 @@ class DeviceController(
     private fun diffApartFromWhatRolls(before: LogicalLayout, after: LogicalLayout): LayoutDiff =
         rolling.withoutWhatRolls(computeDiff(before.elements, after.elements, volatileKeys), before.elements, after.elements)
 
-    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean) = trace.event("settle") {
+    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean, stillChanging: List<String> = emptyList()) = trace.event("settle") {
         it["dumps"] = dumps.toString()
         it["ms"] = (System.currentTimeMillis() - startedAt).toString()
         it["settled"] = settled.toString()
+        if (stillChanging.isNotEmpty()) it["stillChanging"] = stillChanging.joinToString(" · ")
     }
 
     internal fun settleAndDiff(action: String, since: LogicalLayout? = grounding): String {
@@ -512,6 +516,7 @@ class DeviceController(
 
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private const val TURNS_IN_ONE_SETTLE_UNTIL_ROLLING = 2
+        private const val STILL_CHANGING_NAMED = 3
         private const val STALE_HANDLE_RADIUS_PX = 50
         private const val AFTER_FOCUS_TAP_MS = 300L
         private const val CENTRE_DRAGS = 2

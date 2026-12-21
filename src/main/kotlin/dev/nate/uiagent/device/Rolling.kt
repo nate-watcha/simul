@@ -39,6 +39,13 @@ class Rolling {
     fun alikeApartFromWhatRolls(a: List<LogicalElement>, b: List<LogicalElement>): Boolean =
         signature(apartFromWhatRolls(a)) == signature(apartFromWhatRolls(b))
 
+    fun changedApartFromWhatRolls(from: List<LogicalElement>, to: List<LogicalElement>): List<LogicalElement> {
+        val before = apartFromWhatRolls(from)
+        val after = apartFromWhatRolls(to)
+        val arrived = after.filterNot { signature(listOf(it)).single() in signature(before) }
+        return arrived.ifEmpty { before.filterNot { signature(listOf(it)).single() in signature(after) } }
+    }
+
     fun withoutWhatRolls(diff: LayoutDiff, old: List<LogicalElement>, new: List<LogicalElement>): LayoutDiff {
         val wasUnder = idsUnderATurningArea(old)
         val isUnder = idsUnderATurningArea(new)
