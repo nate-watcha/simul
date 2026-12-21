@@ -44,7 +44,10 @@ private fun dispatch(argv: Array<String>, cwd: File): Int = when (argv.firstOrNu
 private fun interactiveModeOrUsage(cwd: File): Int {
     val project = SimulProject.find(cwd)
     val onTerminal = System.console() != null
-    if (project != null && onTerminal) return Tui(project).run()
+    if (project != null && onTerminal) {
+        TraceScripts.beforeARun(project, ::println)
+        return Tui(project).run()
+    }
     printUsage()
     return EXIT_ERROR
 }
@@ -52,6 +55,7 @@ private fun interactiveModeOrUsage(cwd: File): Int {
 private fun statusCommand(cwd: File): Int = exitCodeOf {
     val project = projectFrom(cwd)
     project.versionWarning()?.let { println(it) }
+    TraceScripts.beforeARun(project, ::println)
     println(renderStatus(collectStatus(project), color = System.console() != null))
     EXIT_OK
 }
@@ -78,7 +82,7 @@ private fun printUsage() {
           simul report <report>/record.json <report>/run.json --format md|junit [--check]   # job summary / trace PR body / gate
           simul report <scenario.md>...       the same record → replay → HTML for those scenarios only; prints their pages
                                               (<report>/<feature>/<name>.<state>.html) — the try-out of a newly written scenario
-          simul report <trace.json>...        replay → HTML of those committed traces as they are, no recording and no LLM —
+          simul report <trace.json>...        replay → HTML of those traces as they are, no recording and no LLM —
                                               the report of the scenarios a feature branch changed
         """.trimIndent()
     )
@@ -110,6 +114,7 @@ internal fun saveAppState(project: SimulProject, name: String): Result<File> {
 private fun listCommand(cwd: File): Int = exitCodeOf {
     val project = projectFrom(cwd)
     project.versionWarning()?.let { println(it) }
+    TraceScripts.beforeARun(project, ::println)
     val treesWithScenarios = project.ofEveryForm.filter { it.scenarios().isNotEmpty() }
     if (treesWithScenarios.isEmpty()) println(NO_SCENARIOS) else treesWithScenarios.forEach(::printScenarios)
     EXIT_OK

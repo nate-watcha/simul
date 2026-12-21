@@ -13,10 +13,10 @@ enum class TraceState {
     NONE, OK, STALE;
 
     companion object {
-        fun of(md: File, traceFile: File): TraceState = when {
-            !traceFile.isFile -> NONE
-            traceFile.lastModified() < md.lastModified() -> STALE
-            else -> OK
+        fun of(scenario: Scenario, traceFile: File): TraceState {
+            if (!traceFile.isFile) return NONE
+            val trace = runCatching { TraceJson.read(traceFile) }.getOrNull() ?: return STALE
+            return if (trace.holdsTheStepsOf(scenario)) OK else STALE
         }
     }
 }

@@ -7,7 +7,8 @@ it before running a scenario, and when one fails or only its replay breaks.
 
 When the model takes a scenario through to the end, that run is kept as `<name>.trace.json` at the md's path under the `traces/` of its
 module (`feature/search/src/simulTest/search/search-query.md` →
-`feature/search/src/simulTest/traces/search/search-query.trace.json`). For every step it holds the
+`feature/search/src/simulTest/traces/search/search-query.trace.json`). Where `config.yaml` has `traces.dir`, every module's traces are
+under that one directory instead (→ `<dir>/feature/search/simulTest/search/search-query.trace.json`). For every step it holds the
 actions the model made (what it tapped and typed) and **the evidence of the step**: what the model, asked after the step passed, pointed
 at on the screen as showing it. A replay makes the same actions again without the model and looks only at whether the evidence is on the
 screen when the step ends. If any one is missing, that step is FAILED. The report shows the same thing under each step, and a click on it
@@ -57,9 +58,10 @@ When writing, it follows that:
   changes (a button that carries a count) is not found again: give it a testTag in the app. A Compose testTag shows as `resourceId` only
   on a screen with `testTagsAsResourceId = true`. It shows wherever it is put, also on a group that reads nothing and does nothing (a row,
   the column around a section); a view's id shows only on a view that reads or does something.
-- The trace is committed together with the md. After changing steps, record again.
-- The md and its trace are in two trees. When you rename, move or delete an md, do the same to its trace under `traces/` (or delete
-  the trace and record again). `simul list` names the traces left with no md at their path.
+- The trace is committed together with the md. Where `config.yaml` has `traces:`, there is nothing to commit: its `after` command keeps
+  what a recording wrote, and its `before` command fetches the traces ahead of a run. After changing steps, record again.
+- The md and its trace are in two trees. When you rename, move or delete an md, do the same to its trace, at the same path where the
+  traces are (or delete the trace and record again). `simul list` names the traces left with no md at their path.
 
 ## Running it
 

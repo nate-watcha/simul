@@ -16,6 +16,10 @@ display:
   sizeClass: small   # small=720x1280@320(360dp) | medium(640dp) | large(1066dp)
 # report:
 #   lang: ko         # the language of the HTML report's own words: en (default) | ko — scenarios are shown as written
+# traces:             # for a repository that keeps its traces out of its code branches (docs/ci.md)
+#   dir: build/simul/traces                 # every module's traces in one directory, instead of each module's traces/
+#   before: .simul/scripts/traces-pull.sh   # run once before anything reads a trace
+#   after: .simul/scripts/traces-push.sh    # run after a recording, with the traces it recorded as arguments
 # processDeath: false   # on by default: after a screen's way in is replayed, the app is killed in the background
 #                       # (`am kill`, as the system does for memory) and the screen has to come back — false turns it off
 # context: |         # what the model cannot see on screen — appended to every session's system prompt.

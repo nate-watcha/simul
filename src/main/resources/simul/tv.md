@@ -5,7 +5,7 @@ kept apart from them, and run only on a TV.
 
 ## Where they live
 
-`<module>/src/simulTestTv/<screen>/<name>.md`, beside the module's `src/simulTest/`, with their traces under `src/simulTestTv/traces/`.
+`<module>/src/simulTestTv/<screen>/<name>.md`, beside the module's `src/simulTest/`, with their traces under `src/simulTestTv/traces/` (under `<dir>/<module>/simulTestTv/` where `config.yaml` has `traces.dir`).
 The runner reads every module's `src/simulTestTv/` as one tree of its own, so a TV screen may have the name a phone screen has
 (`Settings` in both), and `@screen`, `entry:` and `shows:` in a TV scenario name TV screens. In `simul list` and in what a run prints
 a TV scenario is shown under `TV/` (`TV/Settings/terms.md`), and `simul run TV/Settings/terms.md` runs it. The TV's screens have a report of
