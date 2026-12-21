@@ -7,12 +7,13 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-data class TraceCommands(val before: String? = null, val after: String? = null) {
+data class TraceCommands(val dir: String? = null, val before: String? = null, val after: String? = null) {
     companion object {
         const val BEFORE = "traces.before"
         const val AFTER = "traces.after"
 
         fun fromYaml(y: Map<String, Any>): TraceCommands = TraceCommands(
+            dir = MiniYaml.string(y, "traces", "dir")?.trim()?.ifEmpty { null },
             before = MiniYaml.string(y, "traces", "before")?.trim()?.ifEmpty { null },
             after = MiniYaml.string(y, "traces", "after")?.trim()?.ifEmpty { null },
         )

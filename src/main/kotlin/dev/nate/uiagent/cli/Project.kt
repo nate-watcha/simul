@@ -87,7 +87,13 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
         return found
     }
 
-    private fun moduleTraces(root: File): File = File(root, MODULE_TRACES)
+    private val oneDirOfTraces: File? = config.traces.dir?.let { resolvePath(appRoot, it) }
+
+    private fun moduleTraces(root: File): File {
+        val allTraces = oneDirOfTraces ?: return File(root, MODULE_TRACES)
+        val module = root.absoluteFile.parentFile.parentFile.relativeTo(appRoot.absoluteFile).invariantSeparatorsPath
+        return File(allTraces, listOf(module, root.name).filter { it.isNotEmpty() }.joinToString("/"))
+    }
 
     private fun rootOf(file: File): File = roots.firstOrNull { pathUnder(it, file) != null } ?: appRoot
 
@@ -105,6 +111,7 @@ class SimulProject(val appRoot: File, val form: Form = Form.TOUCH) {
     private val traceDirs: List<File> get() = roots.map(::moduleTraces)
 
     fun traceAt(rel: String): File? = traceDirs.map { File(it, rel) }.firstOrNull { it.isFile }
+        ?: oneDirOfTraces?.let { File(it, rel) }?.takeIf { it.isFile && traceDirs.any { ofThisForm -> pathUnder(ofThisForm, it) != null } }
 
     fun traceShown(trace: File): String = sourceOf(trace)
 

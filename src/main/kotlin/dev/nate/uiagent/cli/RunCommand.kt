@@ -464,7 +464,7 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
         description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
         mentions = scenario.mentions,
         screens = project.layoutsFor(project.screenOf(md)),
-        traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
+        traceRecordedAt = traceRecordedAt(traceFile),
         env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
         traceOs = traceOs(traceFile),
         setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
@@ -477,13 +477,14 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
 private fun traceOs(traceFile: File): String? =
     if (traceFile.isFile) runCatching { TraceJson.read(traceFile).os }.getOrNull() else null
 
-private fun traceRecordedAt(traceFile: File, appRoot: File): String? {
+private fun traceRecordedAt(traceFile: File): String? {
     if (!traceFile.isFile) return null
     val modifiedOn = SimpleDateFormat("yyyy-MM-dd").format(Date(traceFile.lastModified()))
     val lastCommittedOn = runCatching {
-        val hasUncommittedChanges = runProcess(listOf("git", "-C", appRoot.path, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
+        val checkoutOfTheTrace = traceFile.absoluteFile.parentFile.path
+        val hasUncommittedChanges = runProcess(listOf("git", "-C", checkoutOfTheTrace, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
         if (hasUncommittedChanges) null
-        else runProcess(listOf("git", "-C", appRoot.path, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
+        else runProcess(listOf("git", "-C", checkoutOfTheTrace, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
     }.getOrNull()
     return lastCommittedOn ?: modifiedOn
 }

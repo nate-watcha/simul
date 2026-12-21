@@ -1,30 +1,27 @@
 #!/usr/bin/env bash
-# `traces.after <trace>...`: the traces just recorded, as one commit on the trace branch of the branch checked out.
-# The base branch's own traces are pushed only where SIMUL_TRACES_PUSH_BASE=true (the nightly).
+# `traces.after`: keeps what was recorded into `traces.dir`, the checkout of this branch's trace branch.
+# A feature's trace branch is the base's plus ONE commit, written over by every recording: nothing piles up.
+# The base branch's own traces are pushed only where SIMUL_TRACES_PUSH_BASE=true, as a commit on top.
 set -euo pipefail
 
 BASE=${SIMUL_TRACES_BASE:-main}
-BRANCH=${GITHUB_HEAD_REF:-$(git branch --show-current)}
-[ -n "$BRANCH" ] || { echo "no branch is checked out: kept here"; exit 0; }
-if [ "$BRANCH" = "$BASE" ] && [ "${SIMUL_TRACES_PUSH_BASE:-}" != "true" ]; then
-  echo "on $BASE: kept here"
+DIR=${SIMUL_TRACES_DIR:-build/simul/traces}
+cd "$DIR"
+ours=$(git branch --show-current)
+branch=${ours#simul-traces/}
+
+git add -A
+if git diff --cached --quiet; then exit 0; fi
+
+if [ "$branch" = "$BASE" ]; then
+  [ "${SIMUL_TRACES_PUSH_BASE:-}" = "true" ] || { echo "on $BASE: kept here"; git reset -q; exit 0; }
+  git commit -q -m "Traces of $BASE"
+  git push -q origin "$ours"
+  echo "pushed to $ours"
   exit 0
 fi
 
-tracking="refs/remotes/origin/simul-traces/$BRANCH"
-git fetch -q --no-tags origin "+refs/heads/simul-traces/$BRANCH:$tracking" 2>/dev/null || true
-parent=$(git rev-parse -q --verify "$tracking^{commit}" || true)
-
-GIT_INDEX_FILE=$(mktemp -u)
-export GIT_INDEX_FILE
-trap 'rm -f "$GIT_INDEX_FILE"' EXIT
-[ -z "$parent" ] || git read-tree "$parent"
-for trace in "$@"; do
-  git update-index --add --cacheinfo "100644,$(git hash-object -w -- "$trace"),$trace"
-done
-tree=$(git write-tree)
-if [ -n "$parent" ] && [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then exit 0; fi
-
-commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Traces of $BRANCH: $# recorded")
-git push -q origin "$commit:refs/heads/simul-traces/$BRANCH"
-echo "$# pushed to simul-traces/$BRANCH"
+has_its_commit=$(git rev-list --count "refs/remotes/origin/simul-traces/$BASE..HEAD" 2>/dev/null || git rev-list --count HEAD)
+if [ "$has_its_commit" -gt 0 ]; then git commit -q --amend -m "Traces of $branch"; else git commit -q -m "Traces of $branch"; fi
+git push -q --force origin "$ours"
+echo "pushed to $ours"
