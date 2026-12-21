@@ -91,21 +91,15 @@ private fun sameStatesApartFromArrivalsAndDepartures(old: List<LogicalElement>, 
 
 private fun statesOf(sameKey: List<LogicalElement>): List<List<String>> = sameKey.map { it.state.sorted() }
 
-private const val MAX_DIFF_ENTRIES_PER_KIND = 25
-
 fun renderDiff(diff: LayoutDiff): String {
     if (diff.isEmpty) {
         val suffix = if (diff.volatileSuppressed > 0) " (only auto-rotating content changed)" else ""
         return "NO CHANGE — the action had no visible effect.$suffix"
     }
     val sb = StringBuilder("LAYOUT DIFF:\n")
-    fun section(sign: String, elems: List<LogicalElement>) {
-        elems.take(MAX_DIFF_ENTRIES_PER_KIND).forEach { sb.append(sign).append(' ').append(elementJson(it)).append('\n') }
-        if (elems.size > MAX_DIFF_ENTRIES_PER_KIND) sb.append("$sign … and ${elems.size - MAX_DIFF_ENTRIES_PER_KIND} more\n")
-    }
-    section("+", diff.added)
-    section("-", diff.removed)
-    diff.changed.take(MAX_DIFF_ENTRIES_PER_KIND).forEach { sb.append("~ ").append(elementJson(it)).append(" (state changed)\n") }
+    diff.added.forEach { sb.append("+ ").append(elementJson(it)).append('\n') }
+    diff.removed.forEach { sb.append("- ").append(elementJson(it)).append('\n') }
+    diff.changed.forEach { sb.append("~ ").append(elementJson(it)).append(" (state changed)\n") }
     if (diff.volatileSuppressed > 0) sb.append("(${diff.volatileSuppressed} auto-rotating elements omitted)\n")
     return sb.toString().trimEnd()
 }

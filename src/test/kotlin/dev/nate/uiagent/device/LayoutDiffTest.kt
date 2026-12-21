@@ -39,4 +39,15 @@ class LayoutDiffTest {
 
         assertTrue(diff.isEmpty)
     }
+
+    @Test
+    fun `a screen that changes whole is rendered whole`() {
+        val old = (1..40).map { el("old $it", resourceId = "old_$it", center = Point(100, it * 10)) }
+        val new = (1..40).map { el("new $it", resourceId = "new_$it", center = Point(100, it * 10)) }
+
+        val lines = renderDiff(computeDiff(old, new)).lines()
+
+        assertEquals(40, lines.count { it.startsWith("+ ") })
+        assertEquals(40, lines.count { it.startsWith("- ") })
+    }
 }
