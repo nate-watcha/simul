@@ -17,6 +17,7 @@ if [ "$branch" = "$BASE" ]; then
   [ "${SIMUL_TRACES_PUSH_BASE:-}" = "true" ] || { echo "on $BASE: kept here"; git reset -q; exit 0; }
   git commit -q -m "Traces of $BASE"
   git push -q origin "$ours"
+  git update-ref "refs/remotes/origin/$ours" HEAD
   echo "pushed to $ours"
   exit 0
 fi
@@ -24,4 +25,5 @@ fi
 has_its_commit=$(git rev-list --count "refs/remotes/origin/simul-traces/$BASE..HEAD" 2>/dev/null || git rev-list --count HEAD)
 if [ "$has_its_commit" -gt 0 ]; then git commit -q --amend -m "Traces of $branch"; else git commit -q -m "Traces of $branch"; fi
 git push -q --force origin "$ours"
+git update-ref "refs/remotes/origin/$ours" HEAD
 echo "pushed to $ours"
