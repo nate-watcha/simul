@@ -72,21 +72,30 @@ class AdbDeviceTest {
             listOf(
                 listOf("android", "layout", "--device", "emulator-5556", "--no-idle"),
                 listOf("adb", "-s", "emulator-5556", "shell", "input", "tap", "5", "5"),
-                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", "focused=true"),
+                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", "focused=true,class=EditText"),
             ),
             calls,
         )
     }
 
     @Test
-    fun `inputText is android input text aimed at the field's resource-id with or without its package, or at the focused element`() {
+    fun `the keyboard is up when the input method says it is shown, and down when it says otherwise or cannot be asked`() {
+        val asked = listOf("adb", "shell", "dumpsys", "input_method")
+        assertEquals(true, adbDevice { "  mShowRequested=true mInputShown=true mInFullscreenMode=false" }.keyboardIsUp())
+        assertEquals(listOf(asked), calls)
+        assertEquals(false, adbDevice { "  mInputShown=false" }.keyboardIsUp())
+        assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardIsUp())
+    }
+
+    @Test
+    fun `inputText is android input text aimed at the field's resource-id with or without its package, or at the focused field`() {
         val device = adbDevice { "" }
         device.inputText("타짜", "search_input")
         device.inputText("타짜", null)
         assertEquals(
             listOf(
                 listOf("android", "input", "text", "--match", "first", "타짜", "id=/^(?:[A-Za-z0-9_.]+:id\\/)?search_input$/"),
-                listOf("android", "input", "text", "--match", "first", "타짜", "focused=true"),
+                listOf("android", "input", "text", "--match", "first", "타짜", "focused=true,class=EditText"),
             ),
             calls,
         )
