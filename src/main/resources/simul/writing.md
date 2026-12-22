@@ -8,7 +8,7 @@ differ every run. Read it before writing or changing a scenario.
 Actions (one step = one action):
 
 - Tap — `Tap the Library tab`, `Tap Save`. A control is called what a person calls it, without quotes.
-- Type — `Type "Dune" into the "Search" field`. The value goes in whole (accessibility set-text, not through the keyboard).
+- Type — `Type "Dune" into the "Search" field`. The value goes in whole (accessibility set-text, not through the keyboard). A keyboard the field brought up is put down afterwards, so what the next step sees does not depend on the device's keyboard.
 - Scroll — `Scroll down to find "Settings"`. If it is already visible there is no search: it is only brought to the middle of the screen.
 - Back — `Go back`
 

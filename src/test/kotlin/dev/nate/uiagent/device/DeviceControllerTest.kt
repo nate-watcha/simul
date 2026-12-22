@@ -250,6 +250,17 @@ class DeviceControllerTest {
     }
 
     @Test
+    fun `type puts the keyboard down when typing left it up, so the screen after is the same on every device`() {
+        val dev = settledOn(layout(el("검색", resourceId = "app:id/search_input", interactions = listOf("clickable", "focusable"))))
+        dev.keyboardUp = true
+        val c = observing(dev)
+
+        c.type("검색", "타짜")
+
+        assertEquals(listOf("tap 100 100", "text 타짜 into app:id/search_input", "back"), dev.gestures)
+    }
+
+    @Test
     fun `type into non-focusable is rejected`() {
         val dev = settledOn(layout(el("버튼", interactions = listOf("clickable"))))
         val c = observing(dev)

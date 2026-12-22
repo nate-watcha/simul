@@ -124,6 +124,7 @@ class DeviceController(
         rememberGrounded(field)
         userTap(field)
         typeInto(field, text)?.let { whyNot -> return@traced whyNot }
+        putTheKeyboardDown()
         "Typed \"$text\" into '${handleOf(field)}'.\n" + settleAndDiff("type $target")
     }
 
@@ -151,6 +152,10 @@ class DeviceController(
             val why = ex.stderr.trim().lineSequence().firstOrNull { it.isNotBlank() } ?: "input failed"
             "ERROR: could not type into '${handleOf(field)}': $why"
         }
+    }
+
+    private fun putTheKeyboardDown() {
+        if (device.keyboardIsUp()) gesture { device.keyBack() }
     }
 
     fun scroll(scrollable: String, direction: String): String =
