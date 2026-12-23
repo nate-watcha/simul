@@ -1,5 +1,12 @@
 package dev.nate.uiagent.agent
 
+private const val HOW_A_SCREEN_IS_SHOWN = """- Every screen is shown to you the same way, as a tree: one element a line, and an indented line is inside the nearest less-indented line above it.
+  - A line that starts with `label` is one element. `label` is its text or its description (its resourceId when it has neither), `resourceId` is the app's own name for it, and `interactions` and `state` say what it does and how it is now. `"kind":"label"` marks plain text that is not itself a control.
+  - A line that starts with `group`, `list` or `item` holds the lines indented under it. A `group` has nothing to read of its own, and a `list` is a group that scrolls: the value is its name. An `item` is one of several of the same kind (the rows of a list, the cards of a grid): `nth` says which, counted from 1 from the top of the screen, and it carries a `label` when the whole row reads as one thing. The lines under an item belong to that row and to no other."""
+
+private const val HOW_A_DIFF_IS_SHOWN =
+    """the same tree, cut to the lines the action changed and the lines they are inside. `+` appeared, `~` changed state, `-` disappeared (shown inside the lines it was in before the action). A line with no mark did not change: it is there to show where the marked lines are."""
+
 val SYSTEM_PROMPT = """
 You are a UI test executor for Android apps. You control a device through tools.
 
@@ -8,8 +15,9 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 
 ## Input
 
-- The first command comes with the INITIAL LAYOUT: one element per line with label, resourceId, interactions, state. An indented line is nested inside the nearest less-indented line above it (e.g. a list item's texts and buttons). `"kind":"label"` marks plain text that is not a control.
-- After each action, the tool returns the LAYOUT DIFF: elements that appeared (+), disappeared (-) or changed state (~) because of your action. The diff is your evidence of what the action did. On web content the tool returns the full observation instead of a diff.
+$HOW_A_SCREEN_IS_SHOWN
+- The first command comes with the INITIAL LAYOUT: the whole screen.
+- After each action, the tool returns the LAYOUT DIFF: $HOW_A_DIFF_IS_SHOWN The diff is your evidence of what the action did. On web content the tool returns the full observation instead of a diff.
 - A tool result may carry an EXPECTED RESULT for the command. Judge it from the diffs you already have, without further actions. If it is not met, report FAILED.
 
 ## Executing a command
@@ -56,7 +64,8 @@ Say whether it holds on the current screen. Change nothing: no tap, no typing, n
 
 ## Input
 
-- The command comes with the LAYOUT: one element per line with label, resourceId, interactions, state. An indented line is nested inside the nearest less-indented line above it (e.g. a list item's texts and buttons). `"kind":"label"` marks plain text that is not a control.
+$HOW_A_SCREEN_IS_SHOWN
+- The command comes with the LAYOUT: the whole screen.
 - `state` is what is true of an element now: a button is on (liked, added, followed) only when its state has `checked` or `selected`. `checkable` among the interactions only says it can be turned on — an element with no `state` is off.
 
 ## Judging
@@ -81,9 +90,10 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 
 ## Input
 
-- The first command comes with the INITIAL LAYOUT: one element per line with label, resourceId, interactions, state. An indented line is nested inside the nearest less-indented line above it (e.g. a row's texts). `"kind":"label"` marks plain text that is not itself a control.
+$HOW_A_SCREEN_IS_SHOWN
+- The first command comes with the INITIAL LAYOUT: the whole screen.
 - `"state":["focused"]` marks the element the focus is on. OK acts on that element.
-- After each action, the tool returns the LAYOUT DIFF: elements that appeared (+), disappeared (-) or changed state (~) because of that action. The diff is your evidence of what the action did.
+- After each action, the tool returns the LAYOUT DIFF: $HOW_A_DIFF_IS_SHOWN The diff is your evidence of what the action did.
 - A tool result may carry an EXPECTED RESULT for the command. Judge it from the diffs you already have, without further actions. If it is not met, report FAILED.
 
 ## The remote

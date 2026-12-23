@@ -60,7 +60,7 @@ class DeviceControllerTest {
         assertEquals(listOf("tap 360 1176"), dev.gestures)
         assertContains(result, "Tapped '웹툰'")
         assertContains(result, "+ {\"label\":\"웹툰 홈 배너\"")
-        assertContains(result, "(state changed)")
+        assertContains(result, "~ {\"label\":\"웹툰\"")
     }
 
     @Test
@@ -716,8 +716,8 @@ class DeviceControllerTest {
 
         val result = c.tap("최신순")
 
-        assertContains(result, "+ {\"label\":\"라\"")
-        assertContains(result, "- {\"label\":\"가\"")
+        assertContains(result, "+   {\"label\":\"라\"")
+        assertContains(result, "-   {\"label\":\"가\"")
     }
 
     private val ratingClosed = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)))

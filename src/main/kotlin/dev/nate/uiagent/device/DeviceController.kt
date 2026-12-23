@@ -354,7 +354,7 @@ class DeviceController(
             it["removed"] = diff.removed.size.toString()
             it["changed"] = diff.changed.size.toString()
         }
-        return renderDiff(diff) + webNoteLine(after)
+        return renderDiff(diff, before.elements, after.elements) + webNoteLine(after)
     }
 
     private fun webObservation(layout: LogicalLayout): String =

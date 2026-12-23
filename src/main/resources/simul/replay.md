@@ -34,10 +34,11 @@ stops the video with the element outlined: what is drawn there is what a replay 
     pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
     (`not held by toolbarTitle, list: on screen before the step …`).
 
-  The model answers with the label of each element, and an answer is read as it is written. When what it answered is the label or the
-  id of nothing on the screen, or it gave no answer, nothing is taken in its place: the step keeps its quotes and what else the model
-  named, and the recording says so under the step, with the answer as it came (``the model answered `…`: no element on screen has that
-  as its label or its id …``, `the model gave no answer to what holds the step …`). The report says the same beside the step.
+  The model answers with what names each element on its line of the screen (`{"label":"…","resourceId":"…"}`, `{"item":"…","nth":2}`),
+  and an answer is read as it is written. When what it answered names nothing on the screen, or it gave no answer, nothing is taken
+  in its place: the step keeps its quotes and what else the model named, and the recording says so under the step, with the answer as
+  it came (``the model answered `…`: that names no element on screen …``, `the model gave no answer to what holds the step …`). The
+  report says the same beside the step.
 
   When several on the screen share that id and it is inside a group whose id is repeated too (the wish button of every row of a
   list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a

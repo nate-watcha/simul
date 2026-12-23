@@ -181,7 +181,7 @@ internal fun notOfTheStep(pointedAt: List<String>): String =
         "done nothing. Give what the step opens or changes a testTag of its own."
 
 internal fun answerNotOnScreen(named: List<String>): String =
-    "the model answered ${named.joinToString(", ") { "`$it`" }}: no element on screen has that as its label or its id, so the step is not held by it. " +
+    "the model answered ${named.joinToString(", ") { "`$it`" }}: that names no element on screen, so the step is not held by it. " +
         "The step keeps its quotes and what else the model named."
 
 internal const val WHAT_HOLDS_IT_WAS_NOT_ANSWERED =
