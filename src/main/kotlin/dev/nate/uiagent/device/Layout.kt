@@ -3,8 +3,11 @@ package dev.nate.uiagent.device
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.depthsOf
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -23,19 +26,88 @@ fun parseSyntheticHandle(s: String): Point? =
 fun diffKey(e: LogicalElement): String =
     listOfNotNull(e.label, e.resourceId).joinToString("|").ifEmpty { syntheticHandle(e) }
 
+private const val LABEL = "label"
+private const val RESOURCE_ID = "resourceId"
+private const val GROUP = "group"
+private const val LIST = "list"
+private const val ITEM = "item"
+private const val NTH = "nth"
+
+private const val APPEARED = "+"
+private const val DISAPPEARED = "-"
+private const val CHANGED = "~"
+
 internal fun elementJson(e: LogicalElement): String = buildJsonObject {
-    put("label", handleOf(e))
-    e.resourceId?.let { put("resourceId", it) }
+    put(LABEL, handleOf(e))
+    e.resourceId?.let { put(RESOURCE_ID, it) }
+    whatItDoesAndHowItIs(e)
+}.toString()
+
+private fun JsonObjectBuilder.whatItDoesAndHowItIs(e: LogicalElement) {
     if (e.interactions.isNotEmpty()) putJsonArray("interactions") { e.interactions.forEach { add(JsonPrimitive(it)) } }
     if (e.state.isNotEmpty()) putJsonArray("state") { e.state.forEach { add(JsonPrimitive(it)) } }
     e.kind?.let { put("kind", it) }
-}.toString()
-
-fun renderFullLayout(elements: List<LogicalElement>): String {
-    if (elements.isEmpty()) return "(no elements)"
-    val depths = depthsOf(elements)
-    return elements.mapIndexed { i, e -> "  ".repeat(depths[i]) + elementJson(e) }.joinToString("\n")
 }
+
+class ScreenAsATree(private val elements: List<LogicalElement>) {
+    private val holdingOthers = elements.mapNotNullTo(HashSet()) { it.parentId }
+    private val byId = elements.associateBy { it.id }
+    private val itemsByName: Map<String, List<LogicalElement>> = elements
+        .filter { it.id in holdingOthers && it.resourceId != null }
+        .groupBy { it.resourceId!! }
+        .filterValues { severalOfAKind -> severalOfAKind.size > 1 }
+
+    private fun holdsOthersWithNothingToRead(e: LogicalElement) = e.label == null && e.id in holdingOthers
+
+    private fun nthOfItsKind(e: LogicalElement): Int? =
+        e.resourceId?.let { itemsByName[it] }?.indexOfFirst { it.id == e.id }?.takeIf { it >= 0 }?.plus(1)
+
+    fun line(e: LogicalElement): String {
+        val nth = nthOfItsKind(e)
+        return buildJsonObject {
+            when {
+                nth != null -> { put(ITEM, e.resourceId); put(NTH, nth); e.label?.let { put(LABEL, it) } }
+                holdsOthersWithNothingToRead(e) -> put(if ("scrollable" in e.interactions) LIST else GROUP, handleOf(e))
+                else -> { put(LABEL, handleOf(e)); e.resourceId?.let { put(RESOURCE_ID, it) } }
+            }
+            whatItDoesAndHowItIs(e)
+        }.toString()
+    }
+
+    fun named(line: JsonObject): List<LogicalElement> {
+        fun text(key: String) = (line[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        text(ITEM)?.let { name ->
+            val nth = (line[NTH] as? JsonPrimitive)?.intOrNull
+            return listOfNotNull(nth?.let { itemsByName[name]?.getOrNull(it - 1) })
+        }
+        (text(LIST) ?: text(GROUP))?.let { name ->
+            return elements.filter { holdsOthersWithNothingToRead(it) && handleOf(it) == name }
+        }
+        val label = text(LABEL)
+        val id = text(RESOURCE_ID)
+        if (label == null && id == null) return emptyList()
+        return elements.filter { (label == null || handleOf(it) == label) && (id == null || it.resourceId == id) }
+    }
+
+    fun whole(): String = lines(marks = emptyMap(), onlyMarkedAndWhatTheyAreInside = false)
+
+    fun cutTo(marks: Map<Int, String>): String = lines(marks, onlyMarkedAndWhatTheyAreInside = true)
+
+    private fun lines(marks: Map<Int, String>, onlyMarkedAndWhatTheyAreInside: Boolean): String {
+        val shown = if (onlyMarkedAndWhatTheyAreInside) marks.keys.flatMapTo(HashSet()) { withWhatItIsInside(it) } else null
+        val depths = depthsOf(elements)
+        val markColumn = if (onlyMarkedAndWhatTheyAreInside) 2 else 0
+        return elements.withIndex()
+            .filter { (_, e) -> shown == null || e.id in shown }
+            .joinToString("\n") { (i, e) -> (marks[e.id] ?: "").padEnd(markColumn) + "  ".repeat(depths[i]) + line(e) }
+    }
+
+    private fun withWhatItIsInside(id: Int): List<Int> =
+        generateSequence(byId[id]) { e -> e.parentId?.let(byId::get) }.map { it.id }.toList()
+}
+
+fun renderFullLayout(elements: List<LogicalElement>): String =
+    if (elements.isEmpty()) "(no elements)" else ScreenAsATree(elements).whole()
 
 data class LayoutDiff(
     val added: List<LogicalElement>,
@@ -91,17 +163,19 @@ private fun sameStatesApartFromArrivalsAndDepartures(old: List<LogicalElement>, 
 
 private fun statesOf(sameKey: List<LogicalElement>): List<List<String>> = sameKey.map { it.state.sorted() }
 
-fun renderDiff(diff: LayoutDiff): String {
+fun renderDiff(diff: LayoutDiff, before: List<LogicalElement>, after: List<LogicalElement>): String {
     if (diff.isEmpty) {
         val suffix = if (diff.volatileSuppressed > 0) " (only auto-rotating content changed)" else ""
         return "NO CHANGE — the action had no visible effect.$suffix"
     }
-    val sb = StringBuilder("LAYOUT DIFF:\n")
-    diff.added.forEach { sb.append("+ ").append(elementJson(it)).append('\n') }
-    diff.removed.forEach { sb.append("- ").append(elementJson(it)).append('\n') }
-    diff.changed.forEach { sb.append("~ ").append(elementJson(it)).append(" (state changed)\n") }
-    if (diff.volatileSuppressed > 0) sb.append("(${diff.volatileSuppressed} auto-rotating elements omitted)\n")
-    return sb.toString().trimEnd()
+    val onTheScreenNow = diff.added.associate { it.id to APPEARED } + diff.changed.associate { it.id to CHANGED }
+    val gone = diff.removed.associate { it.id to DISAPPEARED }
+    return listOfNotNull(
+        "LAYOUT DIFF:",
+        ScreenAsATree(after).cutTo(onTheScreenNow).takeIf { onTheScreenNow.isNotEmpty() },
+        ScreenAsATree(before).cutTo(gone).takeIf { gone.isNotEmpty() },
+        "(${diff.volatileSuppressed} auto-rotating elements omitted)".takeIf { diff.volatileSuppressed > 0 },
+    ).joinToString("\n")
 }
 
 fun signature(elements: List<LogicalElement>): Set<String> =

@@ -132,9 +132,41 @@ class SessionTest {
         assertEquals(emptyList(), linesFor("NONE"))
         assertEquals(emptyList(), answerTo("NONE")?.namedButNotOnScreen)
         assertEquals(listOf("없는 것"), answerTo("feed_list\n웹툰\n없는 것")?.namedButNotOnScreen)
-        val theLineAsItWasShown = """{"label":"웹툰","resourceId":"toolbarTitle"}"""
-        assertEquals(emptyList(), linesFor(theLineAsItWasShown), "an answer is a label or an id, read as it is written")
-        assertEquals(listOf(theLineAsItWasShown), answerTo(theLineAsItWasShown)?.namedButNotOnScreen)
+        val aLineOfNothingOnTheScreen = """{"label":"웹툰","resourceId":"bottomTab"}"""
+        assertEquals(emptyList(), linesFor(aLineOfNothingOnTheScreen))
+        assertEquals(listOf(aLineOfNothingOnTheScreen), answerTo(aLineOfNothingOnTheScreen)?.namedButNotOnScreen)
+    }
+
+    @Test
+    fun `an answer that copies what names a line is that line - a label with its id, an item by its number, a group by its name`() {
+        val screen = layout(
+            el("웹툰"),
+            el("웹툰", resourceId = "toolbarTitle"),
+            el(resourceId = "feed_list", interactions = listOf("scrollable")),
+            el(resourceId = "feed_item", parentId = 2),
+            el("나의 집은 어디인가", resourceId = "title", parentId = 3),
+            el("러브레터", resourceId = "feed_item", parentId = 2),
+            el("러브레터", resourceId = "title", parentId = 5),
+        ).elements
+        fun answerTo(answer: String, ofTheStep: Set<Int> = emptySet()): WhatHoldsTheStep? {
+            val steps = SessionStepExecutor(controller(), { FakeExecutor(tapCall("웹툰"), reportCall(), text(answer)) })
+            steps.runStep("Tap the \"웹툰\" tab", "[LAYOUT]")
+            return steps.whatHoldsTheLastStep("Tap the \"웹툰\" tab", screen, ofTheStep)
+        }
+
+        assertEquals(listOf(2), answerTo("""{"label":"웹툰","resourceId":"toolbarTitle"}""")?.lines, "of two that read the same, the one with that id")
+        assertEquals(listOf(1), answerTo("""{"label":"웹툰"}""")?.lines)
+        assertEquals(listOf(2), answerTo("""{"label":"웹툰"}""", ofTheStep = setOf(1))?.lines, "the one the step brought")
+        assertEquals(listOf(4, 6), answerTo("{\"item\":\"feed_item\",\"nth\":1}\n{\"item\":\"feed_item\",\"nth\":2}")?.lines)
+        assertEquals(listOf(6), answerTo("""{"label":"러브레터","resourceId":"feed_item"}""")?.lines, "an item that reads as one thing, by what it reads")
+        assertEquals(listOf(7), answerTo("""{"label":"러브레터","resourceId":"title","kind":"label"}""")?.lines, "the rest of the line copied along changes nothing")
+        assertEquals(listOf(3), answerTo("""{"list":"feed_list"}""")?.lines)
+
+        val aThirdItemOfTwo = """{"item":"feed_item","nth":3}"""
+        assertEquals(emptyList(), answerTo(aThirdItemOfTwo)?.lines)
+        assertEquals(listOf(aThirdItemOfTwo), answerTo(aThirdItemOfTwo)?.namedButNotOnScreen)
+        val anItemOfAnIdThatIsNotRepeated = """{"item":"feed_list","nth":1}"""
+        assertEquals(listOf(anItemOfAnIdThatIsNotRepeated), answerTo(anItemOfAnIdThatIsNotRepeated)?.namedButNotOnScreen)
     }
 
     @Test

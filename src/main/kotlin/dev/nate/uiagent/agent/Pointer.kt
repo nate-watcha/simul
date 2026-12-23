@@ -10,13 +10,13 @@ The step is recorded as PASSED. One more thing, answered in text, with no tool c
 - The evidence is the RESULT of the step, not the thing that was tapped — unless the tapped thing itself changed (it became checked or selected).
 - Answer ONE element. Give a second or a third only when the step itself does or names two or three things, never more than $MAX_POINTS. Never add a control that was there before the step and did not change (a back button, a title that stayed).
 - When the step says something is gone or not there, nothing on screen shows it: answer $NOTHING_ON_SCREEN_SHOWS_IT.
-- Never pick an element that has no text of its own and only holds other elements (a list, a scroll area, a pager, a layout): pick the element inside it whose text or state shows what the step says.
-- Pick from what this step brought: the elements in the LAYOUT DIFF of this step (`+` lines, or a changed state), or, when the step only looked, the elements the step names.
+- Never pick a line that has nothing to read of its own and only holds other lines (a `group`, a `list`, an `item` without a `label`): pick the element inside it whose text or state shows what the step says.
+- Pick from what this step brought: the elements in the LAYOUT DIFF of this step (`+` and `~` lines), or, when the step only looked, the elements the step names.
 
-Name each element the way you name a tool's target: its `label`, exactly as it was shown to you. One element a line. No other words.
+Answer each element as a JSON line that copies what names it on its line, exactly as it was shown to you: `{"label":"...","resourceId":"..."}`, `{"label":"..."}` when its line has no resourceId, `{"item":"...","nth":2}` when its line is an item. One element a line. No other words.
 """.trimIndent()
 
-internal const val ANSWERED_IN_TEXT = "No tool was run: this question is answered in text, one label a line."
+internal const val ANSWERED_IN_TEXT = "No tool was run: this question is answered in text, one element a line."
 
 private val AROUND_A_NAME = charArrayOf('"', '\'', '`', '-', '*', ' ', '\t', ',')
 

@@ -8,7 +8,10 @@ import dev.nate.uiagent.agent.MAX_POINTS
 import dev.nate.uiagent.agent.SimulLlm
 import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.ScreenAsATree
 import dev.nate.uiagent.device.handleOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 private const val ID_BEFORE_LABEL = ":"
 
@@ -57,20 +60,26 @@ class SessionStepExecutor(
 
     override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? {
         val names = session?.askWhatHoldsTheLastStep() ?: return null
-        val lineOfEachName = names.map { it to lineNamed(it, screen, ofTheStep) }
+        val asShown = ScreenAsATree(screen)
+        val lineOfEachName = names.map { name ->
+            val named = lineAsShown(name)?.let(asShown::named) ?: namedInWords(name, screen)
+            name to (named.firstOrNull { it.id in ofTheStep } ?: named.firstOrNull())?.let { screen.indexOf(it) + 1 }
+        }
         return WhatHoldsTheStep(
             lines = lineOfEachName.mapNotNull { (_, line) -> line }.distinct().take(MAX_POINTS),
             namedButNotOnScreen = lineOfEachName.filter { (_, line) -> line == null }.map { (name, _) -> name },
         )
     }
 
-    private fun lineNamed(name: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): Int? {
+    private fun lineAsShown(answer: String): JsonObject? =
+        runCatching { Json.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+
+    private fun namedInWords(name: String, screen: List<LogicalElement>): List<LogicalElement> {
         val idThenLabel = name.split(ID_BEFORE_LABEL, limit = 2).takeIf { it.size == 2 }
-        val named = screen.withIndex().filter { (_, element) ->
+        return screen.filter { element ->
             handleOf(element) == name || element.resourceId == name ||
                 (idThenLabel != null && element.resourceId == idThenLabel[0].trim() && element.label == idThenLabel[1].trim())
         }
-        return (named.firstOrNull { (_, element) -> element.id in ofTheStep } ?: named.firstOrNull())?.let { it.index + 1 }
     }
 
     private fun openSession(): ScenarioSession {
