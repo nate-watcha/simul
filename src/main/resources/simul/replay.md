@@ -34,6 +34,11 @@ stops the video with the element outlined: what is drawn there is what a replay 
     pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
     (`not held by toolbarTitle, list: on screen before the step …`).
 
+  The model answers with the label of each element, and an answer is read as it is written. When what it answered is the label or the
+  id of nothing on the screen, or it gave no answer, nothing is taken in its place: the step keeps its quotes and what else the model
+  named, and the recording says so under the step, with the answer as it came (``the model answered `…`: no element on screen has that
+  as its label or its id …``, `the model gave no answer to what holds the step …`). The report says the same beside the step.
+
   When several on the screen share that id and it is inside a group whose id is repeated too (the wish button of every row of a
   list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a
   replay looks inside that row only: another row's button neither passes for it nor fails it. That takes a testTag on the row.
@@ -86,8 +91,9 @@ and will it still read the same next month. `held by: nothing`, a text that is c
 build, record again and read the evidence again. A tag is named for the view (`filter_sheet`, not the scenario), and every cell of a list
 gets the same one; what is each a thing of its own (the tabs of a tab row) gets a tag of its own. A state held by an id that several
 share with no row around each cannot say which of them: the recording says so under the step
-(`text1=selected does not say which: 3 on screen share the id text1 …`), and the tags are what to fix. When everything is done, report
-together which element got which tag.
+(`text1=selected does not say which: 3 on screen share the id text1 …`), and the tags are what to fix. A step under which the recording
+says the model's answer was not on the screen lost the element the model meant: record again. When everything is done, report together
+which element got which tag.
 
 When it fails, look in `<dir>` (`build/reports/simul/runs/mobile/<name>-<stamp>/`; a TV scenario's is under `runs/tv/`):
 

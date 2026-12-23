@@ -201,9 +201,6 @@ class RecorderTest {
         assertEquals(emptyList(), extractEvidence(lookQuotingIt, notLiked, notLiked, emptySet()).states)
         assertEquals(emptyList(), extractEvidence("\"좋아요\"를 본다", liked, liked, emptySet(), turnedOffByLastAction = turnedOff).states.filterNot { it.on },
             "on again: not off")
-        val lookQuotingNothing = Evidence(emptyList(), emptyList())
-        assertEquals(turnedOff, lookQuotingNothing.orLeftBy(emptyList(), notLiked, turnedOff).states)
-        assertEquals(emptyList(), lookQuotingNothing.orLeftBy(emptyList(), liked, turnedOff).states)
     }
 
     @Test

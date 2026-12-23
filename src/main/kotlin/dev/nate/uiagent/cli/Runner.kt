@@ -55,6 +55,8 @@ data class StepReport(
     val pointedLines: List<Int>? = null,
     val pointedAt: List<PointedElement> = emptyList(),
     val pointedAtWhatWasThereBefore: List<String> = emptyList(),
+    val answeredWithWhatIsNotOnScreen: List<String> = emptyList(),
+    val whatHoldsItWasNotAnswered: Boolean = false,
     val appCrash: AppCrash? = null,
 )
 
@@ -187,7 +189,7 @@ class ScenarioRunner(
 
     private class SectionStart(val setup: Scenario.Setup?, val wayInOfScreen: String?)
 
-    private class LeftByAction(val newIds: List<String> = emptyList(), val turnedOff: List<StateEvidence> = emptyList())
+    private class LeftByAction(val turnedOff: List<StateEvidence> = emptyList())
 
     private class WhyQuestion(
         val step: String,
@@ -435,12 +437,9 @@ class ScenarioRunner(
             val acted = recorder.actions.isNotEmpty()
             val scrolled = recorder.actions.any { it.scrolls }
             val onlyLookedAndPassed = !acted && verdict.passed
-            val diffEvidence = extractEvidence(text, before, after, controller.volatileKeys, scrolled,
+            val evidence = extractEvidence(text, before, after, controller.volatileKeys, scrolled,
                 turnedOffByLastAction = if (onlyLookedAndPassed) leftByLastAction.turnedOff else emptyList())
-            val evidence =
-                if (onlyLookedAndPassed) diffEvidence.orLeftBy(leftByLastAction.newIds, after, leftByLastAction.turnedOff)
-                else diffEvidence
-            if (acted) leftByLastAction = LeftByAction(evidence.newIds, evidence.states.filterNot { it.on })
+            if (acted) leftByLastAction = LeftByAction(evidence.states.filterNot { it.on })
 
             val criterionAnchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()
             val anchorsNotOnScreen = if (verdict.passed) criterionAnchors.filterNot { labelPresent(after, it) } else emptyList()
@@ -563,13 +562,21 @@ class ScenarioRunner(
             if (whyQuestions.isEmpty()) return
             val askedCount = whyQuestions.size
             val pointedCount = reports.count { it.pointedAt.isNotEmpty() }
-            log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen (${secs(askingWhatHoldsMs)})")
+            val answersNotOnScreen = reports.sumOf { it.answeredWithWhatIsNotOnScreen.size }
+            val unanswered = reports.count { it.whatHoldsItWasNotAnswered }
+            val leftOut = listOfNotNull(
+                "$answersNotOnScreen answer${if (answersNotOnScreen == 1) "" else "s"} not on the screen".takeIf { answersNotOnScreen > 0 },
+                "$unanswered not answered".takeIf { unanswered > 0 },
+            ).joinToString("") { ", $it" }
+            log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen$leftOut (${secs(askingWhatHoldsMs)})")
             for (asked in whyQuestions) {
                 val report = reports[asked.reportIndex]
                 val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt)
                 log("    step ${report.index} held by: ${heldBy.joinToString(", ").ifEmpty { "nothing" }}")
                 report.stateEvidence.mapNotNull { whyItDoesNotSayWhich(it, asked.question.screen) }.forEach { log("      $it") }
                 if (report.pointedAtWhatWasThereBefore.isNotEmpty()) log("      ${notOfTheStep(report.pointedAtWhatWasThereBefore)}")
+                if (report.answeredWithWhatIsNotOnScreen.isNotEmpty()) log("      ${answerNotOnScreen(report.answeredWithWhatIsNotOnScreen)}")
+                if (report.whatHoldsItWasNotAnswered) log("      $WHAT_HOLDS_IT_WAS_NOT_ANSWERED")
             }
         }
 
@@ -734,7 +741,8 @@ class ScenarioRunner(
     }
 
     private fun answered(report: StepReport, question: WhyQuestion): StepReport {
-        val lines = llm.linesThatHoldTheLastStep(question.step, question.screen, question.markedAsNewOrChanged) ?: return report
+        val answer = llm.whatHoldsTheLastStep(question.step, question.screen, question.markedAsNewOrChanged)
+        val lines = answer?.lines.orEmpty()
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
         val pointedAndWhatItIsWrittenAs =
             if (question.scrolled) emptyList()
@@ -750,9 +758,11 @@ class ScenarioRunner(
         val writtenAs = pointedAndWhatItIsWrittenAs.map { it.second }
         val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
-            pointedLines = lines,
+            pointedLines = answer?.lines,
             pointedAt = points,
             pointedAtWhatWasThereBefore = if (nothingPointedAtIsOfTheStep) writtenAs.map { it.heldAs } else emptyList(),
+            answeredWithWhatIsNotOnScreen = answer?.namedButNotOnScreen.orEmpty(),
+            whatHoldsItWasNotAnswered = answer == null,
             evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
             stateEvidence = (question.diffEvidence.quotedStates + points.mapNotNull { it.asStateEvidence() }).distinct(),
         )
