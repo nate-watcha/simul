@@ -81,13 +81,19 @@ private fun SiteKit.stepOutcome(r: ResultJson.Result, s: ResultJson.Step, intera
                 val boxes = evidenceBoxes(r, s)
                 "<br>" + pointed.joinToString("") { p -> pointedElementChip(p, clickable = interactive && boxes.any { p.text in it.evidence }) }
             }
-            "$lastTarget$evidence · $took$pointedChips"
+            "$lastTarget$evidence${answerLeftOut(s)} · $took$pointedChips"
         }
         "FAILED" -> lastTarget + "FAILED · ${esc(s.reason ?: "")}"
         "UNVERIFIABLE" -> lastTarget + "${esc(tx.unverifiable)} · ${esc(whyUnverifiable(r, s))}"
         else -> if (s.isRestoreCheck) restoreNotTried(s.reason) else "SKIPPED"
     }
 }
+
+private fun SiteKit.answerLeftOut(s: ResultJson.Step): String =
+    listOfNotNull(
+        s.answerNotOnScreen.takeIf { it.isNotEmpty() }?.let { tx.answerNotOnScreen(it.joinToString(", ")) },
+        tx.whyUnanswered.takeIf { s.whyUnanswered },
+    ).joinToString("") { " · <span class=miss>${esc(it)}</span>" }
 
 private fun SiteKit.failureDetails(sb: StringBuilder, r: ResultJson.Result, s: ResultJson.Step, film: List<Frame>, isPreparation: Boolean) {
     if (isPreparation) {
@@ -126,7 +132,7 @@ private fun SiteKit.lookLine(sb: StringBuilder, r: ResultJson.Result, s: ResultJ
         else -> pointedBeyondEvidence.joinToString("") { pointedElementChip(it, clickable = it.text in evidenceWithBox) } +
             s.found.joinToString("") { if (it in evidenceWithBox) "<button type=button class=ev>${esc(it)}</button>" else "<span class=ev>${esc(it)}</span>" }
     }
-    sb.append("</div><div class=meta>$heldBy</div></div></div>")
+    sb.append("</div><div class=meta>$heldBy${answerLeftOut(s)}</div></div></div>")
     eventsBlock(sb, s.events, s.startedMs)
     sb.append("</div>")
 }

@@ -100,8 +100,10 @@ internal class ScriptedExecutor(private val behavior: (String) -> ScenarioSessio
 
     override fun unavailable(): String? = problem
 
-    override fun linesThatHoldTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): List<Int>? =
-        pointer?.invoke(stepText, screen.joinToString("\n") { elementJson(it) })
+    var namedButNotOnScreen: (stepText: String) -> List<String> = { emptyList() }
+
+    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? =
+        pointer?.invoke(stepText, screen.joinToString("\n") { elementJson(it) })?.let { WhatHoldsTheStep(it, namedButNotOnScreen(stepText)) }
 }
 
 internal fun writeResult(r: ScenarioRunResult, mode: String, ops: DeviceOps, dir: File, traceOs: String? = null): File {

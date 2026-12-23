@@ -19,8 +19,10 @@ interface StepExecutor {
 
     fun unavailable(): String? = null
 
-    fun linesThatHoldTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): List<Int>? = null
+    fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? = null
 }
+
+class WhatHoldsTheStep(val lines: List<Int>, val namedButNotOnScreen: List<String> = emptyList())
 
 class SessionStepExecutor(
     private val controller: DeviceController,
@@ -53,11 +55,13 @@ class SessionStepExecutor(
 
     override fun unavailable(): String? = problem()
 
-    override fun linesThatHoldTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): List<Int>? {
+    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? {
         val names = session?.askWhatHoldsTheLastStep() ?: return null
-        val lines = names.mapNotNull { lineNamed(it, screen, ofTheStep) }
-        val namedOnlyWhatIsNotOnTheScreen = names.isNotEmpty() && lines.isEmpty()
-        return if (namedOnlyWhatIsNotOnTheScreen) null else lines.distinct().take(MAX_POINTS)
+        val lineOfEachName = names.map { it to lineNamed(it, screen, ofTheStep) }
+        return WhatHoldsTheStep(
+            lines = lineOfEachName.mapNotNull { (_, line) -> line }.distinct().take(MAX_POINTS),
+            namedButNotOnScreen = lineOfEachName.filter { (_, line) -> line == null }.map { (name, _) -> name },
+        )
     }
 
     private fun lineNamed(name: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): Int? {

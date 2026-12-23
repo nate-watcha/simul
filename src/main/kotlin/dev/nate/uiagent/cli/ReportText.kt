@@ -157,6 +157,8 @@ sealed class ReportText(
     abstract val kindCheck: String
     abstract val kindStart: String
     abstract val noEvidence: String
+    abstract fun answerNotOnScreen(answered: String): String
+    abstract val whyUnanswered: String
     abstract val expected: String
     abstract val scenarioWord: String
     abstract val actual: String
@@ -335,6 +337,8 @@ sealed class ReportText(
         override val kindCheck = "check"
         override val kindStart = "start"
         override val noEvidence = "no evidence"
+        override fun answerNotOnScreen(answered: String) = "the model's answer is not on the screen: $answered"
+        override val whyUnanswered = "the model did not answer what holds it"
         override val expected = "Expected"
         override val scenarioWord = "scenario"
         override val actual = "Actual"
@@ -505,6 +509,8 @@ sealed class ReportText(
         override val kindCheck = "확인"
         override val kindStart = "시작"
         override val noEvidence = "evidence 없음"
+        override fun answerNotOnScreen(answered: String) = "모델의 답이 화면에 없음: $answered"
+        override val whyUnanswered = "모델이 근거를 답하지 않음"
         override val expected = "기대"
         override val scenarioWord = "시나리오"
         override val actual = "실제"

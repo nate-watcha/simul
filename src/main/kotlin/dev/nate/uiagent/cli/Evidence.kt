@@ -40,7 +40,6 @@ fun isNegated(text: String): Boolean = negationRegex.containsMatchIn(text)
 data class Evidence(
     val appeared: List<String>,
     val states: List<StateEvidence>,
-    val newIds: List<String> = emptyList(),
     val quoted: List<String> = emptyList(),
     val quotedStates: List<StateEvidence> = emptyList(),
     val turnedOff: List<StateEvidence> = emptyList(),
@@ -122,7 +121,6 @@ fun extractEvidence(
     return Evidence(
         appeared = (quoted + newIds).distinct(),
         states = states,
-        newIds = newIds,
         quoted = quoted,
         quotedStates = (quotedStates + quotedStillOff).distinct().filterNot { it.ref in volatileRefs }.take(MAX_STATE_EVIDENCE),
         turnedOff = turnedOff.filterNot { it.ref in volatileRefs },
@@ -131,10 +129,6 @@ fun extractEvidence(
 
 internal fun volatileRefsOn(screen: List<LogicalElement>, volatileKeys: Set<String>): Set<String> =
     volatileKeys + screen.filter { diffKey(it) in volatileKeys }.flatMap { listOfNotNull(it.resourceId, it.label) }
-
-fun Evidence.orLeftBy(leftByAction: List<String>, screen: List<LogicalElement>, turnedOff: List<StateEvidence> = emptyList()): Evidence =
-    if (appeared.isNotEmpty() || states.isNotEmpty()) this
-    else copy(appeared = leftByAction.filter { id -> screen.any { it.resourceId == id } }, states = turnedOff.filter { statePresent(screen, it) })
 
 internal fun replayEvidenceOf(
     pointed: LogicalElement,
@@ -185,6 +179,13 @@ internal fun PointedElement.wasThereBefore(before: List<LogicalElement>): Boolea
 internal fun notOfTheStep(pointedAt: List<String>): String =
     "not held by ${pointedAt.joinToString(", ")}: on screen before the step and reading the same, so a replay would pass had the step " +
         "done nothing. Give what the step opens or changes a testTag of its own."
+
+internal fun answerNotOnScreen(named: List<String>): String =
+    "the model answered ${named.joinToString(", ") { "`$it`" }}: no element on screen has that as its label or its id, so the step is not held by it. " +
+        "The step keeps its quotes and what else the model named."
+
+internal const val WHAT_HOLDS_IT_WAS_NOT_ANSWERED =
+    "the model gave no answer to what holds the step: the step keeps its quotes alone."
 
 internal fun PointedElement.asStateEvidence(): StateEvidence? =
     state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX), item = item) }

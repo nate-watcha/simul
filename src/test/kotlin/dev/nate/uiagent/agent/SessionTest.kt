@@ -13,6 +13,7 @@ import ai.koog.utils.time.KoogClock
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.cli.SessionStepExecutor
+import dev.nate.uiagent.cli.WhatHoldsTheStep
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.el
 import dev.nate.uiagent.layout
@@ -115,20 +116,25 @@ class SessionTest {
     }
 
     @Test
-    fun `a name the model answered is the element of the step among those that read the same, and naming only what is not on the screen is no answer`() {
+    fun `a name the model answered is the element of the step among those that read the same, and a name of nothing on the screen is kept as it was answered`() {
         val screen = layout(el("2"), el("2"), el(resourceId = "feed_list"), el("웹툰"), el("웹툰", resourceId = "toolbarTitle")).elements
-        fun linesFor(answer: String, ofTheStep: Set<Int> = emptySet()): List<Int>? {
+        fun answerTo(answer: String, ofTheStep: Set<Int> = emptySet()): WhatHoldsTheStep? {
             val steps = SessionStepExecutor(controller(), { FakeExecutor(tapCall("웹툰"), reportCall(), text(answer)) })
             steps.runStep("Tap the \"웹툰\" tab", "[LAYOUT]")
-            return steps.linesThatHoldTheLastStep("Tap the \"웹툰\" tab", screen, ofTheStep)
+            return steps.whatHoldsTheLastStep("Tap the \"웹툰\" tab", screen, ofTheStep)
         }
+        fun linesFor(answer: String, ofTheStep: Set<Int> = emptySet()): List<Int>? = answerTo(answer, ofTheStep)?.lines
 
         assertEquals(listOf(2), linesFor("2", ofTheStep = setOf(1)), "of two that read the same, the one the step brought")
         assertEquals(listOf(1), linesFor("2"), "the first of them where the step brought neither")
         assertEquals(listOf(3, 4), linesFor("feed_list\n웹툰\n없는 것"), "an element without a text is named by its id")
         assertEquals(listOf(5), linesFor("toolbarTitle: 웹툰"), "the model tells two that read the same apart by the id, written before the text")
         assertEquals(emptyList(), linesFor("NONE"))
-        assertNull(linesFor("없는 것"))
+        assertEquals(emptyList(), answerTo("NONE")?.namedButNotOnScreen)
+        assertEquals(listOf("없는 것"), answerTo("feed_list\n웹툰\n없는 것")?.namedButNotOnScreen)
+        val theLineAsItWasShown = """{"label":"웹툰","resourceId":"toolbarTitle"}"""
+        assertEquals(emptyList(), linesFor(theLineAsItWasShown), "an answer is a label or an id, read as it is written")
+        assertEquals(listOf(theLineAsItWasShown), answerTo(theLineAsItWasShown)?.namedButNotOnScreen)
     }
 
     @Test

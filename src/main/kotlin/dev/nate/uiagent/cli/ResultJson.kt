@@ -202,6 +202,8 @@ object ResultJson {
         put("reason", step.reason)
         step.pointedLines?.let { put("point_lines", JsonArray(it.map(::JsonPrimitive))) }
         if (step.pointedAt.isNotEmpty()) put("points", JsonArray(step.pointedAt.map(::pointJson)))
+        if (step.answeredWithWhatIsNotOnScreen.isNotEmpty()) put("answer_not_on_screen", jsonStrings(step.answeredWithWhatIsNotOnScreen))
+        if (step.whatHoldsItWasNotAnswered) put("why_unanswered", true)
         put("started_ms", step.startedMs)
         put("duration_ms", step.durationMs)
         if (step.status != StepStatus.SKIPPED) put("video_ms", clock.videoMs(clock.epochOf(step.startedMs)))
@@ -334,6 +336,8 @@ object ResultJson {
         val events: List<Event> = emptyList(),
         val points: List<Point> = emptyList(),
         val crash: List<String> = emptyList(),
+        val answerNotOnScreen: List<String> = emptyList(),
+        val whyUnanswered: Boolean = false,
     )
 
     data class Point(
@@ -439,6 +443,8 @@ object ResultJson {
         events = readEvents(s, "events"),
         points = s.objectsOrSingleObject("points", "point").mapNotNull(::readPoint),
         crash = s.strList("crash"),
+        answerNotOnScreen = s.strList("answer_not_on_screen"),
+        whyUnanswered = s.bool("why_unanswered") == true,
     )
 
     private fun readPoint(p: JsonObject): Point? {
