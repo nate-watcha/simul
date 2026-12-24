@@ -17,6 +17,7 @@ import dev.nate.uiagent.device.RemoteController
 
 internal class StepGate {
     var pendingCriterion: String? = null
+    var answeringInText = false
 
     companion object {
         fun expectedResult(criterion: String) =

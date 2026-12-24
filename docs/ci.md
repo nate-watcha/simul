@@ -56,9 +56,10 @@ simul report $V/record.json $V/run.json --check >/dev/null
 
 `--format slack` writes Slack message blocks from the same two files.
 
-The recording rewrites the traces (under `src/simulTest/traces/` of every module that has scenarios). Have the workflow open those as a pull request, with
-`report.md` as its body: a person reads the diff and merges it. A trace that changed is a scenario whose path
-through the app changed.
+The recording rewrites the traces (under `src/simulTest/traces/` of every module that has scenarios). Where they are
+committed, have the workflow open those as a pull request, with `report.md` as its body: a person reads the diff and
+merges it. A trace that changed is a scenario whose path through the app changed. Where they are kept
+[out of the code branches](#traces-out-of-the-code-branches) there is no pull request: `traces.after` keeps them.
 
 ## A feature branch
 
@@ -85,6 +86,17 @@ git -c core.quotePath=false diff --name-only --no-renames --diff-filter=AM origi
   deep enough for the merge base to be visible.
 - `core.quotePath=false`: without it, non-ASCII directory names are printed escaped and simul does not find the
   files. Read the output one path per line; do not split it on spaces.
+
+Where the traces are kept in a trace branch for each code branch (below), the traces a branch recorded are what its
+trace branch changed over the base's:
+
+```bash
+git fetch -q origin "+refs/heads/simul-traces/*:refs/remotes/origin/simul-traces/*"
+git diff -z --name-only --diff-filter=AM "origin/simul-traces/$BASE...origin/simul-traces/$BRANCH" | xargs -0 simul report
+```
+
+A trace is named there by its path under `traces.dir` (`app/simulTest/auth/login.trace.json`), and simul takes it
+so. A branch that recorded nothing has no trace branch: there is nothing to replay.
 
 The verdict and the Slack blocks come from `simul report build/reports/simul/mobile/run.json --format md|slack [--check]`.
 
@@ -123,7 +135,73 @@ screen. Moving or renaming a screen moves two directories: the screen's, and the
 recording wrote, or picks the traces a branch changed, takes them wherever they are (`'*.trace.json'`).
 
 If the repository's `.gitignore` has a bare `traces/` line for something else, it hides these too: check with
-`git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it.
+`git check-ignore -v app/src/simulTest/traces/x.trace.json`, and add `!**/src/simulTest/traces/` under it — unless
+hiding them is what you want:
+
+### Traces out of the code branches
+
+A trace is long, nobody reads it, and every recording rewrites it: committed beside the code it fills every pull
+request. A repository can keep its traces in one directory outside its source trees, and say by commands of its own
+where that directory's contents come from and go to. simul reads and writes the files there and runs the two
+commands; it knows nothing of what they do.
+
+```yaml
+traces:
+  dir: build/simul/traces                  # every module's traces, in one directory
+  before: .simul/scripts/traces-pull.sh    # make that directory hold the traces
+  after: .simul/scripts/traces-push.sh     # keep what was just recorded into it
+```
+
+- **`dir`** — with it the trace of `<module>/src/simulTest/<screen>/<name>.md` is
+  `<dir>/<module>/simulTest/<screen>/<name>.trace.json` (`…/simulTestTv/…` for a TV's), and no module has a
+  `traces/` of its own. A path from the directory that holds `.simul/`, or an absolute one.
+- **`before`** is run once, before anything reads a trace (`simul run`, `simul report`, `simul list`,
+  `simul status`, the JUnit engine, the interactive mode).
+- **`after`** is run when a recording is over (`--mode llm`, `--mode both`, the recording half of `simul report`),
+  with the traces it recorded as arguments, each a path from the directory that holds `.simul/`. A recording that
+  kept no trace runs nothing. A replay runs nothing.
+- Both are run by `sh` in the directory that holds `.simul/`. What they print is printed after `traces: `. One that
+  fails or takes more than three minutes is said as a warning and fails nothing: the run goes on with the traces
+  that are there.
+- Each of the three stands alone: with no `traces:` the traces are in each module and nothing is run.
+
+[`examples/trace-branches/`](../examples/trace-branches) has a pair of commands to start from. They make `dir` a
+checkout — a git worktree — of a trace branch: one for each code branch, in the same repository,
+`simul-traces/<branch>`, holding trace files only. The directory *is* the branch, so nothing is copied in or out,
+`git -C build/simul/traces status` says what a recording changed, and under `build/` there is nothing to ignore.
+
+- `traces-pull.sh` checks out `simul-traces/<branch checked out>` into the directory, making it from the base
+  branch's (`SIMUL_TRACES_BASE`, `main` unless set) the first time. After a `clean` it is checked out again. On a
+  feature's trace branch a trace a replay rewrote (its coordinates) is put back first, so the directory goes on
+  following origin; recordings not yet kept on the base branch, and a commit whose push failed, are left and said.
+- `traces-push.sh` keeps a feature's recordings as **one** commit on top of the base's traces: every recording
+  writes that commit over and force-pushes it, so a feature's trace branch never grows. That commit is what the
+  feature recorded, and what its workflow replays (above).
+- On the base branch it pushes only where `SIMUL_TRACES_PUSH_BASE=true`, as a commit on top; anything else recorded
+  there stays in that checkout.
+- The job that records needs permission to push (`contents: write`) and a git identity.
+- When a branch is merged, write its traces over the base's — the files it changed, not the whole tree, which would
+  take back what another branch merged meanwhile — as one commit, and delete its trace branch. In a workflow on the
+  merge:
+
+  ```bash
+  git fetch -q origin "simul-traces/$BASE" "simul-traces/$BRANCH"
+  git worktree add -q -B "simul-traces/$BASE" build/simul/traces "origin/simul-traces/$BASE"
+  cd build/simul/traces
+  git diff -z --name-only --diff-filter=AM "origin/simul-traces/$BASE...origin/simul-traces/$BRANCH" \
+    | xargs -0 git checkout "origin/simul-traces/$BRANCH" --
+  git commit -q -m "Traces of $BRANCH" && git push -q origin "simul-traces/$BASE"
+  git push -q origin --delete "simul-traces/$BRANCH"
+  ```
+
+  The history of the base's trace branch is then one commit for each branch merged.
+
+To move a repository over: set `traces.dir`, run `simul list` once so that the directory is the base's trace
+branch, move each module's `src/simulTest/traces/<screen>/` to `<dir>/<module>/simulTest/<screen>/`, run
+`traces-push.sh` with `SIMUL_TRACES_PUSH_BASE=true`, and delete the `traces/` directories from the code branch.
+
+Whether a trace still fits its scenario is read from the two files, not from their dates: `simul list` says `stale`
+when a step of the scenario is not the step the trace recorded at that place.
 
 Scenarios under `.simul/scenarios/` are not read: simul stops and says so. To move a screen and its traces to its
 module:

@@ -4,9 +4,16 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.llm.LLModel
 import dev.nate.uiagent.Defaults
 import dev.nate.uiagent.agent.ScenarioSession
+import dev.nate.uiagent.agent.MAX_POINTS
 import dev.nate.uiagent.agent.SimulLlm
-import dev.nate.uiagent.agent.pointAt
+import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.device.DeviceController
+import dev.nate.uiagent.device.ScreenAsATree
+import dev.nate.uiagent.device.handleOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+private const val ID_BEFORE_LABEL = ":"
 
 interface StepExecutor {
     fun runStep(stepText: String, initialLayout: String?, criterion: String? = null): ScenarioSession.Verdict
@@ -15,8 +22,10 @@ interface StepExecutor {
 
     fun unavailable(): String? = null
 
-    fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? = null
+    fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? = null
 }
+
+class WhatHoldsTheStep(val lines: List<Int>, val namedButNotOnScreen: List<String> = emptyList())
 
 class SessionStepExecutor(
     private val controller: DeviceController,
@@ -49,8 +58,29 @@ class SessionStepExecutor(
 
     override fun unavailable(): String? = problem()
 
-    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? =
-        runCatching { pointAt(client, model, stepText, reason, numberedScreen, lines, thinking) }.getOrNull()
+    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? {
+        val names = session?.askWhatHoldsTheLastStep() ?: return null
+        val asShown = ScreenAsATree(screen)
+        val lineOfEachName = names.map { name ->
+            val named = lineAsShown(name)?.let(asShown::named) ?: namedInWords(name, screen)
+            name to (named.firstOrNull { it.id in ofTheStep } ?: named.firstOrNull())?.let { screen.indexOf(it) + 1 }
+        }
+        return WhatHoldsTheStep(
+            lines = lineOfEachName.mapNotNull { (_, line) -> line }.distinct().take(MAX_POINTS),
+            namedButNotOnScreen = lineOfEachName.filter { (_, line) -> line == null }.map { (name, _) -> name },
+        )
+    }
+
+    private fun lineAsShown(answer: String): JsonObject? =
+        runCatching { Json.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+
+    private fun namedInWords(name: String, screen: List<LogicalElement>): List<LogicalElement> {
+        val idThenLabel = name.split(ID_BEFORE_LABEL, limit = 2).takeIf { it.size == 2 }
+        return screen.filter { element ->
+            handleOf(element) == name || element.resourceId == name ||
+                (idThenLabel != null && element.resourceId == idThenLabel[0].trim() && element.label == idThenLabel[1].trim())
+        }
+    }
 
     private fun openSession(): ScenarioSession {
         val accountStateOfSection = sectionAccount?.let { accountLine(it) ?: it } ?: accountState

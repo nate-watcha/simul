@@ -188,9 +188,9 @@ class LayoutTreeTest {
         assertEquals(layout.elements.indices.toList(), layout.elements.map { it.id })
         assertEquals(
             """
-            {"label":"recycler_view","resourceId":"recycler_view","interactions":["focusable","scrollable"]}
-              {"label":"@x360y430","interactions":["scrollable"]}
-                {"label":"@x360y430","interactions":["clickable","focusable"]}
+            {"list":"recycler_view","interactions":["focusable","scrollable"]}
+              {"list":"@x360y430","interactions":["scrollable"]}
+                {"group":"@x360y430","interactions":["clickable","focusable"]}
                   {"label":"타짜","kind":"label"}
                   {"label":"2006 · 범죄","kind":"label"}
                   {"label":"감상하기","interactions":["clickable","focusable"]}
@@ -225,10 +225,10 @@ class LayoutTreeTest {
         """.trimIndent()
         assertEquals(
             """
-            {"label":"@x360y743","interactions":["scrollable"]}
+            {"list":"@x360y743","interactions":["scrollable"]}
               {"label":"natetest1@watcha.com","kind":"label"}
               {"label":"왓챠 캐시","interactions":["clickable","focusable"]}
-            {"label":"@x360y640","interactions":["scrollable","focusable"]}
+            {"list":"@x360y640","interactions":["scrollable","focusable"]}
               {"label":"*이벤트, 쿠폰 등에 따라 가격이 달라질 수 있어요","kind":"label"}
             """.trimIndent(),
             renderFullLayout(LayoutAdapter.adapt(dump).elements),

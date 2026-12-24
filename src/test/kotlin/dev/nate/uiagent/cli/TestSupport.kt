@@ -1,6 +1,8 @@
 package dev.nate.uiagent.cli
 
+import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.agent.ScenarioSession
+import dev.nate.uiagent.device.elementJson
 import dev.nate.uiagent.device.DisplayProfile
 import dev.nate.uiagent.device.DeviceOps
 import java.io.File
@@ -98,7 +100,10 @@ internal class ScriptedExecutor(private val behavior: (String) -> ScenarioSessio
 
     override fun unavailable(): String? = problem
 
-    override fun point(stepText: String, reason: String, numberedScreen: String, lines: Int): List<Int>? = pointer?.invoke(stepText, numberedScreen)
+    var namedButNotOnScreen: (stepText: String) -> List<String> = { emptyList() }
+
+    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? =
+        pointer?.invoke(stepText, screen.joinToString("\n") { elementJson(it) })?.let { WhatHoldsTheStep(it, namedButNotOnScreen(stepText)) }
 }
 
 internal fun writeResult(r: ScenarioRunResult, mode: String, ops: DeviceOps, dir: File, traceOs: String? = null): File {

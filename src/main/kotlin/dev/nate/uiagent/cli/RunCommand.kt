@@ -88,6 +88,7 @@ internal fun runCommand(args: List<String>, cwd: File, only: Form? = null): Int 
     val project = SimulProject.find(cwd)
         ?: fail("no .simul/ directory found from $cwd upwards — run inside an app repo with the .simul convention")
     project.versionWarning()?.let { println(it) }
+    TraceScripts.beforeARun(project, ::println)
     val trees = project.ofEveryForm.filter { only == null || it.form == only }
     trees.forEach { tree -> tree.strayTracesNote()?.let { println("note: $it") } }
 
@@ -160,6 +161,7 @@ internal fun runCommand(args: List<String>, cwd: File, only: Form? = null): Int 
         outcomesOfEachTree += tree to tally.outcomes.drop(outcomesBefore)
     }
 
+    if (mode == RunMode.LLM) TraceScripts.afterRecording(project, ::println)
     if (!tally.anyRan) println("warning: no scenario was executed (all skipped)")
     if (tally.outcomes.size > 1) recap(tally.outcomes).forEach(::println)
     if (tally.results.size > 1) println(batchTimeLine(System.currentTimeMillis() - batchStart, tally.results, devices.size))
@@ -317,8 +319,9 @@ internal fun withEntries(project: SimulProject, targets: List<Pair<File, Scenari
     val screensEntered = targets.flatMap { (_, scenario) -> listOfNotNull(scenario.entryKey) + scenario.sections.mapNotNull { it.open?.entry } }.distinct()
     val entriesToRecordFirst = if (mode != RunMode.LLM) emptyList() else screensEntered.mapNotNull { screen ->
         val entry = project.fileAt(project.entryOf(screen)?.file ?: return@mapNotNull null)
-        val needsRecording = entry.absoluteFile !in asked && TraceState.of(entry, project.traceFileFor(entry)) != TraceState.OK
-        if (needsRecording) entry to project.load(entry) else null
+        val itsScenario = project.load(entry)
+        val needsRecording = entry.absoluteFile !in asked && project.traceState(entry, itsScenario) != TraceState.OK
+        if (needsRecording) entry to itsScenario else null
     }
     return (entriesToRecordFirst + targets).sortedBy { (md, _) -> !SimulProject.isEntry(md) }
 }
@@ -399,6 +402,7 @@ internal fun executeScenario(
         }
         val runner = ScenarioRunner(stack.controller, listener, ops, executor, reportDir, config.app,
             locale = config.device.locale, network = config.device.network, stepFrames = !videoStandsInForStepFrames, log = log, onSetupDone = { recorder?.start() },
+            onStepsDone = { stopRecordingTheSteps() },
             onRestoreCheckStarts = { recordRestoreCheckInItsOwnFile() },
             entries = project::entryOf, checksRestoreAfterKill = checksRestoreAfterProcessDeath)
 
@@ -435,6 +439,7 @@ internal fun executeScenario(
             TraceJson.write(updated, File(reportDir, "trace.updated.json"))
             log("  trace updated (lastCoords) — review the diff of ${kept.path}")
         } else {
+            TraceScripts.recorded(project, kept)
             log("  trace recorded: ${kept.path}")
         }
     }
@@ -459,7 +464,7 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
         description = ModeData.plain(fillValues(scenario.description, result.values), scenario.modeValues.keys),
         mentions = scenario.mentions,
         screens = project.layoutsFor(project.screenOf(md)),
-        traceRecordedAt = traceRecordedAt(traceFile, project.appRoot),
+        traceRecordedAt = traceRecordedAt(traceFile),
         env = ResultJson.Env(ops.appVersionName(app), ops.deviceName(), ops.androidCliVersion(), ops.osVersion()),
         traceOs = traceOs(traceFile),
         setup = scenario.setup?.let { ResultJson.Setup(it.deeplink, it.launch, scenario.precondition, scenario.entryKey?.let(Modes::screenOf), scenario.entryKey?.let(Modes::modeOf)) },
@@ -472,13 +477,14 @@ private fun resultMeta(project: SimulProject, md: File, scenario: Scenario, resu
 private fun traceOs(traceFile: File): String? =
     if (traceFile.isFile) runCatching { TraceJson.read(traceFile).os }.getOrNull() else null
 
-private fun traceRecordedAt(traceFile: File, appRoot: File): String? {
+private fun traceRecordedAt(traceFile: File): String? {
     if (!traceFile.isFile) return null
     val modifiedOn = SimpleDateFormat("yyyy-MM-dd").format(Date(traceFile.lastModified()))
     val lastCommittedOn = runCatching {
-        val hasUncommittedChanges = runProcess(listOf("git", "-C", appRoot.path, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
+        val checkoutOfTheTrace = traceFile.absoluteFile.parentFile.path
+        val hasUncommittedChanges = runProcess(listOf("git", "-C", checkoutOfTheTrace, "status", "--porcelain", "--", traceFile.absolutePath)).isNotBlank()
         if (hasUncommittedChanges) null
-        else runProcess(listOf("git", "-C", appRoot.path, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
+        else runProcess(listOf("git", "-C", checkoutOfTheTrace, "log", "-1", "--format=%cs", "--", traceFile.absolutePath)).trim().ifEmpty { null }
     }.getOrNull()
     return lastCommittedOn ?: modifiedOn
 }

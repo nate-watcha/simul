@@ -21,11 +21,11 @@ class ProcessTimeout(argv: List<String>, val timeoutMs: Long) :
 private const val WAIT_FOR_KILLED_PROCESS_SECONDS = 2L
 
 // Output goes to files, not pipes: a pipe a grandchild keeps open blocks the read past the time limit.
-fun runProcess(argv: List<String>, timeoutMs: Long = 20_000): String {
+fun runProcess(argv: List<String>, timeoutMs: Long = 20_000, dir: File? = null): String {
     val stdout = tempFile(".out")
     val stderr = tempFile(".err")
     try {
-        val process = ProcessBuilder(argv).redirectOutput(stdout).redirectError(stderr).start()
+        val process = ProcessBuilder(argv).directory(dir).redirectOutput(stdout).redirectError(stderr).start()
         awaitOrKill(process, argv, timeoutMs)
         if (process.exitValue() != 0) throw ProcessFailure(argv, process.exitValue(), stderr.readText())
         return stdout.readText()

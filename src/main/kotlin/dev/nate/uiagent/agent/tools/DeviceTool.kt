@@ -9,6 +9,7 @@ import ai.koog.serialization.JSONPrimitive
 import ai.koog.serialization.JSONSerializer
 import ai.koog.serialization.TypeToken
 import ai.koog.serialization.typeToken
+import dev.nate.uiagent.agent.ANSWERED_IN_TEXT
 import dev.nate.uiagent.agent.StepGate
 import dev.nate.uiagent.agent.TurnLog
 import dev.nate.uiagent.device.DeviceController
@@ -48,6 +49,7 @@ internal abstract class DeviceTool<A>(
     final override fun encodeResultToString(result: String, serializer: JSONSerializer): String = result
 
     final override suspend fun execute(args: A): String {
+        if (ctx.gate.answeringInText) return ANSWERED_IN_TEXT.also { ctx.log.tool(describe(args) + " ← not run") }
         val startedAt = System.currentTimeMillis()
         val costBefore = ctx.controller.meter.cost
         val outcome = runUnderStepContract(args)

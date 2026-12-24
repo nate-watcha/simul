@@ -99,6 +99,7 @@ private fun looksQuotedByGit(arg: String): Boolean = arg.length > 1 && arg.start
 
 private fun recordReplayAndReport(cwd: File, scenarios: List<String>, record: Boolean): Int {
     val project = projectFrom(cwd)
+    TraceScripts.beforeARun(project, ::println)
     val askedOfEachTree = pathsOfEachTree(project, cwd, scenarios)
     if (askedOfEachTree.isEmpty()) fail("no scenarios to report — they are read from `<module>/src/${Form.TOUCH.moduleDir}/` and `<module>/src/${Form.TV.moduleDir}/`")
     DeviceTools.missing()?.let { fail(it) }
@@ -134,7 +135,7 @@ private fun reportOfOneForm(tree: SimulProject, cwd: File, scenarios: List<Strin
         exitCodeOfPhase("record", listOf("--mode", "llm", "--video", "--summary", File(dir, "record.json").path, "--label", "record", "--runs", File(dir, Site.RECORD_DIR).path))
             .also { println() }
     }
-    println(if (record) "── replay: what was just recorded, no LLM ──" else "── replay: $what as committed, no LLM ──")
+    println(if (record) "── replay: what was just recorded, no LLM ──" else "── replay: $what as recorded, no LLM ──")
     val replayExit = exitCodeOfPhase("replay", listOf("--mode", "replay", "--video", "--runs", dir.path))
     val index = File(dir, "index.html")
     if (!index.isFile) return if (replayExit == EXIT_OK) err("no report written under ${dir.relativeToOrSelf(cwd)}") else replayExit

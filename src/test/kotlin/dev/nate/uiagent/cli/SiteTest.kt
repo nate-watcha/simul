@@ -395,6 +395,31 @@ class SiteTest {
             "a state turned off is at the element that is there without it: " + alone.substringAfter("const STEPS=").substringBefore(";(function"))
     }
 
+    @Test
+    fun `an answer that named nothing on the screen, and a question that got no answer, are said beside what the step is held by`() {
+        val t0 = 1_792_000_000_000L
+        val theLineAsItWasShown = """{"label":"메멘","resourceId":"search"}"""
+        val field = el("메멘", resourceId = "search", bounds = Bounds(130, 68, 598, 164), center = Point(364, 116))
+        val dir = File(runs, "2026-12-23/rating/clear").apply { mkdirs() }
+        LayoutJson.write(listOf(field), File(dir, "layout/01.json"))
+        LayoutJson.write(listOf(field), File(dir, "layout/02.json"))
+        val typed = StepReport(1, "\"메멘\"을 입력한다", StepStatus.PASSED, "llm", emptyList(), listOf("메멘"), null, 3000, emptyList(), startedMs = 0,
+            actionMarks = listOf(ActionMark("type", "search", t0 + 1800)), layout = "layout/01.json", answeredWithWhatIsNotOnScreen = listOf(theLineAsItWasShown))
+        val looked = StepReport(2, "검색 결과가 보이는지 확인한다", StepStatus.PASSED, "llm", emptyList(), emptyList(), null, 1, emptyList(), startedMs = 3000,
+            layout = "layout/02.json", whatHoldsItWasNotAnswered = true)
+        val r = ScenarioRunResult("clear", StepStatus.PASSED, listOf(typed, looked), null, 4000, startedAtMs = t0, reportDir = dir, video = fakeVideo(dir, t0, 4000))
+        ResultJson.write(r, "llm", ResultJson.Meta("rating", "clear", null, "rating/clear.md", "clear", null, "지우면 비워진다.", null, ResultJson.Env("5.14.3", "sdk_gphone64", "1.1.0", null), setup = ResultJson.Setup("app://rating", false, null)), dir)
+
+        val read = ResultJson.read(File(dir, ResultJson.FILE))!!.steps
+        assertEquals(listOf(theLineAsItWasShown), read[0].answerNotOnScreen)
+        assertTrue(!read[0].whyUnanswered && read[1].whyUnanswered && read[1].answerNotOnScreen.isEmpty())
+
+        SitePages.build(File(runs, "2026-12-23"), File(root, "site/2026-12-23"), KO)
+        val page = File(root, "site/2026-12-23/rating/clear.html").readText()
+        assertTrue("+ 메멘 · <span class=miss>모델의 답이 화면에 없음: {&quot;label&quot;:&quot;메멘&quot;,&quot;resourceId&quot;:&quot;search&quot;}</span> · 3.0s" in page, page.substringAfter("data-step=1").take(900))
+        assertTrue("evidence 없음 · <span class=miss>모델이 근거를 답하지 않음</span>" in page, page.substringAfter("data-step=2").take(900))
+    }
+
     private fun recording(date: String, feature: String, name: String, failedAt: Int, total: Int, reason: String) {
         val dir = File(runs, "$date/record/$feature/$name").apply { mkdirs() }
         val t0 = 1_792_000_100_000L

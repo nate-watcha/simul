@@ -9,7 +9,7 @@ import dev.nate.uiagent.ProcessTimeout
 import dev.nate.uiagent.StaticDevice
 import dev.nate.uiagent.agent.LlmStats
 import dev.nate.uiagent.agent.ScenarioSession.Verdict
-import dev.nate.uiagent.agent.pointsIn
+import dev.nate.uiagent.agent.namesIn
 import dev.nate.uiagent.device.Device
 import dev.nate.uiagent.device.DeviceController
 import dev.nate.uiagent.device.DeviceOps
@@ -35,6 +35,7 @@ private class Harness(
     device: Device,
     locale: String? = null,
     log: (String) -> Unit = {},
+    onStepsDone: () -> Unit = {},
     behavior: (DeviceController, String) -> Verdict,
 ) {
     val listener = SwitchableListener()
@@ -42,7 +43,7 @@ private class Harness(
     val executor = ScriptedExecutor { text -> behavior(controller, text) }
     val ops = FakeOps()
     val reportDir = tempDir()
-    val runner = ScenarioRunner(controller, listener, ops, executor, reportDir, app = APP, locale = locale, log = log)
+    val runner = ScenarioRunner(controller, listener, ops, executor, reportDir, app = APP, locale = locale, log = log, onStepsDone = onStepsDone)
 }
 
 private fun replayRunner(
@@ -342,16 +343,14 @@ class RunnerTest {
     private fun lineOf(numbered: String, what: String) = numbered.lines().indexOfFirst { what in it } + 1
 
     @Test
-    fun `a passed step is held by what the model pointed at, asked once the last step is done — a state for what carries one, the component's id for what is inside one`() {
+    fun `a passed step is held by what the model pointed at, asked as soon as the step passed — a state for what carries one, the component's id for what is inside one`() {
         val order = mutableListOf<String>()
-        val h = Harness(tabThenFeed()) { c, text ->
+        val h = Harness(tabThenFeed(), onStepsDone = { order += "steps done" }) { c, text ->
             order += "step"
             tapsTheTabWhenToldTo(c, text)
         }
-        val screens = mutableListOf<String>()
         h.executor.pointer = { step, numbered ->
             order += "why"
-            screens += numbered
             val feedTitle = lineOf(numbered, "오늘의 웹툰")
             if (step.startsWith("Tap")) listOf(lineOf(numbered, "\"웹툰\""), feedTitle) else listOf(feedTitle)
         }
@@ -359,8 +358,7 @@ class RunnerTest {
         val recorded = h.runner.run(feedScenario, trace = null, mode = RunMode.LLM)
 
         assertEquals(StepStatus.PASSED, recorded.status)
-        assertEquals(listOf("step", "step", "why", "why"), order)
-        assertTrue(screens[0].lines().any { it.trimStart().startsWith("2 +") }, "the lines are numbered and what appeared in the step is marked: ${screens[0]}")
+        assertEquals(listOf("step", "why", "step", "why", "steps done"), order, "each step is asked about while its conversation is the last thing the model read")
         val trace = assertNotNull(recorded.updatedTrace)
         assertEquals(listOf(PointedElement("웹툰", tab.bounds, 0, "selected"), PointedElement("feed_list", feedListBounds, 1)), trace.steps[0].pointedAt)
         assertEquals(listOf("feed_list"), trace.steps[0].evidence)
@@ -383,19 +381,39 @@ class RunnerTest {
     }
 
     @Test
-    fun `a question that is not answered leaves the step what the diff gave it, and one answered with nothing leaves it what its sentence quotes`() {
+    fun `a question that is not answered leaves the step what its sentence quotes, as one answered with nothing does`() {
         fun record(answer: List<Int>?): TraceFile {
             val h = Harness(tabThenFeed(), behavior = tapsTheTabWhenToldTo)
             h.executor.pointer = { _, _ -> answer }
             return assertNotNull(h.runner.run(feedScenario, trace = null, mode = RunMode.LLM).updatedTrace)
         }
-        val unanswered = record(null)
-        assertEquals(listOf("feed_list", "promo_banner"), unanswered.steps[0].evidence)
-        assertEquals(listOf(StateEvidence("웹툰", "selected")), unanswered.steps[0].stateEvidence)
-        assertTrue(unanswered.steps.all { it.pointedAt.isEmpty() })
+        fun heldByNothing(trace: TraceFile) = trace.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.pointedAt.isEmpty() }
+        assertTrue(heldByNothing(record(null)), "what the tap brought (feed_list, promo_banner, 웹툰=selected) is not taken in the answer's place")
+        assertTrue(heldByNothing(record(emptyList())), "nothing on screen shows it, and the sentences quote nothing")
+    }
 
-        val answeredWithNothing = record(emptyList())
-        assertTrue(answeredWithNothing.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.pointedAt.isEmpty() }, "nothing on screen shows it, and the sentences quote nothing")
+    @Test
+    fun `an answer that names nothing on the screen is said under the step, and so is a question that got no answer`() {
+        val theLineAsItWasShown = """{"label":"웹툰","resourceId":"tab_webtoon"}"""
+        fun record(answer: List<Int>?): Pair<ScenarioRunResult, List<String>> {
+            val said = mutableListOf<String>()
+            val h = Harness(tabThenFeed(), log = { said += it }, behavior = tapsTheTabWhenToldTo)
+            h.executor.pointer = { _, _ -> answer }
+            h.executor.namedButNotOnScreen = { step -> if (step.startsWith("Tap")) listOf(theLineAsItWasShown) else emptyList() }
+            return h.runner.run(feedScenario, trace = null, mode = RunMode.LLM) to said
+        }
+
+        val (namedWhatIsNotThere, said) = record(emptyList())
+        assertEquals(listOf(listOf(theLineAsItWasShown), emptyList()), namedWhatIsNotThere.steps.map { it.answeredWithWhatIsNotOnScreen })
+        assertTrue(namedWhatIsNotThere.steps.none { it.whatHoldsItWasNotAnswered })
+        assertTrue(namedWhatIsNotThere.steps[0].evidence.isEmpty() && namedWhatIsNotThere.steps[0].stateEvidence.isEmpty())
+        assertTrue(said.any { "2 passed steps asked, 0 pointed at the screen, 1 answer not on the screen" in it }, said.joinToString("\n"))
+        assertTrue(said.any { it.trim() == answerNotOnScreen(listOf(theLineAsItWasShown)) }, said.joinToString("\n"))
+
+        val (unanswered, saidOfIt) = record(null)
+        assertTrue(unanswered.steps.all { it.whatHoldsItWasNotAnswered && it.answeredWithWhatIsNotOnScreen.isEmpty() })
+        assertTrue(saidOfIt.any { "0 pointed at the screen, 2 not answered" in it }, saidOfIt.joinToString("\n"))
+        assertEquals(2, saidOfIt.count { it.trim() == WHAT_HOLDS_IT_WAS_NOT_ANSWERED })
     }
 
     @Test
@@ -627,12 +645,11 @@ class RunnerTest {
     }
 
     @Test
-    fun `the answer to the question is read as line numbers — in range, each once, three at most, 0 for nothing`() {
-        assertEquals(listOf(3, 17), pointsIn("3, 17", 20))
-        assertEquals(listOf(3), pointsIn("3 3 99", 20))
-        assertEquals(listOf(1, 2, 3), pointsIn("1,2,3,4", 20))
-        assertEquals(emptyList(), pointsIn("0", 20))
-        assertNull(pointsIn("the list", 20))
+    fun `the answer to the question is read as one name a line — each once, without what was put around it, NONE for nothing`() {
+        assertEquals(listOf("오늘의 웹툰", "feed_list"), namesIn("오늘의 웹툰\nfeed_list\n"))
+        assertEquals(listOf("평가함"), namesIn("- \"평가함\"\n- `평가함`"))
+        assertEquals(emptyList(), namesIn("NONE"))
+        assertNull(namesIn("  \n"))
     }
 
     @Test
@@ -831,30 +848,6 @@ class RunnerTest {
     }
 
     @Test
-    fun `a step that only looked and quotes nothing keeps what the action before it made appear`() {
-        fun toggle(to: String) = el(to, interactions = listOf("clickable"), center = Point(673, 404))
-        val cell = el("왓챠", resourceId = "activity_cell")
-        val grid = layout(toggle("리스트로 보기"), el(resourceId = "activity_grid"), cell)
-        val list = layout(toggle("그리드로 보기"), el(resourceId = "activity_list"), cell)
-        val view = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf(
-            "\"리스트로 보기\"를 누른다",
-            "목록이 리스트로 보이는지 확인한다",
-            "\"그리드로 보기\"가 보이는지 확인한다",
-        ))
-        val h = Harness(FakeDevice(grid, grid, list, list)) { c, text ->
-            if (text.endsWith("누른다")) c.tap("리스트로 보기")
-            OK
-        }
-
-        val steps = assertNotNull(h.runner.run(view, trace = null, mode = RunMode.LLM).updatedTrace).steps
-
-        assertEquals(listOf("activity_list"), steps[0].evidence, "the tap: the id its diff brought — the cell was there before")
-        assertTrue(steps[1].actions.isEmpty())
-        assertEquals(listOf("activity_list"), steps[1].evidence, "the look that quotes nothing: the screen the tap left")
-        assertEquals(listOf("그리드로 보기"), steps[2].evidence, "a look with evidence of its own keeps that, and only that")
-    }
-
-    @Test
     fun `a like pressed again is recorded as the state it turned off, and the look after it is held by the same`() {
         fun like(vararg state: String) = el("좋아요", resourceId = "textLike", interactions = listOf("clickable"), state = state.toList(), center = Point(360, 428))
         val liked = layout(like("selected"))
@@ -867,6 +860,7 @@ class RunnerTest {
             if (text.endsWith("누른다")) c.tap("좋아요")
             OK
         }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "textLike")) }
 
         val steps = assertNotNull(h.runner.run(cancel, trace = null, mode = RunMode.LLM).updatedTrace).steps
 
@@ -976,7 +970,7 @@ class RunnerTest {
     }
 
     @Test
-    fun `nothing is left for a look when no action came before it, when it failed, or when what appeared is gone`() {
+    fun `a look that quotes nothing has no evidence when it was not answered or when it failed, and the tap before it has its quote`() {
         val asList = layout(el(resourceId = "activity_list"))
         val look = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf("목록이 리스트로 보이는지 확인한다"))
         val lookAsFirstStep = Harness(FakeDevice(asList)) { _, _ -> OK }.runner.run(look, trace = null, mode = RunMode.LLM)
@@ -992,15 +986,8 @@ class RunnerTest {
             }
         }.runner.run(look.copy(steps = listOf("\"리스트로 보기\"를 누른다") + look.steps), trace = null, mode = RunMode.LLM)
         assertEquals(listOf(StepStatus.PASSED, StepStatus.FAILED), failedLookAfterTap.steps.map { it.status })
-        assertEquals(listOf("리스트로 보기", "activity_list"), failedLookAfterTap.steps[0].evidence)
+        assertEquals(listOf("리스트로 보기"), failedLookAfterTap.steps[0].evidence, "the quote, and not the id the tap brought")
         assertTrue(failedLookAfterTap.steps[1].evidence.isEmpty())
-
-        val none = Evidence(emptyList(), emptyList())
-        assertEquals(listOf("activity_list"), none.orLeftBy(listOf("activity_list", "activity_sheet"), asList.elements).appeared, "only what is still on screen")
-        val own = Evidence(listOf("정렬"), emptyList())
-        assertEquals(own, own.orLeftBy(listOf("activity_list"), asList.elements))
-        val state = Evidence(emptyList(), listOf(StateEvidence("tab", "selected")))
-        assertEquals(state, state.orLeftBy(listOf("activity_list"), asList.elements), "a state is evidence of its own too")
     }
 
     @Test

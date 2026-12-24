@@ -7,8 +7,20 @@ import dev.nate.uiagent.Point
 class Rolling {
     data class ScrollArea(val key: String, val center: Point, val bounds: Bounds, val interactions: List<String>)
 
+    data class TextPlace(val resourceId: String?, val kind: String?, val interactions: List<String>, val bounds: Bounds) {
+        fun holds(e: LogicalElement): Boolean =
+            e.label != null && e.resourceId == resourceId && e.kind == kind && e.interactions == interactions &&
+                e.bounds?.let { mostlyOver(it, bounds) } == true
+
+        fun isWhere(other: TextPlace): Boolean =
+            resourceId == other.resourceId && kind == other.kind && interactions == other.interactions && mostlyOver(bounds, other.bounds)
+    }
+
+    data class TextChangedInPlace(val place: TextPlace, val nowReads: String)
+
     private val timesChangedByItself = mutableMapOf<String, Int>()
     private val areasThatKeepTurning = mutableSetOf<ScrollArea>()
+    private val placesWhereTextKeepsChanging = mutableListOf<TextPlace>()
 
     val volatileKeys: Set<String> get() = timesChangedByItself.filterValues { it >= CHANGES_UNTIL_VOLATILE }.keys
 
@@ -17,6 +29,11 @@ class Rolling {
     }
 
     fun keepsTurning(area: ScrollArea): Boolean = areasThatKeepTurning.add(area)
+
+    fun textKeepsChangingAt(place: TextPlace): Boolean {
+        if (placesWhereTextKeepsChanging.any { it.isWhere(place) }) return false
+        return placesWhereTextKeepsChanging.add(place)
+    }
 
     fun idsUnderATurningArea(elements: List<LogicalElement>): Set<Int> {
         if (areasThatKeepTurning.isEmpty()) return emptySet()
@@ -33,11 +50,24 @@ class Rolling {
     fun apartFromWhatRolls(elements: List<LogicalElement>): List<LogicalElement> {
         val under = idsUnderATurningArea(elements)
         val volatile = volatileKeys
-        return elements.filterNot { it.id in under || diffKey(it) in volatile }
+        return elements.filterNot { e -> e.id in under || diffKey(e) in volatile || placesWhereTextKeepsChanging.any { it.holds(e) } }
+    }
+
+    fun textsChangedInPlaceOutsideTurningAreas(from: List<LogicalElement>, to: List<LogicalElement>): List<TextChangedInPlace> {
+        val wasUnder = idsUnderATurningArea(from)
+        val isUnder = idsUnderATurningArea(to)
+        return textsChangedInPlace(from.filterNot { it.id in wasUnder }, to.filterNot { it.id in isUnder })
     }
 
     fun alikeApartFromWhatRolls(a: List<LogicalElement>, b: List<LogicalElement>): Boolean =
         signature(apartFromWhatRolls(a)) == signature(apartFromWhatRolls(b))
+
+    fun changedApartFromWhatRolls(from: List<LogicalElement>, to: List<LogicalElement>): List<LogicalElement> {
+        val before = apartFromWhatRolls(from)
+        val after = apartFromWhatRolls(to)
+        val arrived = after.filterNot { signature(listOf(it)).single() in signature(before) }
+        return arrived.ifEmpty { before.filterNot { signature(listOf(it)).single() in signature(after) } }
+    }
 
     fun withoutWhatRolls(diff: LayoutDiff, old: List<LogicalElement>, new: List<LogicalElement>): LayoutDiff {
         val wasUnder = idsUnderATurningArea(old)
@@ -52,6 +82,36 @@ class Rolling {
     companion object {
         private const val CHANGES_UNTIL_VOLATILE = 2
         private const val AREA_FRACTION_THAT_IS_A_TURN = 2
+        private const val AREA_FRACTION_THAT_IS_THE_SAME_PLACE = 2
+        private const val MOST_TEXTS_CHANGING_IN_PLACE_AT_ONCE = 3
+
+        fun textsChangedInPlace(a: List<LogicalElement>, b: List<LogicalElement>): List<TextChangedInPlace> {
+            val keysInA = a.map(::diffKey).toSet()
+            val keysInB = b.map(::diffKey).toSet()
+            val leftTheScreen = a.filter { it.label != null && it.bounds != null && diffKey(it) !in keysInB }
+            val newOnTheScreen = b.filter { it.label != null && it.bounds != null && diffKey(it) !in keysInA }.toMutableList()
+            val replaced = leftTheScreen.mapNotNull { old ->
+                val inItsPlace = newOnTheScreen.firstOrNull { new ->
+                    new.resourceId == old.resourceId && new.kind == old.kind && new.interactions == old.interactions &&
+                        mostlyOver(old.bounds!!, new.bounds!!)
+                } ?: return@mapNotNull null
+                newOnTheScreen.remove(inItsPlace)
+                old to inItsPlace
+            }
+            if (replaced.isEmpty() || replaced.size > MOST_TEXTS_CHANGING_IN_PLACE_AT_ONCE) return emptyList()
+            val restOfA = keysInA - replaced.map { (old, _) -> diffKey(old) }.toSet()
+            val restOfB = keysInB - replaced.map { (_, new) -> diffKey(new) }.toSet()
+            val nothingElseCameOrLeft = restOfA == restOfB
+            if (!nothingElseCameOrLeft) return emptyList()
+            return replaced.map { (old, new) ->
+                TextChangedInPlace(TextPlace(new.resourceId, new.kind, new.interactions, union(old.bounds!!, new.bounds!!)), new.label!!)
+            }
+        }
+
+        private fun mostlyOver(a: Bounds, b: Bounds): Boolean {
+            val shared = clip(a, b) ?: return false
+            return pixels(shared) * AREA_FRACTION_THAT_IS_THE_SAME_PLACE >= maxOf(pixels(a), pixels(b))
+        }
 
         fun scrollAreaOf(e: LogicalElement): ScrollArea? = e.bounds?.let { ScrollArea(diffKey(e), e.center, it, e.interactions) }
 

@@ -124,6 +124,7 @@ class DeviceController(
         rememberGrounded(field)
         userTap(field)
         typeInto(field, text)?.let { whyNot -> return@traced whyNot }
+        putTheKeyboardDown()
         "Typed \"$text\" into '${handleOf(field)}'.\n" + settleAndDiff("type $target")
     }
 
@@ -151,6 +152,10 @@ class DeviceController(
             val why = ex.stderr.trim().lineSequence().firstOrNull { it.isNotBlank() } ?: "input failed"
             "ERROR: could not type into '${handleOf(field)}': $why"
         }
+    }
+
+    private fun putTheKeyboardDown() {
+        if (device.keyboardIsUp()) gesture { device.keyBack() }
     }
 
     fun scroll(scrollable: String, direction: String): String =
@@ -269,30 +274,39 @@ class DeviceController(
     private fun dumpUntilTwoAlike(): LogicalLayout {
         val startedAt = System.currentTimeMillis()
         val turnsThisSettle = mutableMapOf<Rolling.ScrollArea, Int>()
+        val textChangesThisSettle = mutableMapOf<Rolling.TextPlace, Int>()
         val alreadySettledOn = settledWithNothingDoneSince
         settledWithNothingDoneSince = null
         var previous = alreadySettledOn?.layout ?: dump()
         var dumps = if (alreadySettledOn == null) 1 else 0
+        var changedInTheLastPair = emptyList<LogicalElement>()
         var pauseBeforeNextDumpMs = alreadySettledOn?.let { (settleIntervalMs - (startedAt - it.atMs)).coerceAtLeast(0) } ?: settleIntervalMs
         repeat(maxSettlePolls) {
             pause(pauseBeforeNextDumpMs)
             pauseBeforeNextDumpMs = settleIntervalMs
             val next = dump()
             dumps++
-            if (!rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) learnWhatRolls(previous, next, turnsThisSettle)
+            if (!rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) learnWhatRolls(previous, next, turnsThisSettle, textChangesThisSettle)
             if (rolling.alikeApartFromWhatRolls(previous.elements, next.elements)) {
                 traceSettle(dumps, startedAt, settled = true)
                 settledWithNothingDoneSince = SettledFrame(next, atMs = System.currentTimeMillis())
                 return next
             }
+            changedInTheLastPair = rolling.changedApartFromWhatRolls(previous.elements, next.elements)
             previous = next
         }
-        meter.unsettled()
-        traceSettle(dumps, startedAt, settled = false)
+        val stillChanging = changedInTheLastPair.map(::handleOf).distinct().take(STILL_CHANGING_NAMED)
+        meter.unsettled(stillChanging)
+        traceSettle(dumps, startedAt, settled = false, stillChanging)
         return previous
     }
 
-    private fun learnWhatRolls(previous: LogicalLayout, next: LogicalLayout, turnsThisSettle: MutableMap<Rolling.ScrollArea, Int>) {
+    private fun learnWhatRolls(
+        previous: LogicalLayout,
+        next: LogicalLayout,
+        turnsThisSettle: MutableMap<Rolling.ScrollArea, Int>,
+        textChangesThisSettle: MutableMap<Rolling.TextPlace, Int>,
+    ) {
         val churn = computeDiff(previous.elements, next.elements)
         val keysChangedBetweenTheTwoFrames = (churn.added + churn.removed + churn.changed).map(::diffKey).toSet()
         keysChangedBetweenTheTwoFrames.forEach(rolling::changedByItself)
@@ -305,15 +319,24 @@ class DeviceController(
                 it["bounds"] = area.bounds.run { "$x0,$y0,$x1,$y1" }
             }
         }
+        rolling.textsChangedInPlaceOutsideTurningAreas(previous.elements, next.elements).forEach { (place, nowReads) ->
+            val sameAsEarlierThisSettle = textChangesThisSettle.keys.firstOrNull { it.isWhere(place) } ?: place
+            val changes = textChangesThisSettle.merge(sameAsEarlierThisSettle, 1, Int::plus)
+            if (changes == TEXT_CHANGES_IN_ONE_SETTLE_UNTIL_LEFT_OUT && rolling.textKeepsChangingAt(place)) trace.event("changingText") {
+                it["reads"] = nowReads
+                it["bounds"] = place.bounds.run { "$x0,$y0,$x1,$y1" }
+            }
+        }
     }
 
     private fun diffApartFromWhatRolls(before: LogicalLayout, after: LogicalLayout): LayoutDiff =
         rolling.withoutWhatRolls(computeDiff(before.elements, after.elements, volatileKeys), before.elements, after.elements)
 
-    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean) = trace.event("settle") {
+    private fun traceSettle(dumps: Int, startedAt: Long, settled: Boolean, stillChanging: List<String> = emptyList()) = trace.event("settle") {
         it["dumps"] = dumps.toString()
         it["ms"] = (System.currentTimeMillis() - startedAt).toString()
         it["settled"] = settled.toString()
+        if (stillChanging.isNotEmpty()) it["stillChanging"] = stillChanging.joinToString(" · ")
     }
 
     internal fun settleAndDiff(action: String, since: LogicalLayout? = grounding): String {
@@ -331,7 +354,7 @@ class DeviceController(
             it["removed"] = diff.removed.size.toString()
             it["changed"] = diff.changed.size.toString()
         }
-        return renderDiff(diff) + webNoteLine(after)
+        return renderDiff(diff, before.elements, after.elements) + webNoteLine(after)
     }
 
     private fun webObservation(layout: LogicalLayout): String =
@@ -512,6 +535,8 @@ class DeviceController(
 
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private const val TURNS_IN_ONE_SETTLE_UNTIL_ROLLING = 2
+        private const val TEXT_CHANGES_IN_ONE_SETTLE_UNTIL_LEFT_OUT = 2
+        private const val STILL_CHANGING_NAMED = 3
         private const val STALE_HANDLE_RADIUS_PX = 50
         private const val AFTER_FOCUS_TAP_MS = 300L
         private const val CENTRE_DRAGS = 2

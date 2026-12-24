@@ -22,10 +22,10 @@ class StatusTest {
         return md
     }
 
-    private fun trace(p: SimulProject, md: File, modifiedAfterScenarioMs: Long? = null) {
-        val trace = p.traceFileFor(md).apply { parentFile.mkdirs() }
-        trace.writeText("{}")
-        if (modifiedAfterScenarioMs != null) trace.setLastModified(md.lastModified() + modifiedAfterScenarioMs)
+    private val stepsAsWritten = listOf("Tap the \"a\" button", "Verify \"b\" is shown")
+
+    private fun trace(p: SimulProject, md: File, steps: List<String> = stepsAsWritten) {
+        p.keepTrace(md, p.load(md), TraceFile("t", AGENT_VERSION, null, steps.map { TraceStep(it, emptyList(), emptyList()) }))
     }
 
     private fun report(p: SimulProject, name: String, stamp: String, status: String, mode: String = "replay") {
@@ -39,7 +39,7 @@ class StatusTest {
         val p = project()
         val guest = scenario(p, "guest/a.md", "guest-a")
         scenario(p, "member/b.md", "member-b", setup = "  appState: member-basic\n  launch: true")
-        trace(p, guest, modifiedAfterScenarioMs = 10_000)
+        trace(p, guest)
         report(p, "guest-a", "20260101-010101", "FAILED")
         report(p, "guest-a", "20260102-010101", "PASSED")
         File(p.statesDir, "member-basic.tar").apply { parentFile.mkdirs(); writeText("x") }
@@ -60,11 +60,24 @@ class StatusTest {
     }
 
     @Test
+    fun `a trace is stale by what its steps say, whenever either file was written`() {
+        val p = project()
+        val md = scenario(p, "guest/a.md", "guest-a")
+        trace(p, md)
+        p.traceFileFor(md).setLastModified(md.lastModified() - 100_000)
+        assertEquals(TraceState.OK, p.traceState(md, p.load(md)))
+
+        md.writeText(md.readText().replace("Verify \"b\" is shown", "Verify \"c\" is shown"))
+        p.traceFileFor(md).setLastModified(md.lastModified() + 100_000)
+        assertEquals(TraceState.STALE, p.traceState(md, p.load(md)))
+    }
+
+    @Test
     fun `stale trace and prefix-named scenarios do not cross-match reports`() {
         val p = project()
         val coupon = scenario(p, "guest/a.md", "coupon")
         scenario(p, "guest/b.md", "coupon-extra")
-        trace(p, coupon, modifiedAfterScenarioMs = -100_000)
+        trace(p, coupon, steps = listOf("Tap the \"a\" button", "Verify \"c\" is shown"))
         report(p, "coupon-extra", "20260101-010101", "PASSED")
 
         val r = collectStatus(p)

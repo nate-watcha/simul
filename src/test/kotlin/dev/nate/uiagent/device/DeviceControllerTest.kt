@@ -60,7 +60,7 @@ class DeviceControllerTest {
         assertEquals(listOf("tap 360 1176"), dev.gestures)
         assertContains(result, "Tapped '웹툰'")
         assertContains(result, "+ {\"label\":\"웹툰 홈 배너\"")
-        assertContains(result, "(state changed)")
+        assertContains(result, "~ {\"label\":\"웹툰\"")
     }
 
     @Test
@@ -73,6 +73,95 @@ class DeviceControllerTest {
         val still = observing(FakeDevice(layout(el("홈"))))
         assertEquals(2, still.meter.cost.dumps)
         assertEquals(0, still.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a settle that ran out names what was still changing between its last two frames`() {
+        val nav = el("홈", resourceId = "home")
+        val counterTickingOnEveryPoll = FakeDevice(*(1..9).map { layout(nav, el("770,381,11$it")) }.toTypedArray())
+        val c = observing(counterTickingOnEveryPoll)
+
+        assertEquals(listOf("770,381,118"), c.meter.cost.stillChanging)
+        assertEquals("observe 0.0s/8 dumps (1 settle ran out with \"770,381,118\" still changing)", c.meter.cost.copy(dumpMs = 0).observed())
+    }
+
+    @Test
+    fun `what was still changing stays with the step whose settle ran out`() {
+        val before = DeviceCost(unsettled = 1, stillChanging = listOf("배너 8"))
+        val after = before + DeviceCost(unsettled = 1, stillChanging = listOf("770,381,118"))
+
+        assertEquals(listOf("770,381,118"), (after - before).stillChanging)
+    }
+
+    private val homeTab = el("홈", resourceId = "home", center = Point(72, 1176), bounds = Bounds(0, 1120, 144, 1232))
+    private val ratingsSoFar = el("지금까지", kind = "label", center = Point(180, 1201), bounds = Bounds(135, 1187, 225, 1216))
+
+    private fun ratingsCounter(count: String) =
+        el(count, kind = "label", center = Point(317, 1201), bounds = Bounds(253, 1187, 381, 1216))
+
+    private fun row(title: String, top: Int) =
+        el(title, resourceId = "title", kind = "label", center = Point(360, top + 50), bounds = Bounds(0, top, 720, top + 100))
+
+    @Test
+    fun `a text that changes in its place twice in one settle is left out of the comparison - the settle ends on the next pair`() {
+        val counterTickingOnEveryPoll = FakeDevice(*(1..9).map { layout(homeTab, ratingsSoFar, ratingsCounter("770,381,11$it")) }.toTypedArray())
+        val c = observing(counterTickingOnEveryPoll)
+
+        assertEquals(3, c.meter.cost.dumps)
+        assertEquals(0, c.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a text left out of the settle is still in the diff the model reads`() {
+        val tab = el("검색", resourceId = "search", interactions = listOf("clickable"), center = Point(216, 1176), bounds = Bounds(144, 1120, 288, 1232))
+        val frames = (1..9).map { layout(homeTab, tab, ratingsSoFar, ratingsCounter("770,381,11$it")) }
+        val c = observing(FakeDevice(*frames.toTypedArray()))
+
+        val result = c.tap("검색")
+
+        assertContains(result, "+ {\"label\":\"770,381,115\"")
+    }
+
+    @Test
+    fun `a text that changes once in a settle is compared as before`() {
+        val likedOnce = FakeDevice(
+            layout(homeTab, ratingsCounter("좋아요 12")),
+            layout(homeTab, ratingsCounter("좋아요 13")),
+            layout(homeTab, ratingsCounter("좋아요 13")),
+            layout(homeTab, ratingsCounter("좋아요 14")),
+            layout(homeTab, ratingsCounter("좋아요 15")),
+            layout(homeTab, ratingsCounter("좋아요 15")),
+        )
+        val c = observing(likedOnce)
+        assertEquals(3, c.meter.cost.dumps)
+
+        c.forget()
+        c.fullLayout()
+
+        assertEquals(6, c.meter.cost.dumps)
+    }
+
+    @Test
+    fun `rows of a list still moving are not texts changing in place - what takes a row's place was on the screen before`() {
+        val titles = (1..12).map { "작품 $it" }
+        val listMovingARowOnEveryPoll = FakeDevice(*(0..8).map { moved ->
+            layout(homeTab, row(titles[moved], 200), row(titles[moved + 1], 300), row(titles[moved + 2], 400))
+        }.toTypedArray())
+        val c = observing(listMovingARowOnEveryPoll)
+
+        assertEquals(8, c.meter.cost.dumps)
+        assertEquals(1, c.meter.cost.unsettled)
+    }
+
+    @Test
+    fun `a screenful of new rows on every poll is not texts changing in place either - more change at once than a ticker's`() {
+        val listFlungAScreenfulOnEveryPoll = FakeDevice(*(0..8).map { page ->
+            layout(homeTab, row("작품 ${page}a", 200), row("작품 ${page}b", 300), row("작품 ${page}c", 400), row("작품 ${page}d", 500))
+        }.toTypedArray())
+        val c = observing(listFlungAScreenfulOnEveryPoll)
+
+        assertEquals(8, c.meter.cost.dumps)
+        assertEquals(1, c.meter.cost.unsettled)
     }
 
     @Test
@@ -158,6 +247,17 @@ class DeviceControllerTest {
 
         assertEquals(listOf("tap 100 100", "text 타짜 into app:id/search_input"), dev.gestures)
         assertContains(result, "Typed \"타짜\"")
+    }
+
+    @Test
+    fun `type puts the keyboard down when typing left it up, so the screen after is the same on every device`() {
+        val dev = settledOn(layout(el("검색", resourceId = "app:id/search_input", interactions = listOf("clickable", "focusable"))))
+        dev.keyboardUp = true
+        val c = observing(dev)
+
+        c.type("검색", "타짜")
+
+        assertEquals(listOf("tap 100 100", "text 타짜 into app:id/search_input", "back"), dev.gestures)
     }
 
     @Test
@@ -616,8 +716,8 @@ class DeviceControllerTest {
 
         val result = c.tap("최신순")
 
-        assertContains(result, "+ {\"label\":\"라\"")
-        assertContains(result, "- {\"label\":\"가\"")
+        assertContains(result, "+   {\"label\":\"라\"")
+        assertContains(result, "-   {\"label\":\"가\"")
     }
 
     private val ratingClosed = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)))

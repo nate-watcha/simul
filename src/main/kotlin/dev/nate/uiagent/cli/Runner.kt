@@ -4,7 +4,6 @@ import dev.nate.uiagent.LogicalElement
 import dev.nate.uiagent.Point
 import dev.nate.uiagent.ProcessError
 import dev.nate.uiagent.agent.LlmStats
-import dev.nate.uiagent.depthsOf
 import dev.nate.uiagent.device.AdbOps
 import dev.nate.uiagent.device.AppCrash
 import dev.nate.uiagent.device.DeviceController
@@ -17,7 +16,6 @@ import dev.nate.uiagent.device.SettingChange
 import dev.nate.uiagent.device.WayBack
 import dev.nate.uiagent.device.WhatWasTapped
 import dev.nate.uiagent.device.computeDiff
-import dev.nate.uiagent.device.elementJson
 import dev.nate.uiagent.secs
 import java.io.File
 
@@ -57,6 +55,8 @@ data class StepReport(
     val pointedLines: List<Int>? = null,
     val pointedAt: List<PointedElement> = emptyList(),
     val pointedAtWhatWasThereBefore: List<String> = emptyList(),
+    val answeredWithWhatIsNotOnScreen: List<String> = emptyList(),
+    val whatHoldsItWasNotAnswered: Boolean = false,
     val appCrash: AppCrash? = null,
 )
 
@@ -121,6 +121,7 @@ class ScenarioRunner(
     private val stepFrames: Boolean = true,
     private val log: (String) -> Unit = {},
     private val onSetupDone: () -> Unit = {},
+    private val onStepsDone: () -> Unit = {},
     private val onRestoreCheckStarts: () -> Unit = {},
     private val entries: (String) -> ScreenEntry? = { null },
     private val checksRestoreAfterKill: Boolean = false,
@@ -188,12 +189,11 @@ class ScenarioRunner(
 
     private class SectionStart(val setup: Scenario.Setup?, val wayInOfScreen: String?)
 
-    private class LeftByAction(val newIds: List<String> = emptyList(), val turnedOff: List<StateEvidence> = emptyList())
+    private class LeftByAction(val turnedOff: List<StateEvidence> = emptyList())
 
     private class WhyQuestion(
         val step: String,
         val reason: String,
-        val numberedScreen: String,
         val screen: List<LogicalElement>,
         val screenBefore: List<LogicalElement>,
         val diffEvidence: Evidence,
@@ -203,7 +203,7 @@ class ScenarioRunner(
         val tapped: WhatWasTapped?,
     )
 
-    private class AskedAfterLastStep(val question: WhyQuestion, val reportIndex: Int, val traceStepIndex: Int)
+    private class AskedWhatHolds(val question: WhyQuestion, val reportIndex: Int)
 
     private data class StepOutcome(val report: StepReport, val why: WhyQuestion? = null, val coordsRefreshed: Boolean = false)
 
@@ -221,14 +221,14 @@ class ScenarioRunner(
         private var appLocale: String? = null
 
         private val sectioned = scenario.sections.isNotEmpty()
-        private val sections = scenario.sections.ifEmpty { listOf(Scenario.Section(title = "", description = "", first = 0, size = scenario.steps.size)) }
-        private val recordedBySection = trace?.steps?.groupBy { it.section }
+        private val sections = scenario.sectionsOrTheWhole()
         private val stepsRunBy = if (mode == RunMode.LLM) BY_MODEL else BY_REPLAY
 
         private val reports = mutableListOf<StepReport>()
         private val sectionReports = mutableListOf<SectionReport>()
         private val traceSteps = mutableListOf<TraceStep>()
-        private val whyQuestions = mutableListOf<AskedAfterLastStep>()
+        private val whyQuestions = mutableListOf<AskedWhatHolds>()
+        private var askingWhatHoldsMs = 0L
         private var anyStepFailed = false
         private var coordsRefreshed = false
         private var laterSectionsSkipped = false
@@ -244,7 +244,8 @@ class ScenarioRunner(
             }
             if (mode == RunMode.REPLAY && trace != null) warnWhereDeviceDiffersFromRecording(trace)
             for ((index, section) in sections.withIndex()) runSection(index, section)
-            askWhyStepsPassed()
+            onStepsDone()
+            logWhatHoldsTheSteps()
             return result()
         }
 
@@ -326,7 +327,7 @@ class ScenarioRunner(
         }
 
         private fun runSteps(section: Scenario.Section, account: String?, cannotStart: String?): Boolean {
-            val recorded = (if (sectioned) recordedBySection?.get(section.title) else trace?.steps) ?: emptyList()
+            val recorded = trace?.stepsOf(scenario, section) ?: emptyList()
             val runBy = if (section.preparation) BY_MODEL else stepsRunBy
             var gesturesWhenOnEntryScreen = controller.meter.cost.gestures
             val startOverOnEntryScreen = {
@@ -400,7 +401,7 @@ class ScenarioRunner(
                 unverifiable = report.status == StepStatus.UNVERIFIABLE,
                 pointedAt = report.pointedAt,
             ))
-            outcome.why?.let { whyQuestions += AskedAfterLastStep(it, reports.lastIndex, traceSteps.lastIndex) }
+            outcome.why?.let { whyQuestions += AskedWhatHolds(it, reports.lastIndex) }
         }
 
         private fun skip(stepIndex: Int) {
@@ -436,12 +437,9 @@ class ScenarioRunner(
             val acted = recorder.actions.isNotEmpty()
             val scrolled = recorder.actions.any { it.scrolls }
             val onlyLookedAndPassed = !acted && verdict.passed
-            val diffEvidence = extractEvidence(text, before, after, controller.volatileKeys, scrolled,
+            val evidence = extractEvidence(text, before, after, controller.volatileKeys, scrolled,
                 turnedOffByLastAction = if (onlyLookedAndPassed) leftByLastAction.turnedOff else emptyList())
-            val evidence =
-                if (onlyLookedAndPassed) diffEvidence.orLeftBy(leftByLastAction.newIds, after, leftByLastAction.turnedOff)
-                else diffEvidence
-            if (acted) leftByLastAction = LeftByAction(evidence.newIds, evidence.states.filterNot { it.on })
+            if (acted) leftByLastAction = LeftByAction(evidence.states.filterNot { it.on })
 
             val criterionAnchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()
             val anchorsNotOnScreen = if (verdict.passed) criterionAnchors.filterNot { labelPresent(after, it) } else emptyList()
@@ -462,7 +460,7 @@ class ScenarioRunner(
             val why =
                 if (status == StepStatus.PASSED && after.isNotEmpty())
                     WhyQuestion(
-                        text, reason, numberedScreen(before, after), after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled,
+                        text, reason, after, before, evidence.copy(turnedOff = turnedOffAndStillSo), scrolled,
                         acted, newOrChanged(before, after), controller.whatWasLastTapped,
                     )
                 else null
@@ -473,7 +471,9 @@ class ScenarioRunner(
                 stateEvidence = if (sawNothingAReplayCouldHoldItBy) emptyList() else evidence.states,
                 llm = verdict.llm, actionMarks = recorder.marks.toList(), expectedEvidence = criterionAnchors,
             )
-            return StepOutcome(report, why)
+            if (why == null) return StepOutcome(report)
+            val askedAt = System.currentTimeMillis()
+            return StepOutcome(answered(report, why), why).also { askingWhatHoldsMs += System.currentTimeMillis() - askedAt }
         }
 
         private fun ensureState(n: Int, ensure: Scenario.Ensure, startOverOnEntryScreen: () -> Unit): StepReport {
@@ -558,29 +558,25 @@ class ScenarioRunner(
             return StepOutcome(report, coordsRefreshed = replay.coordUpdates.isNotEmpty())
         }
 
-        // Asked after the last step: a separate prompt between steps evicts the conversation's prefix cache on a one-slot llama-server.
-        private fun askWhyStepsPassed() {
+        private fun logWhatHoldsTheSteps() {
             if (whyQuestions.isEmpty()) return
-            val startedAt = System.currentTimeMillis()
-            for (asked in whyQuestions) {
-                val answered = answered(reports[asked.reportIndex], asked.question)
-                reports[asked.reportIndex] = answered
-                if (answered.pointedLines == null) continue
-                traceSteps[asked.traceStepIndex] = traceSteps[asked.traceStepIndex].copy(
-                    evidence = answered.evidence.map(picks::template),
-                    stateEvidence = answered.stateEvidence.map { it.copy(ref = picks.template(it.ref)) },
-                    pointedAt = answered.pointedAt.map { it.copy(ref = picks.template(it.ref)) },
-                )
-            }
             val askedCount = whyQuestions.size
             val pointedCount = reports.count { it.pointedAt.isNotEmpty() }
-            log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen (${secs(System.currentTimeMillis() - startedAt)})")
+            val answersNotOnScreen = reports.sumOf { it.answeredWithWhatIsNotOnScreen.size }
+            val unanswered = reports.count { it.whatHoldsItWasNotAnswered }
+            val leftOut = listOfNotNull(
+                "$answersNotOnScreen answer${if (answersNotOnScreen == 1) "" else "s"} not on the screen".takeIf { answersNotOnScreen > 0 },
+                "$unanswered not answered".takeIf { unanswered > 0 },
+            ).joinToString("") { ", $it" }
+            log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen$leftOut (${secs(askingWhatHoldsMs)})")
             for (asked in whyQuestions) {
                 val report = reports[asked.reportIndex]
                 val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt)
                 log("    step ${report.index} held by: ${heldBy.joinToString(", ").ifEmpty { "nothing" }}")
                 report.stateEvidence.mapNotNull { whyItDoesNotSayWhich(it, asked.question.screen) }.forEach { log("      $it") }
                 if (report.pointedAtWhatWasThereBefore.isNotEmpty()) log("      ${notOfTheStep(report.pointedAtWhatWasThereBefore)}")
+                if (report.answeredWithWhatIsNotOnScreen.isNotEmpty()) log("      ${answerNotOnScreen(report.answeredWithWhatIsNotOnScreen)}")
+                if (report.whatHoldsItWasNotAnswered) log("      $WHAT_HOLDS_IT_WAS_NOT_ANSWERED")
             }
         }
 
@@ -745,7 +741,8 @@ class ScenarioRunner(
     }
 
     private fun answered(report: StepReport, question: WhyQuestion): StepReport {
-        val lines = llm.point(question.step, question.reason, question.numberedScreen, question.screen.size) ?: return report
+        val answer = llm.whatHoldsTheLastStep(question.step, question.screen, question.markedAsNewOrChanged)
+        val lines = answer?.lines.orEmpty()
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
         val pointedAndWhatItIsWrittenAs =
             if (question.scrolled) emptyList()
@@ -761,9 +758,11 @@ class ScenarioRunner(
         val writtenAs = pointedAndWhatItIsWrittenAs.map { it.second }
         val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
-            pointedLines = lines,
+            pointedLines = answer?.lines,
             pointedAt = points,
             pointedAtWhatWasThereBefore = if (nothingPointedAtIsOfTheStep) writtenAs.map { it.heldAs } else emptyList(),
+            answeredWithWhatIsNotOnScreen = answer?.namedButNotOnScreen.orEmpty(),
+            whatHoldsItWasNotAnswered = answer == null,
             evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
             stateEvidence = (question.diffEvidence.quotedStates + points.mapNotNull { it.asStateEvidence() }).distinct(),
         )
@@ -771,21 +770,6 @@ class ScenarioRunner(
 
     private fun newOrChanged(before: List<LogicalElement>, after: List<LogicalElement>): Set<Int> =
         computeDiff(before, after, controller.volatileKeys).let { diff -> (diff.added + diff.changed).map { it.id }.toSet() }
-
-    private fun numberedScreen(before: List<LogicalElement>, after: List<LogicalElement>): String {
-        val diff = computeDiff(before, after, controller.volatileKeys)
-        val added = diff.added.map { it.id }.toSet()
-        val changed = diff.changed.map { it.id }.toSet()
-        val depths = depthsOf(after)
-        return after.mapIndexed { i, element ->
-            val mark = when (element.id) {
-                in added -> "+"
-                in changed -> "~"
-                else -> " "
-            }
-            "%3d %s %s%s".format(i + 1, mark, "  ".repeat(depths[i]), elementJson(element))
-        }.joinToString("\n")
-    }
 
     private fun renderResult(step: StepReport, cost: DeviceCost): String {
         val device = cost.brief().joinToString("") { ", $it" }

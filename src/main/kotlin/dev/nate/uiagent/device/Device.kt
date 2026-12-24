@@ -20,6 +20,8 @@ interface Device {
     fun keyBack()
     fun sleep(ms: Long)
 
+    fun keyboardIsUp(): Boolean = false
+
     val isTv: Boolean get() = false
 
     fun pressKeys(keycodes: List<String>): Unit = throw UnsupportedOperationException("this device takes no key presses")
@@ -117,6 +119,12 @@ class AdbDevice(
 
     override fun keyBack() = input("keyevent", "KEYCODE_BACK")
 
+    override fun keyboardIsUp(): Boolean {
+        val argv = adbCommand(adbBin, serial, "shell", "dumpsys", "input_method")
+        onCommand(argv)
+        return runCatching { KEYBOARD_IS_UP in run(argv) }.getOrDefault(false)
+    }
+
     override val isTv: Boolean by lazy {
         runCatching { run(adbCommand(adbBin, serial, "shell", "cmd", "package", "has-feature", LEANBACK_FEATURE)).trim() == "true" }.getOrDefault(false)
     }
@@ -124,7 +132,7 @@ class AdbDevice(
     override fun pressKeys(keycodes: List<String>) = input("keyevent", *keycodes.toTypedArray())
 
     override fun inputText(text: String, resourceId: String?) {
-        val field = resourceId?.let { "id=/^$OPTIONAL_PACKAGE_PREFIX${escapedForSlashDelimitedRegex(it)}$/" } ?: "focused=true"
+        val field = resourceId?.let { "id=/^$OPTIONAL_PACKAGE_PREFIX${escapedForSlashDelimitedRegex(it)}$/" } ?: FOCUSED_FIELD
         val argv = androidCommand("input") + listOf("text", "--match", "first", text, field)
         idleWaitRefusedSinceLastGesture = false
         onCommand(argv)
@@ -160,6 +168,8 @@ class AdbDevice(
         const val NO_IDLE_FLAG = "--no-idle"
         const val IDLE_WAIT_REFUSED_STDERR = "Could not obtain idle state"
         const val LAYOUT_SERVER_HOLDING_UI_AUTOMATION = "com.android.cli.interact.instrumentation"
+        const val FOCUSED_FIELD = "focused=true,class=EditText"
+        const val KEYBOARD_IS_UP = "mInputShown=true"
         const val OPTIONAL_PACKAGE_PREFIX = "(?:[A-Za-z0-9_.]+:id\\/)?"
     }
 }
