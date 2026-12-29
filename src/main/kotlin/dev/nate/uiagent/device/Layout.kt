@@ -89,17 +89,19 @@ class ScreenAsATree(private val elements: List<LogicalElement>) {
         return elements.filter { (label == null || handleOf(it) == label) && (id == null || it.resourceId == id) }
     }
 
-    fun whole(): String = lines(marks = emptyMap(), onlyMarkedAndWhatTheyAreInside = false)
+    fun whole(): String = lines(marks = null, onlyMarkedAndWhatTheyAreInside = false)
+
+    fun wholeWithMarks(marks: Map<Int, String>): String = lines(marks, onlyMarkedAndWhatTheyAreInside = false)
 
     fun cutTo(marks: Map<Int, String>): String = lines(marks, onlyMarkedAndWhatTheyAreInside = true)
 
-    private fun lines(marks: Map<Int, String>, onlyMarkedAndWhatTheyAreInside: Boolean): String {
-        val shown = if (onlyMarkedAndWhatTheyAreInside) marks.keys.flatMapTo(HashSet()) { withWhatItIsInside(it) } else null
+    private fun lines(marks: Map<Int, String>?, onlyMarkedAndWhatTheyAreInside: Boolean): String {
+        val shown = if (onlyMarkedAndWhatTheyAreInside) marks.orEmpty().keys.flatMapTo(HashSet()) { withWhatItIsInside(it) } else null
         val depths = depthsOf(elements)
-        val markColumn = if (onlyMarkedAndWhatTheyAreInside) 2 else 0
+        val markColumn = if (marks == null) 0 else 2
         return elements.withIndex()
             .filter { (_, e) -> shown == null || e.id in shown }
-            .joinToString("\n") { (i, e) -> (marks[e.id] ?: "").padEnd(markColumn) + "  ".repeat(depths[i]) + line(e) }
+            .joinToString("\n") { (i, e) -> (marks?.get(e.id) ?: "").padEnd(markColumn) + "  ".repeat(depths[i]) + line(e) }
     }
 
     private fun withWhatItIsInside(id: Int): List<Int> =
@@ -163,18 +165,19 @@ private fun sameStatesApartFromArrivalsAndDepartures(old: List<LogicalElement>, 
 
 private fun statesOf(sameKey: List<LogicalElement>): List<List<String>> = sameKey.map { it.state.sorted() }
 
-fun renderDiff(diff: LayoutDiff, before: List<LogicalElement>, after: List<LogicalElement>): String {
+fun renderScreenAfter(diff: LayoutDiff, before: List<LogicalElement>, after: List<LogicalElement>): String {
     if (diff.isEmpty) {
         val suffix = if (diff.volatileSuppressed > 0) " (only auto-rotating content changed)" else ""
         return "NO CHANGE — the action had no visible effect.$suffix"
     }
-    val onTheScreenNow = diff.added.associate { it.id to APPEARED } + diff.changed.associate { it.id to CHANGED }
+    val changedByTheAction = diff.added.associate { it.id to APPEARED } + diff.changed.associate { it.id to CHANGED }
     val gone = diff.removed.associate { it.id to DISAPPEARED }
+    val partOfTheScreenStayed = diff.added.size * 2 < after.size
     return listOfNotNull(
-        "LAYOUT DIFF:",
-        ScreenAsATree(after).cutTo(onTheScreenNow).takeIf { onTheScreenNow.isNotEmpty() },
-        ScreenAsATree(before).cutTo(gone).takeIf { gone.isNotEmpty() },
-        "(${diff.volatileSuppressed} auto-rotating elements omitted)".takeIf { diff.volatileSuppressed > 0 },
+        "SCREEN NOW:",
+        if (after.isEmpty()) "(no elements)" else ScreenAsATree(after).wholeWithMarks(changedByTheAction),
+        "GONE:\n${ScreenAsATree(before).cutTo(gone)}".takeIf { gone.isNotEmpty() && partOfTheScreenStayed },
+        "(${diff.volatileSuppressed} auto-rotating elements changed by themselves and are not marked)".takeIf { diff.volatileSuppressed > 0 },
     ).joinToString("\n")
 }
 

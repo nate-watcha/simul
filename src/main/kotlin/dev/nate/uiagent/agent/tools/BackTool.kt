@@ -8,7 +8,7 @@ internal class BackTool(ctx: ToolContext) : NoArgsTool(DESCRIPTOR, ctx) {
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "back",
-            description = "Press the hardware back button. Returns the layout diff.",
+            description = "Press the hardware back button. Returns the screen after it, with what changed marked.",
         )
     }
 }
