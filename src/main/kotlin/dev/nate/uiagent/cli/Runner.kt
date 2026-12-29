@@ -744,18 +744,15 @@ class ScenarioRunner(
         val answer = llm.whatHoldsTheLastStep(question.step, question.screen, question.markedAsNewOrChanged)
         val lines = answer?.lines.orEmpty()
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
-        val pointedAndWhatItIsWrittenAs =
+        val writtenAs =
             if (question.scrolled) emptyList()
             else lines.map { question.screen[it - 1] }.flatMap { pointed ->
                 replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff, question.tapped)
-                    .map { pointed to if (question.acted) it else it.copy(changedByTheStep = false) }
+                    .map { if (question.acted) it else it.copy(changedByTheStep = false) }
             }
-                .filterNot { (_, writtenAs) -> writtenAs.ref in volatileRefs }
-                .distinctBy { (_, writtenAs) -> Triple(writtenAs.ref, writtenAs.state, writtenAs.item) }
-        val nothingPointedAtIsOfTheStep = question.acted && pointedAndWhatItIsWrittenAs.none { (pointed, writtenAs) ->
-            pointed.id in question.markedAsNewOrChanged || !writtenAs.wasThereBefore(question.screenBefore)
-        }
-        val writtenAs = pointedAndWhatItIsWrittenAs.map { it.second }
+                .filterNot { it.ref in volatileRefs }
+                .distinctBy { Triple(it.ref, it.state, it.item) }
+        val nothingPointedAtIsOfTheStep = question.acted && writtenAs.all { it.wasThereBefore(question.screenBefore) }
         val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
             pointedLines = answer?.lines,
