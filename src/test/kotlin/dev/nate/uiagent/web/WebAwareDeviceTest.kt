@@ -120,13 +120,82 @@ class WebAwareDeviceTest {
            {"label":"11,000 캐시","attrId":null,"tag":"text","type":null,"role":null,"rect":{"x":181,"y":402,"width":60,"height":14},"state":{}},
            {"label":"7,700 캐시","attrId":null,"tag":"text","type":null,"role":null,"rect":{"x":255,"y":400,"width":70,"height":16},"state":{}}]}"""
         )
-        val native = LogicalLayout(listOf(
-            nativeEl(0, resourceId = "webview", y = 696).copy(interactions = listOf("scrollable")),
-            LogicalElement(1, "할인소장11,000 캐시7,700 캐시", null, emptyList(), emptyList(), "label", Point(360, 823), null, parentId = 0),
-            LogicalElement(2, "확인", null, listOf("clickable"), emptyList(), null, Point(360, 900), null, parentId = 0),
+        val nativeWithNoWebViewNode = LogicalLayout(listOf(
+            LogicalElement(0, "할인소장11,000 캐시7,700 캐시", null, emptyList(), emptyList(), "label", Point(360, 823), null),
+            LogicalElement(1, "확인", null, listOf("clickable"), emptyList(), null, Point(360, 900), null),
         ))
-        val merged = observeMerged(native, extract)
-        assertEquals(listOf(null, "확인", "할인", "소장", "11,000 캐시", "7,700 캐시"), merged.elements.map { it.label })
+        val merged = observeMerged(nativeWithNoWebViewNode, extract)
+        assertEquals(listOf("확인", "할인", "소장", "11,000 캐시", "7,700 캐시"), merged.elements.map { it.label })
+    }
+
+    private val noticesWithTheFirstOneFolded = CdpClient.Eval.Ok(
+        """{"iw":360,"rs":"complete","els":[
+           {"label":"피싱에 주의해 주세요.","attrId":null,"tag":"button","type":"button","role":null,"rect":{"x":20,"y":0,"width":320,"height":86},"state":{}},
+           {"label":"2026.11.25","attrId":null,"tag":"text","type":null,"role":null,"rect":{"x":20,"y":57,"width":64,"height":17},"state":{}},
+           {"label":"좋아하는 작품을 다시 본 적 있나요? 작품을 다시 볼 때마다 을 새롭게 남길 수 있어요.","attrId":null,"tag":"text","type":null,"role":null,
+            "rect":{"x":20,"y":101,"width":319,"height":226},"hidden":true,"state":{}}]}"""
+    )
+
+    private val webViewNode = LogicalElement(0, null, null, listOf("scrollable", "focusable"), emptyList(), null, Point(360, 696), Bounds(0, 160, 720, 1232))
+
+    @Test
+    fun `under the web view every native line is Chrome's copy of the page and goes, whatever it reads`() {
+        val native = LogicalLayout(listOf(
+            webViewNode,
+            LogicalElement(1, "피싱에 주의해 주세요. 2026.11.25 arrow", null, listOf("clickable", "focusable"), emptyList(), null, Point(360, 246), Bounds(40, 160, 680, 332), parentId = 0),
+            LogicalElement(2, "작품을 다시 볼 때마다", null, listOf("text_selectable"), emptyList(), null, Point(170, 420), Bounds(40, 402, 300, 438), parentId = 0),
+            nativeEl(3, label = "닫기", y = 104),
+        ))
+        val merged = observeMerged(native, noticesWithTheFirstOneFolded)
+
+        assertEquals(listOf(null, "피싱에 주의해 주세요.", "2026.11.25", "닫기"), merged.elements.map { it.label })
+        assertEquals(listOf(Origin.NATIVE, Origin.WEB, Origin.WEB, Origin.NATIVE), merged.elements.map { it.origin })
+    }
+
+    private val pageWithAFrame = CdpClient.Eval.Ok(
+        """{"iw":360,"rs":"complete","els":[
+           {"label":"결제하기","attrId":null,"tag":"button","type":"submit","role":null,"rect":{"x":20,"y":454,"width":320,"height":48},"state":{}}],
+           "unread":[{"x":20,"y":100,"width":320,"height":200}]}"""
+    )
+
+    @Test
+    fun `inside a frame the page script cannot read, the native line is the only reading and stays`() {
+        val native = LogicalLayout(listOf(
+            webViewNode,
+            nativeEl(1, y = 500).copy(parentId = 0),
+            nativeEl(2, label = "카드 번호", y = 500).copy(parentId = 1),
+            nativeEl(3, label = "결제하기", y = 1116).copy(parentId = 0),
+        ))
+        val merged = observeMerged(native, pageWithAFrame)
+
+        assertEquals(listOf(null, "카드 번호", "결제하기"), merged.elements.map { it.label })
+        assertEquals(listOf(Origin.NATIVE, Origin.NATIVE, Origin.WEB), merged.elements.map { it.origin })
+        assertEquals(listOf(null, 0, 0), merged.elements.map { it.parentId })
+    }
+
+    @Test
+    fun `inside such a frame a native line that repeats what the script did read goes`() {
+        val native = LogicalLayout(listOf(
+            webViewNode,
+            nativeEl(1, label = "결제하기", y = 500).copy(parentId = 0),
+        ))
+        val merged = observeMerged(native, pageWithAFrame)
+
+        assertEquals(listOf(null, "결제하기"), merged.elements.map { it.label })
+        assertEquals(Origin.WEB, merged.elements[1].origin)
+    }
+
+    @Test
+    fun `a scrollable area under the web view stays - the page's own elements carry no scroll`() {
+        val native = LogicalLayout(listOf(
+            webViewNode,
+            LogicalElement(1, null, null, listOf("scrollable"), emptyList(), null, Point(360, 900), Bounds(0, 800, 720, 1000), parentId = 0),
+            nativeEl(2, label = "추천 1", y = 900).copy(parentId = 1),
+        ))
+        val merged = observeMerged(native, extractOk)
+
+        assertEquals(listOf(null, null, "구독 시작하기"), merged.elements.map { it.label })
+        assertEquals(listOf("scrollable"), merged.elements[1].interactions)
     }
 
     @Test
@@ -172,18 +241,6 @@ class WebAwareDeviceTest {
         val merged = observeMerged(native, extractRadioAndButton)
         assertEquals(listOf("닫기", "베이직", "구독 시작하기"), merged.elements.map { it.label })
         assertTrue(merged.elements.all { it.parentId == null })
-    }
-
-    @Test
-    fun `a native overlay whose scaffolding was dropped re-parents to the webview node`() {
-        val native = LogicalLayout(listOf(
-            nativeEl(0, resourceId = "webview", y = 696).copy(interactions = listOf("focusable", "scrollable")),
-            nativeEl(1, y = 500).copy(parentId = 0),
-            nativeEl(2, label = "네", resourceId = "positive", y = 723).copy(parentId = 1),
-        ))
-        val merged = observeMerged(native, extractOk)
-        assertEquals(listOf(null, "네", "구독 시작하기"), merged.elements.map { it.label })
-        assertEquals(listOf(null, 0, 0), merged.elements.map { it.parentId })
     }
 
     private val extractRadioAndButton = CdpClient.Eval.Ok(

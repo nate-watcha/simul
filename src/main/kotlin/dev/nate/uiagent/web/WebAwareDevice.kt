@@ -45,7 +45,7 @@ class WebAwareDevice(
             ?: native.elements.firstOrNull(::isWebViewNode)?.bounds
             ?: return native.withWebNote("web content observation failed — WebView bounds unknown")
 
-        val nativeElements = withoutChromeProjectionOfThePage(native.elements, content, webViewRect)
+        val nativeElements = withoutChromesCopyOfThePage(native.elements, content, webViewRect)
         val webElements = readingOrder(WebLayout.toLogicalElements(content, webViewRect))
         val combined = nestUnderWebViewHost(nativeElements, webElements, webViewRect)
         return LogicalLayout(reIdInPreOrder(combined), webNote = WebLayout.scrollHint(content), packages = native.packages)
@@ -55,22 +55,45 @@ class WebAwareDevice(
 
     private fun LogicalLayout.withWebNote(note: String) = LogicalLayout(elements, packages = packages, webNote = note)
 
-    private fun withoutChromeProjectionOfThePage(
+    private fun withoutChromesCopyOfThePage(
         native: List<LogicalElement>,
         page: WebLayout.WebPage,
         webViewRect: Bounds,
     ): List<LogicalElement> {
+        val repeatsThePage = repeatsThePage(page)
+        val host = webViewHostIndex(native, webViewRect)
+        if (host < 0) return pruneReparent(native) { e ->
+            val isChromesCopy = e.center in webViewRect && SCROLLABLE !in e.interactions && repeatsThePage(e)
+            !isChromesCopy
+        }
+
+        val underTheWebView = descendantIdsOf(native, host)
+        val placesTheScriptCannotRead = WebLayout.placesTheScriptCannotRead(page, webViewRect)
+        return pruneReparent(native) { e ->
+            val isTheOnlyReadingOfItsPlace = placesTheScriptCannotRead.any { e.center in it } && !repeatsThePage(e)
+            e.id !in underTheWebView || SCROLLABLE in e.interactions || isTheOnlyReadingOfItsPlace
+        }
+    }
+
+    private fun descendantIdsOf(preOrder: List<LogicalElement>, ancestor: Int): Set<Int> {
+        val descendants = HashSet<Int>()
+        val ancestorId = preOrder[ancestor].id
+        for (e in preOrder.subList(ancestor + 1, preOrder.size)) {
+            if (e.parentId == ancestorId || e.parentId in descendants) descendants += e.id
+        }
+        return descendants
+    }
+
+    private fun repeatsThePage(page: WebLayout.WebPage): (LogicalElement) -> Boolean {
         val webIds = page.elements.mapNotNull { it.attrId }.toHashSet()
         val webLabels = page.elements.mapNotNull { it.label }.toHashSet()
         val concatenatesWebLabels = concatenationOf(webLabels)
-        fun repeatsThePage(e: LogicalElement) = when {
-            e.resourceId != null -> e.resourceId in webIds
-            e.label != null -> e.label in webLabels || e.label.take(WebLayout.TEXT_LABEL_MAX_CHARS) in webLabels || concatenatesWebLabels(e.label)
-            else -> true
-        }
-        return pruneReparent(native) { e ->
-            val isProjection = e.center in webViewRect && SCROLLABLE !in e.interactions && repeatsThePage(e)
-            !isProjection
+        return { e ->
+            when {
+                e.resourceId != null -> e.resourceId in webIds
+                e.label != null -> e.label in webLabels || e.label.take(WebLayout.TEXT_LABEL_MAX_CHARS) in webLabels || concatenatesWebLabels(e.label)
+                else -> true
+            }
         }
     }
 
