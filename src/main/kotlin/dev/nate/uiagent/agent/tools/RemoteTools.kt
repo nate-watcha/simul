@@ -17,7 +17,7 @@ internal class FocusTool(ctx: ToolContext, private val remote: RemoteController)
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "focus",
-            description = "Move the focus to the element matching the target. It does not press OK. Returns the layout diff of the move. " +
+            description = "Move the focus to the element matching the target. It does not press OK. Returns the screen after the move, with what changed marked. " +
                 "If multiple elements match, the focus does not move and the candidates are returned instead.",
             requiredParameters = listOf(
                 param("target", "visible label, resourceId, or @x..y.. handle of the element"),
@@ -41,7 +41,7 @@ internal class PressTool(ctx: ToolContext, private val remote: RemoteController)
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "press",
-            description = "Press a key of the remote. OK acts on the element that has the focus. Returns the layout diff of the press.",
+            description = "Press a key of the remote. OK acts on the element that has the focus. Returns the screen after the press, with what changed marked.",
             requiredParameters = listOf(
                 param("key", "ok, back, up, down, left or right"),
             ),
@@ -65,7 +65,7 @@ internal class RemoteTypeTool(ctx: ToolContext, private val remote: RemoteContro
         val DESCRIPTOR = ToolDescriptor(
             name = "type",
             description = "Move the focus to the input field matching the target and type text into it. Replaces existing text. " +
-                "Returns the layout diff.",
+                "Returns the screen after it, with what changed marked.",
             requiredParameters = listOf(
                 param("target", "label or resourceId of the input field"),
                 param("text", "text to type, in any language"),

@@ -4,8 +4,8 @@ private const val HOW_A_SCREEN_IS_SHOWN = """- Every screen is shown to you the 
   - A line that starts with `label` is one element. `label` is its text or its description (its resourceId when it has neither), `resourceId` is the app's own name for it, and `interactions` and `state` say what it does and how it is now. `"kind":"label"` marks plain text that is not itself a control.
   - A line that starts with `group`, `list` or `item` holds the lines indented under it. A `group` has nothing to read of its own, and a `list` is a group that scrolls: the value is its name. An `item` is one of several of the same kind (the rows of a list, the cards of a grid): `nth` says which, counted from 1 from the top of the screen, and it carries a `label` when the whole row reads as one thing. The lines under an item belong to that row and to no other."""
 
-private const val HOW_A_DIFF_IS_SHOWN =
-    """the same tree, cut to the lines the action changed and the lines they are inside. `+` appeared, `~` changed state, `-` disappeared (shown inside the lines it was in before the action). A line with no mark did not change: it is there to show where the marked lines are."""
+private const val WHAT_COMES_AFTER_AN_ACTION =
+    """the SCREEN NOW: the whole screen, as the same tree, with a mark in front of the lines the action changed. `+` appeared, `~` changed state. A line that reads the same as one the screen had before the action has no mark, wherever it is now. When part of the screen stayed, what disappeared follows under GONE, marked `-`, inside the lines it was in before the action. The marked lines and GONE are the diff: your evidence of what the action did. The last SCREEN NOW is the current screen."""
 
 val SYSTEM_PROMPT = """
 You are a UI test executor for Android apps. You control a device through tools.
@@ -17,7 +17,7 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 
 $HOW_A_SCREEN_IS_SHOWN
 - The first command comes with the INITIAL LAYOUT: the whole screen.
-- After each action, the tool returns the LAYOUT DIFF: $HOW_A_DIFF_IS_SHOWN The diff is your evidence of what the action did. On web content the tool returns the full observation instead of a diff.
+- After each action, the tool returns $WHAT_COMES_AFTER_AN_ACTION On web content the screen comes without marks and without GONE.
 - A tool result may carry an EXPECTED RESULT for the command. Judge it from the diffs you already have, without further actions. If it is not met, report FAILED.
 
 ## Executing a command
@@ -93,7 +93,7 @@ Failure is an acceptable and often expected outcome. Reporting it accurately is 
 $HOW_A_SCREEN_IS_SHOWN
 - The first command comes with the INITIAL LAYOUT: the whole screen.
 - `"state":["focused"]` marks the element the focus is on. OK acts on that element.
-- After each action, the tool returns the LAYOUT DIFF: $HOW_A_DIFF_IS_SHOWN The diff is your evidence of what the action did.
+- After each action, the tool returns $WHAT_COMES_AFTER_AN_ACTION
 - A tool result may carry an EXPECTED RESULT for the command. Judge it from the diffs you already have, without further actions. If it is not met, report FAILED.
 
 ## The remote

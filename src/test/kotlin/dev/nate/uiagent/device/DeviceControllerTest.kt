@@ -607,7 +607,7 @@ class DeviceControllerTest {
     }
 
     @Test
-    fun `volatile carousel content is suppressed from diffs after churning twice`() {
+    fun `carousel content that churned twice is not marked as what the action changed`() {
         val stable = el("고정", interactions = listOf("clickable"), center = Point(100, 100))
         val bannerA = el("배너A", interactions = listOf("clickable"), center = Point(360, 400))
         val bannerB = el("배너B", interactions = listOf("clickable"), center = Point(360, 400))
@@ -623,8 +623,8 @@ class DeviceControllerTest {
         val result = c.tap("웹툰")
 
         assertEquals(5, c.meter.cost.dumps)
-        assertContains(result, "새 화면")
-        assertTrue("배너" !in result, "carousel banners must be suppressed, got: $result")
+        assertContains(result, "+ {\"label\":\"새 화면\"")
+        assertTrue(result.lines().none { it.startsWith("+") && "배너" in it }, "carousel banners must carry no mark, got: $result")
         assertContains(result, "auto-rotating")
     }
 
@@ -669,7 +669,7 @@ class DeviceControllerTest {
     }
 
     @Test
-    fun `a page the rolling area has never shown before is left out of the diff, and the settle after an action takes two dumps`() {
+    fun `a page the rolling area has never shown before carries no mark, and the settle after an action takes two dumps`() {
         val opened = el("평가하기", center = Point(360, 1180), bounds = Bounds(300, 1160, 420, 1200))
         val dev = FakeDevice(homeShowing("작품 1"), homeShowing("작품 2"), homeShowing("작품 3"), homeShowing("작품 4", opened), homeShowing("작품 5", opened))
         val c = observing(dev)
@@ -678,8 +678,8 @@ class DeviceControllerTest {
 
         assertEquals(5, c.meter.cost.dumps)
         assertContains(result, "+ {\"label\":\"평가하기\"")
-        assertTrue("작품" !in result, "the pager's pages must be left out, got: $result")
-        assertContains(result, "auto-rotating elements omitted")
+        assertTrue(result.lines().none { it.startsWith("+") && "작품" in it }, "the pager's pages must carry no mark, got: $result")
+        assertContains(result, "auto-rotating elements changed by themselves")
     }
 
     @Test
@@ -717,7 +717,7 @@ class DeviceControllerTest {
         val result = c.tap("최신순")
 
         assertContains(result, "+   {\"label\":\"라\"")
-        assertContains(result, "-   {\"label\":\"가\"")
+        assertTrue("auto-rotating" !in result, result)
     }
 
     private val ratingClosed = layout(el("홈"), el("평가", interactions = listOf("clickable"), center = Point(360, 1070)))

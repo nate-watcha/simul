@@ -11,7 +11,7 @@ The step is recorded as PASSED. One more thing, answered in text, with no tool c
 - Answer ONE element. Give a second or a third only when the step itself does or names two or three things, never more than $MAX_POINTS. Never add a control that was there before the step and did not change (a back button, a title that stayed).
 - When the step says something is gone or not there, nothing on screen shows it: answer $NOTHING_ON_SCREEN_SHOWS_IT.
 - Never pick a line that has nothing to read of its own and only holds other lines (a `group`, a `list`, an `item` without a `label`): pick the element inside it whose text or state shows what the step says.
-- Pick from what this step brought: the elements in the LAYOUT DIFF of this step (`+` and `~` lines), or, when the step only looked, the elements the step names.
+- Pick from what this step brought: the lines its actions marked `+` or `~`. A line with no mark read the same before the action, so it shows nothing of the step. When the step only looked, pick the elements the step names.
 
 Answer each element as a JSON line that copies what names it on its line, exactly as it was shown to you: `{"label":"...","resourceId":"..."}`, `{"label":"..."}` when its line has no resourceId, `{"item":"...","nth":2}` when its line is an item. One element a line. No other words.
 """.trimIndent()

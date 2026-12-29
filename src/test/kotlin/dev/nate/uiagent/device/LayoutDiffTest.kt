@@ -42,14 +42,15 @@ class LayoutDiffTest {
     }
 
     @Test
-    fun `a screen that changes whole is rendered whole`() {
+    fun `a screen that changes whole is shown once, without the screen before it`() {
         val old = (1..40).map { el("old $it", resourceId = "old_$it", center = Point(100, it * 10)) }
         val new = (1..40).map { el("new $it", resourceId = "new_$it", center = Point(100, it * 10)) }
 
-        val lines = renderDiff(computeDiff(old, new), old, new).lines()
+        val lines = renderScreenAfter(computeDiff(old, new), old, new).lines()
 
+        assertEquals("SCREEN NOW:", lines.first())
         assertEquals(40, lines.count { it.startsWith("+ ") })
-        assertEquals(40, lines.count { it.startsWith("- ") })
+        assertEquals(41, lines.size, "what is gone is not listed when most of the screen is new")
     }
 
     private fun ratingList(vararg titles: String, wishSelected: Boolean = false) = layout(
@@ -110,25 +111,56 @@ class LayoutDiffTest {
     }
 
     @Test
-    fun `a diff is the same tree cut to what changed and what it is inside, and what is gone is shown where it was`() {
+    fun `after an action the whole screen is shown with what changed marked, and what is gone after it where it was`() {
         val before = ratingList("만추", "러브레터")
         val after = ratingList("나의 집은 어디인가", wishSelected = true)
 
         assertEquals(
             """
-            LAYOUT DIFF:
+            SCREEN NOW:
+              {"label":"평가","resourceId":"toolbarTitle","kind":"label"}
               {"group":"chips"}
             ~   {"label":"보고싶어요","resourceId":"chipWish","state":["selected"]}
               {"list":"recyclerView","interactions":["scrollable"]}
                 {"group":"rating_item"}
             +     {"label":"나의 집은 어디인가","resourceId":"title","kind":"label"}
+            GONE:
               {"list":"recyclerView","interactions":["scrollable"]}
             -   {"item":"rating_item","nth":1}
             -     {"label":"만추","resourceId":"title","kind":"label"}
                 {"item":"rating_item","nth":2}
             -     {"label":"러브레터","resourceId":"title","kind":"label"}
             """.trimIndent(),
-            renderDiff(computeDiff(before, after), before, after),
+            renderScreenAfter(computeDiff(before, after), before, after),
         )
+    }
+
+    private fun row(name: String, value: String, y: Int) = listOf(
+        el(center = Point(360, y), interactions = listOf("clickable"), id = 0),
+        el(name, kind = "label", parentId = 0, center = Point(100, y), id = 1),
+        el(value, kind = "label", parentId = 0, center = Point(100, y + 30), id = 2),
+    )
+
+    @Test
+    fun `a text the screen before also had is on the screen shown, without a mark`() {
+        val sheet = row("넷플릭스", "넷플릭스", y = 630)
+        val settings = row("구독 중인 서비스", "넷플릭스", y = 1078)
+
+        assertEquals(
+            """
+            SCREEN NOW:
+            + {"group":"@x360y1078","interactions":["clickable"]}
+            +   {"label":"구독 중인 서비스","kind":"label"}
+                {"label":"넷플릭스","kind":"label"}
+            """.trimIndent(),
+            renderScreenAfter(computeDiff(sheet, settings), sheet, settings),
+        )
+    }
+
+    @Test
+    fun `an action that changed nothing is said in a line`() {
+        val screen = ratingList("만추")
+
+        assertEquals("NO CHANGE — the action had no visible effect.", renderScreenAfter(computeDiff(screen, screen), screen, screen))
     }
 }

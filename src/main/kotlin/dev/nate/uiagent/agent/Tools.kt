@@ -22,12 +22,12 @@ internal class StepGate {
     companion object {
         fun expectedResult(criterion: String) =
             "\n\nEXPECTED RESULT: $criterion\n" +
-                "Judge this from the layout diffs when you report — do not take extra actions to " +
+                "Judge this from the screens the actions returned when you report — do not take extra actions to " +
                 "make it true. If the command's own effect does not satisfy it, report FAILED."
 
         fun reportDeflection(criterion: String) =
             "Before finishing, judge the EXPECTED RESULT: $criterion\n" +
-                "Judge it from the layout diffs so far, without further actions, then call report() again."
+                "Judge it from the screens returned so far, without further actions, then call report() again."
     }
 }
 

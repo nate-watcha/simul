@@ -14,7 +14,7 @@ class RecorderTest {
         val target = el("그린북", interactions = listOf("clickable"), center = Point(360, 815))
 
         recorder.after("tap", listOf("target" to "없는거"), null, "ERROR: no element matching '없는거'")
-        recorder.after("tap", listOf("target" to "그린북"), target, "Tapped '그린북'.\nLAYOUT DIFF: ...")
+        recorder.after("tap", listOf("target" to "그린북"), target, "Tapped '그린북'.\nSCREEN NOW: ...")
         recorder.after("report", listOf("status" to "PASSED", "reason" to "ok"), null, "Verdict recorded")
 
         assertEquals(1, recorder.actions.size)
