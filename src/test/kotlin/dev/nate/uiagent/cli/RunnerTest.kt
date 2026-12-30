@@ -673,6 +673,10 @@ class RunnerTest {
         assertEquals(listOf("오늘의 웹툰", "feed_list"), namesIn("오늘의 웹툰\nfeed_list\n"))
         assertEquals(listOf("평가함"), namesIn("- \"평가함\"\n- `평가함`"))
         assertEquals(emptyList(), namesIn("NONE"))
+        assertEquals(emptyList(), namesIn("""{"label":"NONE"}"""), "the word for nothing, put into the line an element is answered as")
+        assertEquals(listOf("저장"), namesIn("{\"label\":\"none\"}\n저장"))
+        val anElementThatReadsNone = """{"label":"NONE","resourceId":"sort"}"""
+        assertEquals(listOf(anElementThatReadsNone), namesIn(anElementThatReadsNone))
         assertNull(namesIn("  \n"))
     }
 

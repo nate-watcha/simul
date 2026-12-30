@@ -131,6 +131,7 @@ class SessionTest {
         assertEquals(listOf(5), linesFor("toolbarTitle: 웹툰"), "the model tells two that read the same apart by the id, written before the text")
         assertEquals(emptyList(), linesFor("NONE"))
         assertEquals(emptyList(), answerTo("NONE")?.namedButNotOnScreen)
+        assertEquals(emptyList(), answerTo("""{"label":"NONE"}""")?.namedButNotOnScreen, "nothing shows it, said as a line: not a name that is missing from the screen")
         assertEquals(listOf("없는 것"), answerTo("feed_list\n웹툰\n없는 것")?.namedButNotOnScreen)
         val aLineOfNothingOnTheScreen = """{"label":"웹툰","resourceId":"bottomTab"}"""
         assertEquals(emptyList(), linesFor(aLineOfNothingOnTheScreen))
