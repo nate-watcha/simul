@@ -1,5 +1,9 @@
 package dev.nate.uiagent.agent
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 const val MAX_POINTS = 3
 
 internal const val NOTHING_ON_SCREEN_SHOWS_IT = "NONE"
@@ -23,5 +27,14 @@ private val AROUND_A_NAME = charArrayOf('"', '\'', '`', '-', '*', ' ', '\t', ','
 internal fun namesIn(said: String): List<String>? {
     val lines = said.lines().map { it.trim(*AROUND_A_NAME) }.filter { it.isNotEmpty() }
     if (lines.isEmpty()) return null
-    return lines.filterNot { it.equals(NOTHING_ON_SCREEN_SHOWS_IT, ignoreCase = true) }.distinct()
+    return lines.filterNot(::saysNothingOnScreenShowsIt).distinct()
 }
+
+private fun saysNothingOnScreenShowsIt(answerLine: String): Boolean =
+    answerLine.isTheWordForNothing() || answerLine.asAJsonLine()?.values?.let { named ->
+        named.isNotEmpty() && named.all { it is JsonPrimitive && it.content.isTheWordForNothing() }
+    } == true
+
+private fun String.isTheWordForNothing(): Boolean = equals(NOTHING_ON_SCREEN_SHOWS_IT, ignoreCase = true)
+
+private fun String.asAJsonLine(): JsonObject? = runCatching { Json.parseToJsonElement(this) as? JsonObject }.getOrNull()
