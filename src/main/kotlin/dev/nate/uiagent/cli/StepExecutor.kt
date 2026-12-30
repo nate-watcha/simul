@@ -22,10 +22,10 @@ interface StepExecutor {
 
     fun unavailable(): String? = null
 
-    fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? = null
+    fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>, screenBefore: List<LogicalElement> = emptyList()): WhatHoldsTheStep? = null
 }
 
-class WhatHoldsTheStep(val lines: List<Int>, val namedButNotOnScreen: List<String> = emptyList())
+class WhatHoldsTheStep(val lines: List<Int>, val namedButNotOnScreen: List<String> = emptyList(), val gone: List<LogicalElement> = emptyList())
 
 class SessionStepExecutor(
     private val controller: DeviceController,
@@ -58,18 +58,23 @@ class SessionStepExecutor(
 
     override fun unavailable(): String? = problem()
 
-    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>): WhatHoldsTheStep? {
+    override fun whatHoldsTheLastStep(stepText: String, screen: List<LogicalElement>, ofTheStep: Set<Int>, screenBefore: List<LogicalElement>): WhatHoldsTheStep? {
         val names = session?.askWhatHoldsTheLastStep() ?: return null
-        val asShown = ScreenAsATree(screen)
         val lineOfEachName = names.map { name ->
-            val named = lineAsShown(name)?.let(asShown::named) ?: namedInWords(name, screen)
+            val named = named(name, screen)
             name to (named.firstOrNull { it.id in ofTheStep } ?: named.firstOrNull())?.let { screen.indexOf(it) + 1 }
         }
+        val notOnScreen = lineOfEachName.filter { (_, line) -> line == null }.map { (name, _) -> name }
+        val goneByName = notOnScreen.mapNotNull { name -> named(name, screenBefore).firstOrNull()?.let { name to it } }.toMap()
         return WhatHoldsTheStep(
             lines = lineOfEachName.mapNotNull { (_, line) -> line }.distinct().take(MAX_POINTS),
-            namedButNotOnScreen = lineOfEachName.filter { (_, line) -> line == null }.map { (name, _) -> name },
+            namedButNotOnScreen = notOnScreen - goneByName.keys,
+            gone = goneByName.values.toList(),
         )
     }
+
+    private fun named(answer: String, screen: List<LogicalElement>): List<LogicalElement> =
+        lineAsShown(answer)?.let(ScreenAsATree(screen)::named) ?: namedInWords(answer, screen)
 
     private fun lineAsShown(answer: String): JsonObject? =
         runCatching { Json.parseToJsonElement(answer) as? JsonObject }.getOrNull()

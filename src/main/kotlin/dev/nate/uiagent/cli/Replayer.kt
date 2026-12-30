@@ -51,7 +51,11 @@ class Replayer(
             val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
             return pointed.mapNotNull { whatIsMissingOf(it, screen, screenBeforeItActed) }
         }
-        return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
+        val notTakenAway = step.gone.filter { wasGone ->
+            val wasThereBeforeTheStep = screenBeforeItActed == null || labelPresent(screenBeforeItActed, wasGone)
+            !wasThereBeforeTheStep || labelPresent(screen, wasGone)
+        }.map(::asGone)
+        return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs } + notTakenAway
     }
 
     private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>, screenBeforeItActed: List<LogicalElement>?): String? {

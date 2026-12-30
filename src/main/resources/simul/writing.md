@@ -19,7 +19,8 @@ Checks (they look at the current screen only and operate nothing):
   before did. A replay compares the two only where the same words are read on both sides
   ([replay.md](replay.md), "trace: what a replay looks at").
 - Absence — `Verify there is no "Edit"`. Say what is not there. The model judges it in a recording, but a replay does not look again:
-  what is not there leaves no evidence.
+  what is not there leaves no evidence for a step that only looks. The step that took it away is what a replay holds, by its being gone
+  ([replay.md](replay.md), "What the step took away").
 - One sentence may hold several expectations. If any one is false, the step is FAILED.
 
 What it cannot do (do not write these as steps):

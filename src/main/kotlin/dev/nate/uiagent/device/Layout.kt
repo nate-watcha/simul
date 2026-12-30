@@ -81,7 +81,9 @@ class ScreenAsATree(private val elements: List<LogicalElement>) {
             return listOfNotNull(nth?.let { itemsByName[name]?.getOrNull(it - 1) })
         }
         (text(LIST) ?: text(GROUP))?.let { name ->
-            return elements.filter { holdsOthersWithNothingToRead(it) && handleOf(it) == name }
+            val holders = elements.filter { holdsOthersWithNothingToRead(it) && handleOf(it) == name }
+            val idItWasAnsweredWith = text(RESOURCE_ID) ?: name
+            return holders.ifEmpty { elements.filter { it.resourceId == idItWasAnsweredWith } }
         }
         val label = text(LABEL)
         val id = text(RESOURCE_ID)
