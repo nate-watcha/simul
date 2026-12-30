@@ -17,7 +17,7 @@ internal class ReportTool(ctx: ToolContext) : DeviceTool<ReportTool.Args>(DESCRI
         val DESCRIPTOR = ToolDescriptor(
             name = "report",
             description = "Finish the command with the final verdict. Call this exactly once, as your last action. " +
-                "PASSED only if the layout diff evidence shows the command succeeded. " +
+                "PASSED only if the screens the tools returned show the command succeeded. " +
                 "UNVERIFIABLE only for a check that asks what the screen does not say.",
             requiredParameters = listOf(
                 param("status", "PASSED, FAILED or UNVERIFIABLE"),

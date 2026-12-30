@@ -15,7 +15,7 @@ internal class TapTool(ctx: ToolContext) : DeviceTool<TapTool.Args>(DESCRIPTOR, 
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "tap",
-            description = "Tap the element matching the target label. Returns the layout diff after the tap. " +
+            description = "Tap the element matching the target label. Returns the screen after the tap, with what changed marked. " +
                 "If multiple elements match, no tap happens and the candidates are returned instead.",
             requiredParameters = listOf(
                 param("target", "visible label, resourceId, or @x..y.. handle of the element"),

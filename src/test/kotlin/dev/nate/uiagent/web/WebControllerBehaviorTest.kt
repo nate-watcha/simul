@@ -33,7 +33,7 @@ class WebControllerBehaviorTest {
         val result = c.tap("구독 시작하기")
         assertTrue(result.contains("(web content: full observation)"), result)
         assertTrue(result.contains("결제하기"), "full layout should be rendered")
-        assertFalse(result.contains("LAYOUT DIFF"), result)
+        assertFalse(result.contains("SCREEN NOW"), result)
         assertFalse(result.contains("NO CHANGE"), result)
     }
 

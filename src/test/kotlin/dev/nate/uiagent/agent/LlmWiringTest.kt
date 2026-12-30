@@ -68,7 +68,7 @@ class LlmWiringTest {
         val second = seen.bodies[1]
         assertTrue(""""tool_calls":[{"id":"c1"""" in second, second.take(600))
         assertTrue(""""role":"tool"""" in second && """"tool_call_id":"c1"""" in second, second.take(600))
-        assertTrue("LAYOUT DIFF" in second || "NO CHANGE" in second, "tool result text must reach the model verbatim")
+        assertTrue("SCREEN NOW" in second || "NO CHANGE" in second, "tool result text must reach the model verbatim")
         assertTrue(second.startsWith(first.substringBefore("\"messages\"")), "request prefix must stay byte-stable")
     }
 

@@ -127,7 +127,7 @@ class RemoteTest {
     }
 
     @Test
-    fun `OK is its own press and its diff holds only what OK did`() {
+    fun `OK is its own press and only what OK did is marked`() {
         val tv = FakeTv(grid(columns = 3, rows = 3), startAt = "c0r0")
         val remote = remoteOf(tv)
         val focused = remote.focus("c2r1")
@@ -136,7 +136,7 @@ class RemoteTest {
         assertFalse("opened" in focused)
         assertContains(pressed, "Pressed ok")
         assertContains(pressed, "opened c2r1")
-        assertFalse("c0r0" in pressed)
+        assertTrue(pressed.lines().none { it.first() in "+~-" && "c0r0" in it }, pressed)
     }
 
     @Test

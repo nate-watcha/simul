@@ -16,7 +16,7 @@ internal class TypeTool(ctx: ToolContext) : DeviceTool<TypeTool.Args>(DESCRIPTOR
         val DESCRIPTOR = ToolDescriptor(
             name = "type",
             description = "Type text into the element matching the target label. Replaces existing text. " +
-                "Returns the layout diff.",
+                "Returns the screen after it, with what changed marked.",
             requiredParameters = listOf(
                 param("target", "label or resourceId of the input field"),
                 param("text", "text to type, in any language"),

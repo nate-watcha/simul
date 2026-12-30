@@ -613,6 +613,30 @@ class RunnerTest {
     }
 
     @Test
+    fun `a row that only took the focus when it was tapped does not hold the step - its words were there before the tap`() {
+        val said = mutableListOf<String>()
+        fun notices(firstHasTheFocus: Boolean, bodyIsOpen: Boolean) = layout(
+            *listOfNotNull(
+                el("Notice of the day", interactions = listOf("clickable"), state = if (firstHasTheFocus) listOf("focused") else emptyList(), id = 0, center = Point(360, 200)),
+                el("The body of the notice", id = 1, center = Point(360, 400)).takeIf { bodyIsOpen },
+                el("Terms changed", interactions = listOf("clickable"), id = 2, center = Point(360, 600)),
+            ).toTypedArray(),
+        )
+        val open = notices(firstHasTheFocus = false, bodyIsOpen = true)
+        val folded = notices(firstHasTheFocus = true, bodyIsOpen = false)
+        val h = Harness(FakeDevice(open, open, folded, folded), log = { said += it }) { c, _ ->
+            c.tap("Notice of the day")
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "Notice of the day")) }
+        val foldTheFirstNotice = Scenario("n", emptyList(), null, listOf("Tap the first notice"))
+        val trace = assertNotNull(h.runner.run(foldTheFirstNotice, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertTrue(trace.steps[0].pointedAt.isEmpty() && trace.steps[0].evidence.isEmpty(), "held by ${trace.steps[0].evidence}")
+        assertTrue(said.any { it.trim().startsWith("not held by Notice of the day: on screen before the step and reading the same") }, said.joinToString("\n"))
+    }
+
+    @Test
     fun `a check is held by what was there before it, as it is what a check looks at`() {
         val h = Harness(FakeDevice(filmsOf("Top rated"))) { _, _ -> OK }
         h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
@@ -649,6 +673,10 @@ class RunnerTest {
         assertEquals(listOf("오늘의 웹툰", "feed_list"), namesIn("오늘의 웹툰\nfeed_list\n"))
         assertEquals(listOf("평가함"), namesIn("- \"평가함\"\n- `평가함`"))
         assertEquals(emptyList(), namesIn("NONE"))
+        assertEquals(emptyList(), namesIn("""{"label":"NONE"}"""), "the word for nothing, put into the line an element is answered as")
+        assertEquals(listOf("저장"), namesIn("{\"label\":\"none\"}\n저장"))
+        val anElementThatReadsNone = """{"label":"NONE","resourceId":"sort"}"""
+        assertEquals(listOf(anElementThatReadsNone), namesIn(anElementThatReadsNone))
         assertNull(namesIn("  \n"))
     }
 

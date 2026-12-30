@@ -15,7 +15,7 @@ internal class ScrollTool(ctx: ToolContext) : DeviceTool<ScrollTool.Args>(DESCRI
     companion object {
         val DESCRIPTOR = ToolDescriptor(
             name = "scroll",
-            description = "Scroll once in a direction inside a scrollable element. Returns the layout diff.",
+            description = "Scroll once in a direction inside a scrollable element. Returns the screen after it, with what changed marked.",
             requiredParameters = listOf(
                 param("scrollable", "label or resourceId of the scrollable element"),
                 param("direction", "up, down, left or right"),
