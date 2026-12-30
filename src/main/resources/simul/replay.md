@@ -34,8 +34,16 @@ stops the video with the element outlined: what is drawn there is what a replay 
     pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
     (`not held by toolbarTitle, list: on screen before the step …`).
 
+- **What the step took away.** For a step that only took something off the screen (a section folded, a sheet closed, a row deleted)
+  the model points at the line that is gone, and it is written down by its id, or by its words when it has none (`banner gone`). A replay
+  looks for it before the step acts and after: it fails when that was not on the screen to begin with, and when it is still there after
+  the step, so a tap that did nothing does not pass and neither does another screen. It is taken only for a step that acted and did not
+  scroll, and only when nothing by that name is on the screen after the step. Written down as words, it breaks on the day the words
+  read otherwise, as any words do.
+
   The model answers with what names each element on its line of the screen (`{"label":"…","resourceId":"…"}`, `{"item":"…","nth":2}`),
-  and an answer is read as it is written. When what it answered names nothing on the screen, or it gave no answer, nothing is taken
+  and an answer is read as it is written. A line it copies from what is gone is looked for on the screen before the step. When what
+  it answered names nothing on either, or it gave no answer, nothing is taken
   in its place: the step keeps its quotes and what else the model named, and the recording says so under the step, with the answer as
   it came (``the model answered `…`: that names no element on screen …``, `the model gave no answer to what holds the step …`). The
   report says the same beside the step.
@@ -100,7 +108,8 @@ When it fails, look in `<dir>` (`build/reports/simul/runs/mobile/<name>-<stamp>/
 
 - `result.json` — `status`, `reason` (the reason the model wrote, in a line) and `evidence_expected`/`evidence_found` of `steps[]`. Which
   step it stopped at and what the model saw ends here. A replay's `reason` of `replay broken: evidence not on screen: …` means that what was
-  there at the end of that step when recorded was not there when replayed.
+  there at the end of that step when recorded was not there when replayed; with `… gone` in it, that what the step took away was not
+  there before the step, or was still there after it.
 - `layout/NN.json` — the layout when that step ended. If a label was written wrong, the actual `text`/`contentDesc`/`resourceId` is here.
 - `steps/NN.png`, `screenshots/` — the screen at the end of each step and at each action. Where the model wandered.
 - `logcat.txt` — the device log over the scenario: the deeplink being received, `Fully drawn`, what the app logged around the failure.

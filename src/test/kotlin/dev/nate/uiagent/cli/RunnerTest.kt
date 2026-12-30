@@ -636,6 +636,64 @@ class RunnerTest {
         assertTrue(said.any { it.trim().startsWith("not held by Notice of the day: on screen before the step and reading the same") }, said.joinToString("\n"))
     }
 
+    private fun notices(bodyIsOpen: Boolean) = layout(
+        *listOfNotNull(
+            el("Notice of the day", interactions = listOf("clickable"), id = 0, center = Point(360, 200)),
+            el("The body of the notice", id = 1, center = Point(360, 400)).takeIf { bodyIsOpen },
+            el("Terms changed", interactions = listOf("clickable"), id = 2, center = Point(360, 600)),
+        ).toTypedArray(),
+    )
+
+    private val foldTheFirstNotice = Scenario("n", emptyList(), null, listOf("Tap the first notice"))
+
+    @Test
+    fun `a step that only took something away is held by what is gone, and its replay fails while that is still on screen`() {
+        val said = mutableListOf<String>()
+        val open = notices(bodyIsOpen = true)
+        val folded = notices(bodyIsOpen = false)
+        val h = Harness(FakeDevice(open, open, folded, folded), log = { said += it }) { c, _ ->
+            c.tap("Notice of the day")
+            OK
+        }
+        h.executor.pointer = { _, _ -> emptyList() }
+        h.executor.namedOfWhatIsGone = { _, before -> before.filter { it.label == "The body of the notice" } }
+        val trace = assertNotNull(h.runner.run(foldTheFirstNotice, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf("The body of the notice"), trace.steps[0].gone)
+        assertEquals(trace.steps[0].gone, TraceJson.parse(TraceJson.render(trace)).steps[0].gone)
+        assertTrue(said.any { it.trim() == "step 1 held by: The body of the notice gone" }, said.joinToString("\n"))
+        assertTrue(said.none { it.contains("not held by") }, said.joinToString("\n"))
+
+        assertEquals(StepStatus.PASSED, replayRunner(FakeDevice(open, open, folded)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY).status)
+        val theTapDidNothing = replayRunner(FakeDevice(open)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, theTapDidNothing.status)
+        assertEquals("replay broken: evidence not on screen: The body of the notice gone", theTapDidNothing.steps[0].reason)
+
+        val foldedToBeginWith = replayRunner(FakeDevice(folded)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, foldedToBeginWith.status, "it was not there to be taken away")
+        assertEquals("replay broken: evidence not on screen: The body of the notice gone", foldedToBeginWith.steps[0].reason)
+    }
+
+    @Test
+    fun `what the model named as gone is not taken when it is still on the screen, nor for a step that only looked`() {
+        val open = notices(bodyIsOpen = true)
+        val stillOpen = Harness(FakeDevice(open, open, open, open)) { c, _ ->
+            c.tap("Terms changed")
+            OK
+        }
+        stillOpen.executor.pointer = { _, _ -> emptyList() }
+        stillOpen.executor.namedOfWhatIsGone = { _, before -> before.filter { it.label == "The body of the notice" } }
+        val tapped = Scenario("t", emptyList(), null, listOf("Tap the second notice"))
+        assertEquals(emptyList(), assertNotNull(stillOpen.runner.run(tapped, trace = null, mode = RunMode.LLM).updatedTrace).steps[0].gone)
+
+        val folded = notices(bodyIsOpen = false)
+        val onlyLooked = Harness(FakeDevice(folded)) { _, _ -> OK }
+        onlyLooked.executor.pointer = { _, _ -> emptyList() }
+        onlyLooked.executor.namedOfWhatIsGone = { _, _ -> open.elements.filter { it.label == "The body of the notice" } }
+        val look = Scenario("l", emptyList(), null, listOf("Verify the body of the first notice is not shown"))
+        assertEquals(emptyList(), assertNotNull(onlyLooked.runner.run(look, trace = null, mode = RunMode.LLM).updatedTrace).steps[0].gone)
+    }
+
     @Test
     fun `a check is held by what was there before it, as it is what a check looks at`() {
         val h = Harness(FakeDevice(filmsOf("Top rated"))) { _, _ -> OK }

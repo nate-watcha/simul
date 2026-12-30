@@ -55,6 +55,7 @@ data class StepReport(
     val pointedLines: List<Int>? = null,
     val pointedAt: List<PointedElement> = emptyList(),
     val pointedAtWhatWasThereBefore: List<String> = emptyList(),
+    val gone: List<String> = emptyList(),
     val answeredWithWhatIsNotOnScreen: List<String> = emptyList(),
     val whatHoldsItWasNotAnswered: Boolean = false,
     val appCrash: AppCrash? = null,
@@ -400,6 +401,7 @@ class ScenarioRunner(
                 section = section.title.takeIf { sectioned },
                 unverifiable = report.status == StepStatus.UNVERIFIABLE,
                 pointedAt = report.pointedAt,
+                gone = report.gone,
             ))
             outcome.why?.let { whyQuestions += AskedWhatHolds(it, reports.lastIndex) }
         }
@@ -540,7 +542,7 @@ class ScenarioRunner(
             }
             listener.delegate = null
 
-            val expected = heldBy(step.evidence, step.stateEvidence, step.pointedAt)
+            val expected = heldBy(step.evidence, step.stateEvidence, step.pointedAt, step.gone)
             if (replay.broken != null) {
                 return StepOutcome(StepReport(
                     n, text, StepStatus.FAILED, BY_REPLAY, emptyList(), expected - replay.missing.toSet(),
@@ -553,7 +555,7 @@ class ScenarioRunner(
                 withRefreshedCoords(step.actions, replay.coordUpdates), step.evidence,
                 if (step.unverifiable) UNVERIFIABLE_IN_RECORDING else null, STAMPED_WHEN_THE_STEP_ENDS, emptyList(),
                 stateEvidence = step.stateEvidence, actionMarks = marker.marks.toList(), expectedEvidence = expected,
-                pointedAt = step.pointedAt,
+                pointedAt = step.pointedAt, gone = step.gone,
             )
             return StepOutcome(report, coordsRefreshed = replay.coordUpdates.isNotEmpty())
         }
@@ -571,7 +573,7 @@ class ScenarioRunner(
             log("  why: $askedCount passed step${if (askedCount == 1) "" else "s"} asked, $pointedCount pointed at the screen$leftOut (${secs(askingWhatHoldsMs)})")
             for (asked in whyQuestions) {
                 val report = reports[asked.reportIndex]
-                val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt)
+                val heldBy = heldBy(report.evidence, report.stateEvidence, report.pointedAt, report.gone)
                 log("    step ${report.index} held by: ${heldBy.joinToString(", ").ifEmpty { "nothing" }}")
                 report.stateEvidence.mapNotNull { whyItDoesNotSayWhich(it, asked.question.screen) }.forEach { log("      $it") }
                 if (report.pointedAtWhatWasThereBefore.isNotEmpty()) log("      ${notOfTheStep(report.pointedAtWhatWasThereBefore)}")
@@ -741,7 +743,7 @@ class ScenarioRunner(
     }
 
     private fun answered(report: StepReport, question: WhyQuestion): StepReport {
-        val answer = llm.whatHoldsTheLastStep(question.step, question.screen, question.markedAsNewOrChanged)
+        val answer = llm.whatHoldsTheLastStep(question.step, question.screen, question.markedAsNewOrChanged, question.screenBefore)
         val lines = answer?.lines.orEmpty()
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
         val writtenAs =
@@ -752,12 +754,17 @@ class ScenarioRunner(
             }
                 .filterNot { it.ref in volatileRefs }
                 .distinctBy { Triple(it.ref, it.state, it.item) }
+        val gone =
+            if (!question.acted || question.scrolled) emptyList()
+            else answer?.gone.orEmpty().mapNotNull { it.resourceId ?: it.label }
+                .filterNot { it in volatileRefs || labelPresent(question.screen, it) }.distinct()
         val nothingPointedAtIsOfTheStep = question.acted && writtenAs.all { it.wasThereBefore(question.screenBefore) }
         val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
             pointedLines = answer?.lines,
             pointedAt = points,
-            pointedAtWhatWasThereBefore = if (nothingPointedAtIsOfTheStep) writtenAs.map { it.heldAs } else emptyList(),
+            pointedAtWhatWasThereBefore = if (nothingPointedAtIsOfTheStep && gone.isEmpty()) writtenAs.map { it.heldAs } else emptyList(),
+            gone = gone,
             answeredWithWhatIsNotOnScreen = answer?.namedButNotOnScreen.orEmpty(),
             whatHoldsItWasNotAnswered = answer == null,
             evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),

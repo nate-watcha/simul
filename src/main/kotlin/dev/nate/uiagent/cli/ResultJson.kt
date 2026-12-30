@@ -208,7 +208,7 @@ object ResultJson {
         put("duration_ms", step.durationMs)
         if (step.status != StepStatus.SKIPPED) put("video_ms", clock.videoMs(clock.epochOf(step.startedMs)))
         put("evidence_expected", jsonStrings(step.expectedEvidence))
-        put("evidence_found", jsonStrings(heldBy(step.evidence, step.stateEvidence, step.pointedAt)))
+        put("evidence_found", jsonStrings(heldBy(step.evidence, step.stateEvidence, step.pointedAt, step.gone)))
         put("screenshot", step.screenshots.lastOrNull())
         put("layout", step.layout)
         put("actions", JsonArray(step.actionMarks.map { actionJson(it, clock) }))
