@@ -132,7 +132,16 @@ class AdbDevice(
     override fun pressKeys(keycodes: List<String>) = input("keyevent", *keycodes.toTypedArray())
 
     override fun inputText(text: String, resourceId: String?) {
-        val field = resourceId?.let { "id=/^$OPTIONAL_PACKAGE_PREFIX${escapedForSlashDelimitedRegex(it)}$/" } ?: FOCUSED_FIELD
+        val anyOfThatId = resourceId?.let { "id=/^$OPTIONAL_PACKAGE_PREFIX${escapedForSlashDelimitedRegex(it)}$/" }
+            ?: return setText(text, FOCUSED_FIELD)
+        try {
+            setText(text, "$anyOfThatId,$HOLDS_THE_FOCUS")
+        } catch (noneOfThatIdHoldsTheFocus: ProcessFailure) {
+            setText(text, anyOfThatId)
+        }
+    }
+
+    private fun setText(text: String, field: String) {
         val argv = androidCommand("input") + listOf("text", "--match", "first", text, field)
         idleWaitRefusedSinceLastGesture = false
         onCommand(argv)
@@ -168,7 +177,8 @@ class AdbDevice(
         const val NO_IDLE_FLAG = "--no-idle"
         const val IDLE_WAIT_REFUSED_STDERR = "Could not obtain idle state"
         const val LAYOUT_SERVER_HOLDING_UI_AUTOMATION = "com.android.cli.interact.instrumentation"
-        const val FOCUSED_FIELD = "focused=true,class=EditText"
+        const val HOLDS_THE_FOCUS = "focused=true"
+        const val FOCUSED_FIELD = "$HOLDS_THE_FOCUS,class=/(EditText|CompleteTextView)$/"
         const val KEYBOARD_IS_UP = "mInputShown=true"
         const val OPTIONAL_PACKAGE_PREFIX = "(?:[A-Za-z0-9_.]+:id\\/)?"
     }

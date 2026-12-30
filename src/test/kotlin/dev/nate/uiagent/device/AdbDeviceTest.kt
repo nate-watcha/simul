@@ -72,7 +72,7 @@ class AdbDeviceTest {
             listOf(
                 listOf("android", "layout", "--device", "emulator-5556", "--no-idle"),
                 listOf("adb", "-s", "emulator-5556", "shell", "input", "tap", "5", "5"),
-                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", "focused=true,class=EditText"),
+                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", focusedField),
             ),
             calls,
         )
@@ -87,17 +87,45 @@ class AdbDeviceTest {
         assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardIsUp())
     }
 
+    private val focusedField = "focused=true,class=/(EditText|CompleteTextView)$/"
+    private val anySearchInput = "id=/^(?:[A-Za-z0-9_.]+:id\\/)?search_input$/"
+
     @Test
-    fun `inputText is android input text aimed at the field's resource-id with or without its package, or at the focused field`() {
+    fun `text goes into the element of the field's id that holds the focus - the field was just tapped, and another element may share its id`() {
         val device = adbDevice { "" }
         device.inputText("타짜", "search_input")
-        device.inputText("타짜", null)
+        assertEquals(listOf(listOf("android", "input", "text", "--match", "first", "타짜", "$anySearchInput,focused=true")), calls)
+    }
+
+    @Test
+    fun `when none of that id holds the focus the text goes to the first of that id, and its refusal is the one that is told`() {
+        val noneFocused = adbDevice { argv -> if (argv.last().endsWith("focused=true")) throw failure(argv, "No matching elements") else "" }
+        noneFocused.inputText("타짜", "search_input")
         assertEquals(
             listOf(
-                listOf("android", "input", "text", "--match", "first", "타짜", "id=/^(?:[A-Za-z0-9_.]+:id\\/)?search_input$/"),
-                listOf("android", "input", "text", "--match", "first", "타짜", "focused=true,class=EditText"),
+                listOf("android", "input", "text", "--match", "first", "타짜", "$anySearchInput,focused=true"),
+                listOf("android", "input", "text", "--match", "first", "타짜", anySearchInput),
             ),
             calls,
+        )
+
+        val refusedBothWays = adbDevice { argv ->
+            throw failure(argv, if (argv.last().endsWith("focused=true")) "No matching elements" else "Target element is not editable:")
+        }
+        val refusal = kotlin.test.assertFailsWith<ProcessFailure> { refusedBothWays.inputText("타짜", "search_input") }
+        assertEquals("Target element is not editable:", refusal.stderr)
+    }
+
+    @Test
+    fun `a field without an id is the focused field of a class that takes text, an AutoCompleteTextView too`() {
+        val device = adbDevice { "" }
+        device.inputText("타짜", null)
+        assertEquals(listOf(listOf("android", "input", "text", "--match", "first", "타짜", focusedField)), calls)
+        val takesText = Regex(focusedField.substringAfter("class=/").removeSuffix("/"))
+        assertEquals(
+            listOf(true, true, true, false, false),
+            listOf("android.widget.EditText", "android.widget.AutoCompleteTextView", "android.widget.MultiAutoCompleteTextView",
+                "android.view.View", "android.widget.TextView").map { takesText.containsMatchIn(it) },
         )
     }
 
