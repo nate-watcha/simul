@@ -8,31 +8,32 @@ import kotlin.test.assertNull
 
 class DisplayTest {
 
-    @Test
-    fun `size classes resolve to canonical profiles inside the target-app dp ranges`() {
-        val small = assertNotNull(DisplayProfile.fromConfig("small", null, null))
-        assertEquals(DisplayProfile(720, 1280, 320), small)
-        assertEquals(360, small.dpWidth)
-        assertEquals("720x1280@320", small.toString())
-
-        val medium = assertNotNull(DisplayProfile.fromConfig("medium", null, null)).dpWidth
-        assertEquals(true, medium in 600..799, "medium=$medium")
-        val large = assertNotNull(DisplayProfile.fromConfig("large", null, null)).dpWidth
-        assertEquals(true, large >= 800, "large=$large")
-    }
+    private fun display(vararg entries: Pair<String, Any>) = DisplayProfile.fromConfig(mapOf(*entries), "config.yaml")
 
     @Test
-    fun `explicit fields override the size class base`() {
-        assertEquals(DisplayProfile(720, 1280, 160), DisplayProfile.fromConfig("small", null, "160"))
+    fun `the size and density written in the config are the profile`() {
+        val written = assertNotNull(display("size" to "720x1280", "density" to "320"))
+        assertEquals(DisplayProfile(720, 1280, 320), written)
+        assertEquals(360, written.dpWidth)
+        assertEquals("720x1280@320", written.toString())
+        assertEquals(DisplayProfile(1600, 2560, 240), display("size" to "1600 x 2560", "density" to "240"))
     }
 
     @Test
     fun `absent block resolves to null, malformed blocks fail loudly`() {
-        assertNull(DisplayProfile.fromConfig(null, null, null))
-        assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig("phone", null, null) }
-        assertFailsWith<IllegalArgumentException>("density missing") { DisplayProfile.fromConfig(null, "720x1280", null) }
-        assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig(null, "wide", "320") }
-        assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig(null, "720x1280", "-1") }
+        assertNull(DisplayProfile.fromConfig(null, "config.yaml"))
+        assertFailsWith<IllegalArgumentException> { DisplayProfile.fromConfig("720x1280@320", "config.yaml") }
+        assertFailsWith<IllegalArgumentException>("density missing") { display("size" to "720x1280") }
+        assertFailsWith<IllegalArgumentException>("size missing") { display("density" to "320") }
+        assertFailsWith<IllegalArgumentException> { display("size" to "wide", "density" to "320") }
+        assertFailsWith<IllegalArgumentException> { display("size" to "720x1280", "density" to "-1") }
+    }
+
+    @Test
+    fun `a key the display block does not have is named, with the two it has`() {
+        val refusal = assertFailsWith<IllegalArgumentException> { display("sizeClass" to "small") }
+        val said = assertNotNull(refusal.message)
+        assertEquals(true, "sizeClass" in said && "`size`" in said && "`density`" in said, said)
     }
 
     @Test
