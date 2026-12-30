@@ -78,13 +78,40 @@ class AdbDeviceTest {
         )
     }
 
+    private val askedTheInputMethod = listOf("adb", "shell", "dumpsys", "input_method")
+    private val askedTheWindows = listOf("adb", "shell", "dumpsys", "window", "displays")
+    private val shown = "  mShowRequested=true mInputShown=true mInFullscreenMode=false"
+    private val navigationBar = "      InsetsSource id=e0640001 type=navigationBars frame=[0,1232][720,1280] visible=true flags=SUPPRESS_SCRIM sideHint=BOTTOM"
+    private fun windowsWithTheKeyboardAt(frame: String) =
+        "$navigationBar\n      InsetsSource id=3 type=ime frame=$frame visible=true flags= sideHint=BOTTOM boundingRects=null"
+
+    private fun deviceSaying(inputMethod: String, windows: String) =
+        adbDevice { argv -> if (argv == askedTheInputMethod) inputMethod else windows }
+
     @Test
-    fun `the keyboard is up when the input method says it is shown, and down when it says otherwise or cannot be asked`() {
-        val asked = listOf("adb", "shell", "dumpsys", "input_method")
-        assertEquals(true, adbDevice { "  mShowRequested=true mInputShown=true mInFullscreenMode=false" }.keyboardIsUp())
-        assertEquals(listOf(asked), calls)
-        assertEquals(false, adbDevice { "  mInputShown=false" }.keyboardIsUp())
-        assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardIsUp())
+    fun `a keyboard that is shown and reaches above the navigation bar takes room from the app`() {
+        assertEquals(true, deviceSaying(shown, windowsWithTheKeyboardAt("[0,682][720,1280]")).keyboardTakesRoomFromTheApp())
+        assertEquals(listOf(askedTheInputMethod, askedTheWindows), calls)
+    }
+
+    @Test
+    fun `a keyboard that floats holds only the navigation bar's place and takes no room - back would go to the app`() {
+        assertEquals(false, deviceSaying(shown, windowsWithTheKeyboardAt("[0,1232][720,1280]")).keyboardTakesRoomFromTheApp())
+    }
+
+    @Test
+    fun `a keyboard that is not shown takes no room, and the windows are not asked`() {
+        assertEquals(false, deviceSaying("  mInputShown=false", windowsWithTheKeyboardAt("[0,682][720,1280]")).keyboardTakesRoomFromTheApp())
+        assertEquals(listOf(askedTheInputMethod), calls)
+        assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardTakesRoomFromTheApp())
+    }
+
+    @Test
+    fun `where the windows do not say where the keyboard is, a shown keyboard counts as taking room`() {
+        assertEquals(true, deviceSaying(shown, "WINDOW MANAGER DISPLAY CONTENTS").keyboardTakesRoomFromTheApp())
+        assertEquals(true, deviceSaying(shown, navigationBar).keyboardTakesRoomFromTheApp())
+        val windowsCannotBeAsked = adbDevice { argv -> if (argv == askedTheInputMethod) shown else throw failure(argv, "device offline") }
+        assertEquals(true, windowsCannotBeAsked.keyboardTakesRoomFromTheApp())
     }
 
     private val focusedField = "focused=true,class=/(EditText|CompleteTextView)$/"

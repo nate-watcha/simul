@@ -155,7 +155,7 @@ class DeviceController(
     }
 
     private fun putTheKeyboardDown() {
-        if (device.keyboardIsUp()) gesture { device.keyBack() }
+        if (device.keyboardTakesRoomFromTheApp()) gesture { device.keyBack() }
     }
 
     fun scroll(scrollable: String, direction: String): String =

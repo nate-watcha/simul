@@ -42,7 +42,7 @@ internal class FakeDevice(vararg initial: LogicalLayout) : Device {
     override fun inputText(text: String, resourceId: String?) { gestures += "text $text" + (resourceId?.let { " into $it" } ?: "") }
     override fun keyBack() { gestures += "back" }
     var keyboardUp = false
-    override fun keyboardIsUp(): Boolean = keyboardUp
+    override fun keyboardTakesRoomFromTheApp(): Boolean = keyboardUp
     val sleeps = mutableListOf<Long>()
     override fun sleep(ms: Long) { sleeps += ms }
     override fun releaseAutomation() { gestures += "release" }
