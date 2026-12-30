@@ -16,7 +16,7 @@ class InitCommandTest {
 
         val config = File(dir, ".simul/config.yaml").readText()
         assertTrue("app: com.example.app" in config, config)
-        assertTrue("sizeClass: small" in config)
+        assertTrue("size: 720x1280" in config && "density: 320" in config, config)
         assertTrue(!File(dir, ".simul/scenarios").exists(), "scenarios are not kept under .simul/")
 
         val setup = File(dir, ".claude/skills/simul-scenarios/references/setup.md").readText()

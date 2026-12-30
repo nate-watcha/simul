@@ -183,7 +183,7 @@ class DevicePoolTest {
     private fun project(): SimulProject {
         val root = tempDir()
         File(root, ".simul/config.yaml").apply { parentFile.mkdirs() }.writeText(
-            "app: com.example.app\nllm:\n  url: http://localhost:8080\ndisplay:\n  sizeClass: small\n"
+            "app: com.example.app\nllm:\n  url: http://localhost:8080\ndisplay:\n  size: 720x1280\n  density: 320\n"
         )
         for (name in listOf("홈/a", "홈/b", "검색/c")) {
             File(root, "app/src/simulTest/$name.md").apply { parentFile.mkdirs() }

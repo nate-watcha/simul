@@ -88,7 +88,8 @@ class TvTreeTest {
             context: |
               A video app.
             display:
-              sizeClass: small
+              size: 720x1280
+              density: 320
             device:
               locale: en-US
             tv:

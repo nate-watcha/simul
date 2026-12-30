@@ -8,28 +8,23 @@ data class DisplayProfile(val width: Int, val height: Int, val density: Int) {
     companion object {
         private const val DP_BASELINE_DENSITY = 160
 
-        private val SIZE_CLASSES = mapOf(
-            "small" to DisplayProfile(720, 1280, 320),
-            "medium" to DisplayProfile(1280, 1920, 320),
-            "large" to DisplayProfile(1600, 2560, 240),
-        )
+        private val KEYS = setOf("size", "density")
+        private const val SHAPE = "`size` and `density`, as in `size: 720x1280` and `density: 320`"
 
-        fun fromConfig(sizeClass: String?, size: String?, density: String?): DisplayProfile? {
-            if (sizeClass == null && size == null && density == null) return null
-            val base = sizeClass?.let {
-                requireNotNull(SIZE_CLASSES[it.lowercase().trim()]) {
-                    "config display.sizeClass '$it' unknown (use ${SIZE_CLASSES.keys.joinToString("|")})"
-                }
+        fun fromConfig(displayBlock: Any?, where: String): DisplayProfile? {
+            if (displayBlock == null) return null
+            val display = displayBlock as? Map<*, *>
+                ?: throw IllegalArgumentException("$where: `display:` must be a block with $SHAPE")
+            val unknown = display.keys.map { it.toString() } - KEYS
+            require(unknown.isEmpty()) { "$where: unknown key(s) under display: $unknown (only $SHAPE)" }
+            val size = display["size"]
+            val density = display["density"]
+            require(size != null && density != null) {
+                "$where: display needs both $SHAPE (got size=$size density=$density)"
             }
-            val explicitSize = size?.let { requireNotNull(parseSize(it)) { "config display.size '$it' is not WxH" } }
-            val explicitDensity = density?.let {
-                requireNotNull(parseDensity(it)) { "config display.density '$it' is not a positive integer" }
-            }
-            val width = explicitSize?.first ?: base?.width
-            val height = explicitSize?.second ?: base?.height
-            val dpi = explicitDensity ?: base?.density
-            require(width != null && height != null && dpi != null) {
-                "config display needs sizeClass, or both size and density (got size=$size density=$density)"
+            val (width, height) = requireNotNull(parseSize(size.toString())) { "$where: display.size '$size' is not WxH" }
+            val dpi = requireNotNull(parseDensity(density.toString())) {
+                "$where: display.density '$density' is not a positive integer"
             }
             return DisplayProfile(width, height, dpi)
         }

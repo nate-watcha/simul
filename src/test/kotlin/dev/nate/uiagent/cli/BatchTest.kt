@@ -17,7 +17,8 @@ class BatchTest {
             llm:
               url: http://localhost:8080
             display:
-              sizeClass: small
+              size: 720x1280
+              density: 320
             device:
               settings:
                 secure.autofill_service: null

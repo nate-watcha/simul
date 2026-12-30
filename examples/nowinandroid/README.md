@@ -67,7 +67,7 @@ in one `app/src/simulTest/`; in the app's own repository each screen would be in
 
    `config.yaml` points at `http://localhost:8080`; change `llm.url` and `llm.model` there to use another endpoint.
 
-The traces were recorded on a 720×1280 emulator (API 35). `display: sizeClass: small` in `config.yaml` forces that
+The traces were recorded on a 720×1280 emulator (API 35). `display:` in `config.yaml` (`size: 720x1280`, `density: 320`) forces that
 size for the run on any emulator and restores it afterwards.
 
 ## What to look at
