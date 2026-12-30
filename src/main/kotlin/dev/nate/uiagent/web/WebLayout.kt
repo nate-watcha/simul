@@ -68,7 +68,10 @@ object WebLayout {
           // inside one) is a click host. Page-sized wrappers are skipped: a pointer cursor set on
           // the body would otherwise turn every top-level container into a "button".
           const hosts = new Set();
+          // Inside a frame or a shadow root this script reads nothing.
+          const unread = [];
           for (const e of document.querySelectorAll('body *')) {
+            if ((e.tagName === 'IFRAME' || e.shadowRoot) && vis(e)) unread.push(rectOf(e));
             if (e.closest(SEL)) continue;
             if (getComputedStyle(e).cursor !== 'pointer') continue;
             const p = e.parentElement;
@@ -117,7 +120,7 @@ object WebLayout {
           const se = document.scrollingElement || document.documentElement;
           return JSON.stringify({ iw: innerWidth, ih: innerHeight, sy: Math.round(scrollY),
                                   sh: se ? se.scrollHeight : 0,
-                                  rs: document.readyState, els: els.concat(texts) });
+                                  rs: document.readyState, els: els.concat(texts), unread });
         })()
     """.trimIndent()
 
@@ -143,6 +146,7 @@ object WebLayout {
         val innerHeight: Int = 0,
         val scrollY: Int = 0,
         val scrollHeight: Int = 0,
+        val placesTheScriptCannotRead: List<WebRect> = emptyList(),
     )
 
     fun scrollHint(page: WebPage): String? {
@@ -174,6 +178,7 @@ object WebLayout {
             innerHeight = page.int("ih") ?: 0,
             scrollY = page.int("sy") ?: 0,
             scrollHeight = page.int("sh") ?: 0,
+            placesTheScriptCannotRead = (page["unread"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::parseRect) } ?: emptyList(),
         )
     }
 
@@ -201,17 +206,25 @@ object WebLayout {
         return WebRect(side("x") ?: return null, side("y") ?: return null, side("width") ?: return null, side("height") ?: return null)
     }
 
-    fun toLogicalElements(page: WebPage, webviewRect: Bounds): List<LogicalElement> {
+    fun placesTheScriptCannotRead(page: WebPage, webviewRect: Bounds): List<Bounds> {
         if (page.innerWidth <= 0) return emptyList()
+        return page.placesTheScriptCannotRead.map { onScreen(it, page, webviewRect) }
+    }
+
+    private fun onScreen(css: WebRect, page: WebPage, webviewRect: Bounds): Bounds {
         val physicalPxPerCssPx = webviewRect.width.toDouble() / page.innerWidth
-        fun onScreen(css: WebRect) = Bounds(
+        return Bounds(
             webviewRect.x0 + (css.x * physicalPxPerCssPx).roundToInt(),
             webviewRect.y0 + (css.y * physicalPxPerCssPx).roundToInt(),
             webviewRect.x0 + ((css.x + css.width) * physicalPxPerCssPx).roundToInt(),
             webviewRect.y0 + ((css.y + css.height) * physicalPxPerCssPx).roundToInt(),
         )
+    }
+
+    fun toLogicalElements(page: WebPage, webviewRect: Bounds): List<LogicalElement> {
+        if (page.innerWidth <= 0) return emptyList()
         return page.elements.filter { !it.coveredByAnother }.map { element ->
-            val bounds = onScreen(element.rect)
+            val bounds = onScreen(element.rect, page, webviewRect)
             LogicalElement(
                 id = ID_ASSIGNED_AT_MERGE,
                 label = element.label,
