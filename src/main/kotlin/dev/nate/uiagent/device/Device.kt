@@ -1,5 +1,6 @@
 package dev.nate.uiagent.device
 
+import dev.nate.uiagent.Bounds
 import dev.nate.uiagent.LayoutAdapter
 import dev.nate.uiagent.LogicalLayout
 import dev.nate.uiagent.ProcessFailure
@@ -20,7 +21,7 @@ interface Device {
     fun keyBack()
     fun sleep(ms: Long)
 
-    fun keyboardIsUp(): Boolean = false
+    fun keyboardTakesRoomFromTheApp(): Boolean = false
 
     val isTv: Boolean get() = false
 
@@ -119,10 +120,27 @@ class AdbDevice(
 
     override fun keyBack() = input("keyevent", "KEYCODE_BACK")
 
-    override fun keyboardIsUp(): Boolean {
-        val argv = adbCommand(adbBin, serial, "shell", "dumpsys", "input_method")
+    override fun keyboardTakesRoomFromTheApp(): Boolean {
+        val keyboardIsShown = dumpsys("input_method")?.contains(KEYBOARD_IS_SHOWN) == true
+        return keyboardIsShown && !keyboardFloatsOverTheApp()
+    }
+
+    private fun keyboardFloatsOverTheApp(): Boolean {
+        val windows = dumpsys("window", "displays") ?: return false
+        val keyboard = insetsFrame("ime", windows) ?: return false
+        val navigationBar = insetsFrame("navigationBars", windows) ?: return false
+        return keyboard.x0 >= navigationBar.x0 && keyboard.y0 >= navigationBar.y0 &&
+            keyboard.x1 <= navigationBar.x1 && keyboard.y1 <= navigationBar.y1
+    }
+
+    private fun insetsFrame(type: String, windows: String): Bounds? =
+        Regex("InsetsSource id=\\S+ type=$type frame=\\[(-?\\d+),(-?\\d+)]\\[(-?\\d+),(-?\\d+)]").find(windows)
+            ?.destructured?.let { (x0, y0, x1, y1) -> Bounds(x0.toInt(), y0.toInt(), x1.toInt(), y1.toInt()) }
+
+    private fun dumpsys(vararg service: String): String? {
+        val argv = adbCommand(adbBin, serial, "shell", "dumpsys", *service)
         onCommand(argv)
-        return runCatching { KEYBOARD_IS_UP in run(argv) }.getOrDefault(false)
+        return runCatching { run(argv) }.getOrNull()
     }
 
     override val isTv: Boolean by lazy {
@@ -179,7 +197,7 @@ class AdbDevice(
         const val LAYOUT_SERVER_HOLDING_UI_AUTOMATION = "com.android.cli.interact.instrumentation"
         const val HOLDS_THE_FOCUS = "focused=true"
         const val FOCUSED_FIELD = "$HOLDS_THE_FOCUS,class=/(EditText|CompleteTextView)$/"
-        const val KEYBOARD_IS_UP = "mInputShown=true"
+        const val KEYBOARD_IS_SHOWN = "mInputShown=true"
         const val OPTIONAL_PACKAGE_PREFIX = "(?:[A-Za-z0-9_.]+:id\\/)?"
     }
 }
