@@ -8,13 +8,13 @@ differ every run. Read it before writing or changing a scenario.
 Actions (one step = one action):
 
 - Tap — `Tap the Library tab`, `Tap Save`. A control is called what a person calls it, without quotes.
-- Type — `Type "Dune" into the "Search" field`. The value goes in whole (accessibility set-text, not through the keyboard). A keyboard the field brought up is put down afterwards, so what the next step sees does not depend on the device's keyboard.
-- Scroll — `Scroll down to find "Settings"`. If it is already visible there is no search: it is only brought to the middle of the screen.
+- Type — `Type "Dune" into the Search field`. The value goes in whole (accessibility set-text, not through the keyboard). A keyboard the field brought up is put down afterwards, so what the next step sees does not depend on the device's keyboard.
+- Scroll — `Scroll down to find Settings`. If it is already visible there is no search: it is only brought to the middle of the screen.
 - Back — `Go back`
 
 Checks (they look at the current screen only and operate nothing):
 
-- Label, state — `Verify the "Library" tab is selected`, `Verify the "Redeemed coupons" list is visible`
+- Label, state — `Verify the Library tab is selected`, `Verify the Redeemed coupons list is visible`
 - What was just tapped — `Verify the name of the friend just tapped is shown on the profile that opened`. The model knows what the steps
   before did. A replay compares the two only where the same words are read on both sides
   ([replay.md](replay.md), "trace: what a replay looks at").
@@ -162,24 +162,26 @@ and someone who does not know that screen's code has to know what is done from t
 The model finds a control by its name the way a person does, so a tap needs no quotes, and they make the sentence one nobody would
 write: a button that reads "Show 12 results" would have to be `Tap "results"`, the part of its label that stays.
 
-**Quotes are for text the step means exactly**: the value typed, the text a check looks for, the text a scroll looks for, an item told from
-the others only by its text (`Tap "simul comment"`). What is in quotes is written exactly as it shows on screen, and is matched against an
-element's `text`, `contentDesc` and `resourceId` alike.
+**Text the step means exactly is written as it shows on screen**: the text a check looks for, the text a scroll looks for. A replay holds
+the step by the element that reads those words ([replay.md](replay.md), "trace: what a replay looks at"). Quotes are for where the sentence
+does not say where the text ends: the value typed (`Type "Dune" into the Search field`), an item told from the others only by its text
+(`Tap "simul comment"`), a part of a label (5 below). Anywhere else they change nothing.
 
 1. **One step = one action.** "Search and tap the first result" is two steps. A sentence is self-contained, readable without the steps around
    it.
-2. **Unambiguous.** Not "choose the one near the close button" but `Tap Close`. Not "type it" but `Type "Dune" into the "Search" field`. The
+2. **Unambiguous.** Not "choose the one near the close button" but `Tap Close`. Not "type it" but `Type "Dune" into the Search field`. The
    model does only what is written and does not tap a similar element instead.
 3. **Do not guess labels.** Whether a string in the code appears on screen as it is is not known until checked. When unsure, put the device on
    that screen and run `simul --dump-layout --no-trace`. It prints the layout the model sees (labels, `resourceId`, states), and the strings
-   there are what a control is called and what can go in quotes. An element with no text (an icon button) cannot be pointed at. Do not
+   there are what a control is called and what a check can say. An element with no text (an icon button) cannot be pointed at. Do not
    work round it by a neighbour or a position: give that element a contentDescription in the app and go on. Write what a screen reader
    should say (`"Change profile photo"`), and when everything is done report together which element got what.
 4. **A control's name is the one people read.** The text shown on screen, and failing that the contentDescription. A resourceId (testTag)
    grounds well but only developers read it: not `Tap my_tab_likes` but `Tap the Likes tab`.
-5. **Only fixed things are quoted.** Content titles, banner copy and count badges go in no quotes, of a target or of a check: what a
-   check has to say about them is said without quotes (`the name of the friend just tapped`). If only part of
-   a label a check looks for is fixed, quote that part only (partial match): `Verify "'s collections" is visible`. A cell of a list is named
+5. **Only fixed text is written out.** Content titles, banner copy and count badges are not written into a step, of a target or of a
+   check: what a check has to say about them is said as what they are (`the name of the friend just tapped`). If only part of
+   a label a check looks for is fixed, quote that part (partial match): `Verify "'s collections" is visible`. A label written out without
+   quotes is held whole. A cell of a list is named
    by its order: `Tap the first collection card`. A replay finds it again not by the text in the cell but by which one it is among the cells
    with the same id. If the cells have no id, give every cell of that list the same testTag in the app.
 6. **Several elements with the same label are ambiguous**: the model is left to pick one, and a replay that cannot tell them apart
@@ -214,7 +216,7 @@ That the coupon screen opened at step 1 is on the way and is not checked. Step 4
 written as a check step when that move is the point of the scenario ("tapping the find-friends icon goes to the find-friends screen"), and is
 not when it is only on the way.
 
-A check is written **as what is to be checked**. When the result has no text to quote, do not look for text that changes beside it and check
+A check is written **as what is to be checked**. When the result has no text of its own, do not look for text that changes beside it and check
 that instead.
 
 ```markdown
@@ -224,8 +226,8 @@ Tapping the view switch shows the titles as a list.
 2. Verify the titles are shown as a list
 ```
 
-Do not write `2. Verify "View as grid" is visible`. It passes when only the button's text changed and the list stayed as it was, and the
-report says so without ever having seen the list change. A replay tells a check without quotes too, by what the model pointed at on the
+Do not write `2. Verify View as grid is visible`. It passes when only the button's text changed and the list stayed as it was, and the
+report says so without ever having seen the list change. A replay tells a check that names no text too, by what the model pointed at on the
 screen for it. A scenario written round it that way is not one to copy: when it has to be changed, write it straight. Do not rewrite the
 description to fit what can be checked either (`Tapping it changes the button text to "View as grid"`).
 
@@ -238,14 +240,14 @@ Tapping a friend opens that friend's profile.
 2. Verify the name of the friend just tapped is shown on the profile that opened
 ```
 
-Do not write `2. Verify "Followers" is visible`. Every profile has it, so it passes when another person's profile opened.
+Do not write `2. Verify Followers is visible`. Every profile has it, so it passes when another person's profile opened.
 
 - Starts with `Verify …` (or ends with the Korean `… 확인한다`): that is how the report marks a check, and the model takes it as one
-  from the sentence. Steps may otherwise be written in any language, with labels quoted as they appear on screen. It is an assert about
+  from the sentence. Steps may otherwise be written in any language, with labels written as they appear on screen. It is an assert about
   the current screen. The model neither taps nor scrolls and judges from the layout as it is now. What is not on the screen now is not
   there.
-- If the result has fixed text, quote it: `Verify "WELCOME" is visible in the "Redeemed coupons" list`. If it has none, write it without
-  quotes. If a replay cannot tell the two states apart (`simul --dump-layout` shows the same ids), do not find text to put in: give that place
+- If the result has fixed text, write it as it shows: `Verify WELCOME is visible in the Redeemed coupons list`. If it has none, say what
+  it is. If a replay cannot tell the two states apart (`simul --dump-layout` shows the same ids), do not find text to put in: give that place
   in the app a testTag that differs by state.
 - Do not put an arrival check at the start of a scenario. Whether the deeplink opened that screen and whether the account is the right one are
   not judged. If it did not arrive, the first step is FAILED anyway. The first step starts with what the scenario is there to show.

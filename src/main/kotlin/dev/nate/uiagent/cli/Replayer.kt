@@ -59,13 +59,14 @@ class Replayer(
     }
 
     private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>, screenBeforeItActed: List<LogicalElement>?): String? {
-        val thereNow = whereToLook(pointed.item, screen)?.filter { it.matchesExact(pointed.ref) }.orEmpty()
+        val thereNow = whereToLook(pointed.item, screen)?.filter(pointed::isNamedBy).orEmpty()
         val heldSomethingWhenRecorded = pointed.inside > 0
         val readsAsBeforeTheStep =
             pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
         val readsSomethingElseThanWasTapped = whatWasTappedReads(pointed)?.let { tapped -> thereNow.none { it.words.any(tapped::contains) } } == true
+        val readsOtherWords = pointed.reads?.let { words -> thereNow.none { readsIt(it, screen, words) } } == true
         return when {
-            thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped -> pointed.heldAs
+            thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped || readsOtherWords -> pointed.heldAs
             heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
             else -> null
         }

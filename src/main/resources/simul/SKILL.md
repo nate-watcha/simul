@@ -25,7 +25,7 @@ places.
   FAILED. When one step is FAILED, every step after it is SKIPPED. A check that asks what the screen does not say is UNVERIFIABLE,
   neither of the two: the scenario goes on, and that check checked nothing.
 - **Trace.** A recording that passes to the end is kept as a trace. For every step it holds the action the model took and **the step's
-  evidence**: what the model pointed at on the screen the step passed on, and the quotes of the step sentence. It is kept for the md: committed with it, or, where `config.yaml` has `traces:`, kept by the repository's own command after the recording.
+  evidence**: what the model pointed at on the screen the step passed on, with the words of it that the step sentence says. It is kept for the md: committed with it, or, where `config.yaml` has `traces:`, kept by the repository's own command after the recording.
 - **Replay.** What runs every day is the replay. It repeats the actions without the model and looks only at whether the evidence is on
   screen when each step ends.
 - **Report.** Each screen has a page where its scenarios read as lines of spec, with the video beside the steps. Whoever reads it does not
@@ -114,9 +114,9 @@ each with its reason in a line and the choices to pick from. When no row applies
   pass. The same of the replay: read what each step is held by, and tag the app where it is poor
   ([replay.md](references/replay.md), "Running it").
 - For every check: **had what the description says not happened, would this check still pass?** Text beside it picked to have something to
-  quote, something that was on the screen before the tap, and the first screen come back to after going away all pass. A label the
+  name, something that was on the screen before the tap, and the first screen come back to after going away all pass. A label the
   previous screen had too is no evidence of arrival: use what only the screen arrived at has.
-- The last step closes by checking the result the description names: in quotes where its text is fixed, as what it is where it is not.
+- The last step closes by checking the result the description names: by its text where that is fixed, as what it is where it is not.
 - Screen, behaviour and state do not overlap with an existing scenario. If the steps that get to the screen are repeated in every scenario,
   move them to `_entry.md`.
 - Cover the steps and read only `name`, the description, and the section titles and descriptions in turn. Someone who does not know the

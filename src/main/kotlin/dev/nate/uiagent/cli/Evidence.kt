@@ -6,12 +6,20 @@ import dev.nate.uiagent.device.computeDiff
 import dev.nate.uiagent.device.diffKey
 
 private const val MAX_SCREEN_LABELS = 30
-private const val MAX_QUOTED_EVIDENCE = 3
 private const val MAX_NEW_ID_EVIDENCE = 3
 private const val MAX_STATE_EVIDENCE = 2
 
 private val STABLE_STATES = setOf("selected", "checked")
 private const val TURNED_OFF_PREFIX = "≠"
+
+internal fun readsIt(element: LogicalElement, screen: List<LogicalElement>, words: String): Boolean =
+    (listOf(element) + descendantsOf(element, screen)).any { it.matchesLoose(words) }
+
+internal fun wordsOfItTheStepSays(stepText: String, element: LogicalElement): String? {
+    val label = element.label?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (stepText.contains(label, ignoreCase = true)) return label
+    return quotedLabels(stepText).firstOrNull { label.contains(it, ignoreCase = true) }
+}
 
 private val quotedRegex = Regex("[\"“‘']([^\"“”‘’']+)[\"”’']")
 private val negationRegex = Regex("""\bnot\b|\bno longer\b|n't\b""", RegexOption.IGNORE_CASE)
@@ -40,8 +48,6 @@ fun isNegated(text: String): Boolean = negationRegex.containsMatchIn(text)
 data class Evidence(
     val appeared: List<String>,
     val states: List<StateEvidence>,
-    val quoted: List<String> = emptyList(),
-    val quotedStates: List<StateEvidence> = emptyList(),
     val turnedOff: List<StateEvidence> = emptyList(),
 )
 
@@ -83,32 +89,20 @@ internal fun whyItDoesNotSayWhich(evidence: StateEvidence, screen: List<LogicalE
 
 private fun sharing(resourceId: String, screen: List<LogicalElement>): List<LogicalElement> = screen.filter { it.resourceId == resourceId }
 
-private fun LogicalElement.isNamed(quoted: String): Boolean =
-    label?.equals(quoted, ignoreCase = true) == true || resourceId?.equals(quoted, ignoreCase = true) == true
-
 fun extractEvidence(
-    stepText: String,
     before: List<LogicalElement>,
     after: List<LogicalElement>,
     volatileKeys: Set<String>,
     scrolled: Boolean = false,
-    turnedOffByLastAction: List<StateEvidence> = emptyList(),
 ): Evidence {
-    val quotedOnScreen = quotedLabels(stepText).filter { labelPresent(after, it) }
     val volatileRefs = volatileRefsOn(before + after, volatileKeys)
 
     val gained = stableStatesOn(after) - stableStatesOn(before)
-    val quotedStates = quotedOnScreen.flatMap { quoted -> after.filter { it.isNamed(quoted) }.flatMap { stableStatesOf(it, after) } }
     val turnedOff = if (scrolled) emptyList() else (stableStatesOn(before) - stableStatesOn(after))
         .filter { lost -> gained.none { it.state == lost.state } }
         .map { it.copy(on = false) }
         .filter { statePresent(after, it) }
-    val quotedStillOff = turnedOffByLastAction.filter { off ->
-        statePresent(after, off) && quotedOnScreen.any { quoted ->
-            after.any { it.isNamed(quoted) && (it.resourceId ?: it.label) == off.ref }
-        }
-    }
-    val states = (gained + quotedStates + turnedOff + quotedStillOff)
+    val states = (gained + turnedOff)
         .distinct()
         .filterNot { it.ref in volatileRefs }
         .take(MAX_STATE_EVIDENCE)
@@ -117,12 +111,9 @@ fun extractEvidence(
         .mapNotNull { it.resourceId }
         .distinct()
         .take(MAX_NEW_ID_EVIDENCE)
-    val quoted = quotedOnScreen.take(MAX_QUOTED_EVIDENCE)
     return Evidence(
-        appeared = (quoted + newIds).distinct(),
+        appeared = newIds,
         states = states,
-        quoted = quoted,
-        quotedStates = (quotedStates + quotedStillOff).distinct().filterNot { it.ref in volatileRefs }.take(MAX_STATE_EVIDENCE),
         turnedOff = turnedOff.filterNot { it.ref in volatileRefs },
     )
 }
@@ -131,6 +122,31 @@ internal fun volatileRefsOn(screen: List<LogicalElement>, volatileKeys: Set<Stri
     volatileKeys + screen.filter { diffKey(it) in volatileKeys }.flatMap { listOfNotNull(it.resourceId, it.label) }
 
 internal fun replayEvidenceOf(
+    pointed: LogicalElement,
+    screen: List<LogicalElement>,
+    screenBefore: List<LogicalElement>,
+    turnedOff: List<StateEvidence>,
+    tapped: WhatWasTapped? = null,
+    stepText: String? = null,
+): List<PointedElement> {
+    val byWhatItIs = evidenceOfWhatItIs(pointed, screen, screenBefore, turnedOff, tapped)
+    val words = stepText?.let { wordsOfItTheStepSays(it, pointed) } ?: return byWhatItIs
+    val wordsArePartOfItsLabel = !pointed.label.equals(words, ignoreCase = true)
+    val severalShareItsId = pointed.resourceId?.let { id -> screen.count { it.resourceId == id } > 1 } == true
+    fun byTheWords(evidence: PointedElement) =
+        evidence.copy(ref = words, item = itemHolding(pointed, words, screen), partOfItsLabel = wordsArePartOfItsLabel)
+    return byWhatItIs.map {
+        when {
+            it.ref.equals(words, ignoreCase = true) -> it
+            it.state == null && it.ref == pointed.label -> byTheWords(it)
+            it.state == null -> it.copy(reads = words, readsOfTheTapped = null)
+            severalShareItsId && it.ref == pointed.resourceId -> byTheWords(it)
+            else -> it
+        }
+    }
+}
+
+private fun evidenceOfWhatItIs(
     pointed: LogicalElement,
     screen: List<LogicalElement>,
     screenBefore: List<LogicalElement>,
@@ -174,7 +190,8 @@ internal fun elementsAt(pointed: PointedElement, screen: List<LogicalElement>): 
     whereToLook(pointed.item, screen).orEmpty().filter { it.resourceId == pointed.ref }
 
 internal fun PointedElement.wasThereBefore(before: List<LogicalElement>): Boolean =
-    state == null && !changedByTheStep && readsOfTheTapped == null && whereToLook(item, before).orEmpty().any { it.matchesExact(ref) }
+    state == null && !changedByTheStep && readsOfTheTapped == null &&
+        whereToLook(item, before).orEmpty().any { isNamedBy(it) && (reads == null || readsIt(it, before, reads)) }
 
 internal fun notOfTheStep(pointedAt: List<String>): String =
     "not held by ${pointedAt.joinToString(", ")}: on screen before the step and reading the same, so a replay would pass had the step " +
@@ -182,10 +199,10 @@ internal fun notOfTheStep(pointedAt: List<String>): String =
 
 internal fun answerNotOnScreen(named: List<String>): String =
     "the model answered ${named.joinToString(", ") { "`$it`" }}: that names no element on screen, so the step is not held by it. " +
-        "The step keeps its quotes and what else the model named."
+        "The step keeps what else the model named."
 
 internal const val WHAT_HOLDS_IT_WAS_NOT_ANSWERED =
-    "the model gave no answer to what holds the step: the step keeps its quotes alone."
+    "the model gave no answer to what holds the step: the step is held by nothing."
 
 internal fun PointedElement.asStateEvidence(): StateEvidence? =
     state?.let { StateEvidence(ref, it.removePrefix(TURNED_OFF_PREFIX), on = !it.startsWith(TURNED_OFF_PREFIX), item = item) }
