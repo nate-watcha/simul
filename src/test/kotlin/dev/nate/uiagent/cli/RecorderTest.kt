@@ -81,19 +81,6 @@ class RecorderTest {
     }
 
     @Test
-    fun `quoted labels present on screen are the whole evidence`() {
-        val before = listOf(el("구독", id = 0))
-        val after = listOf(
-            el("구독", id = 0),
-            el("그린북", id = 1, center = Point(1, 1)),
-            el("재생하기", id = 2, center = Point(2, 2)),
-            el("공유", id = 3, center = Point(3, 3)),
-        )
-        val evidence = extractEvidence("Verify \"재생하기\" 버튼이 보이는지 확인", before, after, emptySet())
-        assertEquals(listOf("재생하기"), evidence.appeared)
-    }
-
-    @Test
     fun `free-text labels are never harvested — only resourceIds of new nodes`() {
         val before = listOf(el("탭", id = 0))
         val after = listOf(
@@ -103,7 +90,7 @@ class RecorderTest {
             el("쿠폰 등록", resourceId = "couponRegister", id = 3, center = Point(3, 3)),
             el(null, resourceId = "couponList", id = 4, center = Point(4, 4)),
         )
-        val evidence = extractEvidence("Go back", before, after, emptySet())
+        val evidence = extractEvidence(before, after, emptySet())
         assertEquals(listOf("couponRegister", "couponList"), evidence.appeared)
     }
 
@@ -115,7 +102,7 @@ class RecorderTest {
             el("배너A", resourceId = "banner", id = 1, center = Point(1, 1)),
             el("상세", resourceId = "detailHeader", id = 2, center = Point(2, 2)),
         )
-        val evidence = extractEvidence("Tap \"없는라벨\"", before, after, volatileKeys = setOf("배너A|banner"))
+        val evidence = extractEvidence(before, after, volatileKeys = setOf("배너A|banner"))
         assertEquals(listOf("detailHeader"), evidence.appeared)
     }
 
@@ -128,7 +115,7 @@ class RecorderTest {
             el("자막", state = listOf("checked"), id = 2, center = Point(2, 2)),
             el("구독", resourceId = "subscribe", state = listOf("selected"), id = 3, center = Point(3, 3)),
         )
-        val evidence = extractEvidence("Go on", before, after, volatileKeys = setOf("배너A|banner", "자막"))
+        val evidence = extractEvidence(before, after, volatileKeys = setOf("배너A|banner", "자막"))
         assertEquals(listOf(StateEvidence("subscribe", "selected")), evidence.states)
     }
 
@@ -140,8 +127,8 @@ class RecorderTest {
             el("취향분석", resourceId = "taste_analysis_header", id = 1, center = Point(360, 27)),
             el("컬렉션", resourceId = "collections_header", id = 2, center = Point(360, 670)),
         )
-        val evidence = extractEvidence("아래로 스크롤해 \"collections_header\"를 찾는다", before, after, emptySet(), scrolled = true)
-        assertEquals(listOf("collections_header"), evidence.appeared)
+        val evidence = extractEvidence(before, after, emptySet(), scrolled = true)
+        assertEquals(emptyList(), evidence.appeared)
     }
 
     @Test
@@ -154,8 +141,7 @@ class RecorderTest {
             el("구독", id = 0, interactions = listOf("clickable"), state = listOf("selected")),
             el("웹툰", id = 1, center = Point(1, 1)),
         )
-        val evidence = extractEvidence("Tap the \"구독\" tab", before, after, emptySet())
-        assertEquals(listOf("구독"), evidence.appeared)
+        val evidence = extractEvidence(before, after, emptySet())
         assertEquals(listOf(StateEvidence("구독", "selected")), evidence.states)
     }
 
@@ -163,22 +149,15 @@ class RecorderTest {
     fun `transient focused state is not asserted`() {
         val before = listOf(el("검색", id = 0, interactions = listOf("focusable")))
         val after = listOf(el("검색", id = 0, interactions = listOf("focusable"), state = listOf("focused")))
-        val evidence = extractEvidence("Tap \"검색\"", before, after, emptySet())
+        val evidence = extractEvidence(before, after, emptySet())
         assertEquals(emptyList(), evidence.states)
-    }
-
-    @Test
-    fun `a quoted element's current stable state is asserted even without a change`() {
-        val alreadySelected = listOf(el("구독", id = 0, state = listOf("selected")))
-        val evidence = extractEvidence("Tap the \"구독\" tab", alreadySelected, alreadySelected, emptySet())
-        assertEquals(listOf(StateEvidence("구독", "selected")), evidence.states)
     }
 
     @Test
     fun `state evidence is keyed by resourceId when the element has one`() {
         val before = listOf(el("보관함", resourceId = "tab_library", id = 0))
         val after = listOf(el("보관함", resourceId = "tab_library", id = 0, state = listOf("selected")))
-        val evidence = extractEvidence("Tap the \"보관함\" tab", before, after, emptySet())
+        val evidence = extractEvidence(before, after, emptySet())
         assertEquals(listOf(StateEvidence("tab_library", "selected")), evidence.states)
     }
 
@@ -191,16 +170,10 @@ class RecorderTest {
         val notLiked = listOf(el("좋아요", resourceId = "textLike", id = 0), el(resourceId = "imgLike", id = 1, center = Point(1, 1)))
         val turnedOff = listOf(StateEvidence("textLike", "selected", on = false), StateEvidence("imgLike", "checked", on = false))
 
-        val cancel = extractEvidence("\"좋아요\"를 누른다", liked, notLiked, emptySet())
+        val cancel = extractEvidence(liked, notLiked, emptySet())
         assertEquals(turnedOff.toSet(), cancel.states.toSet())
         assertEquals(setOf("textLike≠selected", "imgLike≠checked"), cancel.states.map { it.toString() }.toSet())
 
-        val lookQuotingIt = "\"좋아요\"가 selected 상태가 아닌지 확인한다"
-        val look = extractEvidence(lookQuotingIt, notLiked, notLiked, emptySet(), turnedOffByLastAction = turnedOff)
-        assertEquals(listOf(StateEvidence("textLike", "selected", on = false)), look.states, "the quoted element only")
-        assertEquals(emptyList(), extractEvidence(lookQuotingIt, notLiked, notLiked, emptySet()).states)
-        assertEquals(emptyList(), extractEvidence("\"좋아요\"를 본다", liked, liked, emptySet(), turnedOffByLastAction = turnedOff).states.filterNot { it.on },
-            "on again: not off")
     }
 
     @Test
@@ -210,20 +183,20 @@ class RecorderTest {
 
         val homeTabSelected = listOf(el("홈", resourceId = "tab_home", id = 0, state = listOf("selected")), el("활동", resourceId = "tab_activity", id = 1, center = Point(1, 1)))
         val activityTabSelected = listOf(el("홈", resourceId = "tab_home", id = 0), el("활동", resourceId = "tab_activity", id = 1, state = listOf("selected"), center = Point(1, 1)))
-        assertEquals(listOf(StateEvidence("tab_activity", "selected")), extractEvidence("\"활동\"을 누른다", homeTabSelected, activityTabSelected, emptySet()).states)
+        assertEquals(listOf(StateEvidence("tab_activity", "selected")), extractEvidence(homeTabSelected, activityTabSelected, emptySet()).states)
 
         val cellChecked = listOf(el("좋아요", id = 0, state = listOf("checked")), el("활동", resourceId = "tab_activity", id = 1, center = Point(1, 1)))
         val cellUncheckedAndTabSelected = listOf(el("좋아요", id = 0), el("활동", resourceId = "tab_activity", id = 1, state = listOf("selected"), center = Point(1, 1)))
         assertEquals(setOf("tab_activity=selected", "좋아요≠checked"),
-            extractEvidence("누른다", cellChecked, cellUncheckedAndTabSelected, emptySet()).states.map { it.toString() }.toSet())
+            extractEvidence(cellChecked, cellUncheckedAndTabSelected, emptySet()).states.map { it.toString() }.toSet())
 
         val anotherScreen = listOf(el("검색", id = 0))
-        assertEquals(emptyList(), extractEvidence("뒤로 간다", liked, anotherScreen, emptySet()).states)
+        assertEquals(emptyList(), extractEvidence(liked, anotherScreen, emptySet()).states)
 
         val bothCellsChecked = listOf(el("a", resourceId = "like", id = 0, state = listOf("checked")), el("b", resourceId = "like", id = 1, state = listOf("checked"), center = Point(1, 1)))
         val oneCellStillChecked = listOf(el("a", resourceId = "like", id = 0), el("b", resourceId = "like", id = 1, state = listOf("checked"), center = Point(1, 1)))
-        assertEquals(emptyList(), extractEvidence("첫 번째 좋아요를 누른다", bothCellsChecked, oneCellStillChecked, emptySet()).states)
+        assertEquals(emptyList(), extractEvidence(bothCellsChecked, oneCellStillChecked, emptySet()).states)
 
-        assertEquals(emptyList(), extractEvidence("아래로 스크롤한다", liked, notLiked, emptySet(), scrolled = true).states)
+        assertEquals(emptyList(), extractEvidence(liked, notLiked, emptySet(), scrolled = true).states)
     }
 }

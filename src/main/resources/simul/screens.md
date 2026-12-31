@@ -54,7 +54,7 @@ opposite state, and a run that stopped halfway leaves it flipped. Both ways have
 `setup` bring about the starting state. The sections are written trusting that state.
 
 - `ensure` is written as **one sentence that can be said to hold or not by looking at the screen**: `"Like" is not pressed`,
-  `My comment "simul comment" is not there`. What it points at is screen text in quotes. A condition ("if …") or something to do is not
+  `My comment "simul comment" is not there`. What it points at is text on the screen, written as it shows. A condition ("if …") or something to do is not
   written here.
 - `by` is what is done when the state does not hold, written **one action at a time like a section's steps**. One goes after `by:`, several
   go under it as `- ` lines in order:
@@ -328,7 +328,7 @@ The title just rated comes first in the area.
 
 - Under `shows:`, each indented line is one check: that file's path (from the screen's name, without `.md`), then `: ` and what it is to
   look for, written without quotes. A check with nothing to be handed is the path alone. One block may name several places.
-- The receiving file writes what it is handed as `$name`, in quotes where it is text on screen (`"$title"`). It names one thing, and the
+- The receiving file writes what it is handed as `$name`. It names one thing, and the
   name is its own to choose: the block does not repeat it. Korean particles written after `$name` are fitted to the value automatically. It
   has no sections, `values` or `states`.
 - When that section ends, the runner opens the receiving file by the `_entry.md` of its place and runs it, then runs the remaining sections

@@ -14,8 +14,8 @@ at on the screen as showing it. A replay makes the same actions again without th
 screen when the step ends. If any one is missing, that step is FAILED. The report shows the same thing under each step, and a click on it
 stops the video with the element outlined: what is drawn there is what a replay looks for.
 
-- **The quotes of the step sentence.** Those that were on the screen when the step ended. The only evidence the author chooses directly.
-- **What the model pointed at**, up to three elements a step, written down as the thing about it that stays:
+- **What the model pointed at**, up to three elements for a step that acted and five for one that only looked, written down as the
+  thing about it that stays:
   - its selected/checked state when it has one, or the state the step took from it (a like pressed again), which the check after that
     step is held by too;
   - else, for an element that came to read what was tapped (a title that takes the name of the row tapped), that it reads what was
@@ -31,8 +31,17 @@ stops the video with the element outlined: what is drawn there is what a replay 
     its own run, so another day's page passes and a tap that did nothing does not;
   - else, for what was already there (a check looks at a screen that did not change), its own resourceId, or the nearest one around it
     when it has none, and its own label only when there is no id there. A step that acted is not held by that: when all the model
-    pointed at was there before and reads the same, the step is held by its quotes alone and the recording says so under it
+    pointed at was there before and reads the same, the step is held by nothing and the recording says so under it
     (`not held by toolbarTitle, list: on screen before the step …`).
+
+- **The words the step says.** When the step sentence says the words the pointed element reads (`Verify the title of the top bar is
+  Series`), they are written down with it: `toolbarTitle reading "Series"`, and a replay looks for those words in that view, so a title
+  that reads otherwise does not pass, and neither do the same words somewhere else on the screen. This is how the author says which
+  text a replay is to look for: write it in the step as the screen shows it. It takes the place of `reading what was tapped`. An
+  element with no id is held by the words alone. A state on an id that several share is written down by the words too
+  (`People=selected`, where `text1=selected` would pass for whichever tab is selected). Quotes around the words change one thing only:
+  a part of a label in quotes (`Verify "Not enough ratings" is shown`) is held as that part, wherever the rest of the label goes;
+  written without quotes, the label is held whole.
 
 - **What the step took away.** For a step that only took something off the screen (a section folded, a sheet closed, a row deleted)
   the model points at the line that is gone, and it is written down by its id, or by its words when it has none (`banner gone`). A replay
@@ -44,7 +53,7 @@ stops the video with the element outlined: what is drawn there is what a replay 
   The model answers with what names each element on its line of the screen (`{"label":"…","resourceId":"…"}`, `{"item":"…","nth":2}`),
   and an answer is read as it is written. A line it copies from what is gone is looked for on the screen before the step. When what
   it answered names nothing on either, or it gave no answer, nothing is taken
-  in its place: the step keeps its quotes and what else the model named, and the recording says so under the step, with the answer as
+  in its place: the step keeps what else the model named, and the recording says so under the step, with the answer as
   it came (``the model answered `…`: that names no element on screen …``, `the model gave no answer to what holds the step …`). The
   report says the same beside the step.
 
@@ -52,7 +61,8 @@ stops the video with the element outlined: what is drawn there is what a replay 
   list), it is written down with the row it is in, the row's id and its place among them (`upcoming_item #1 › btnWish=checked`), and a
   replay looks inside that row only: another row's button neither passes for it nor fails it. That takes a testTag on the row.
 
-  A step that scrolled keeps to its quoted scroll target: where a scroll stops differs every time.
+  A step that scrolled is held only by an element whose words the step says (`Scroll down to find Age rating` →
+  `info_list reading "Age rating"`): where a scroll stops differs every time, so what else came into view is not kept.
 
 **Evidence is only as good as the app's ids.** A resourceId (a Compose `testTag`, a view id) names a view whatever it shows, so evidence
 written down as an id says which view the step brought and holds on another day's data: a rating with no id of its own becomes the id
@@ -62,9 +72,10 @@ something to ask for afterwards.
 
 When writing, it follows that:
 
-- A check without quotes is held by what the model pointed at for it, usually the list or the card it looked at. A list that had rows
-  in the recording has to have something in it in a replay, whichever rows and however many: an empty list is `something in list` not on
-  screen. Text that changes every time put in quotes passes the recording and breaks only the replay.
+- A check is held by what the model pointed at for it: the element that reads the words the step says, and where the step says none,
+  usually the list or the card it looked at. A list that had rows in the recording has to have something in it in a replay, whichever
+  rows and however many: an empty list is `something in list` not on screen. Text that changes every time written into a step passes
+  the recording and breaks only the replay.
 - The app's ids (testTag) work without being written in steps. They are what the evidence is written down as, and a replay finds the
   tapped element again by its id first, and by the label it had in the recording when it has none. That label has to be all the
   element reads: a recorded `Follow` is not found in a button that now reads `Unfollow`, and the step breaks there instead of tapping
@@ -122,8 +133,8 @@ Which of the three it is to fix shows here: a label or an anchor that was wrong 
 where the model wandered, is split. When it was written as the scenario and the app behaved differently, the scenario is not rewritten
 to what the app does to get it to pass.
 
-When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: a quoted
-anchor, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem.
+When the recording passes and only the replay breaks, first see whether what that step is held by is text that changes every time: words
+the step says that are content, or evidence written down as words for want of an id (then tag it). If it is fixed and it still breaks, it is the runner's problem.
 Do not get it to pass by removing the step or making a way round: report it with the report path.
 
 The HTML report to show people is `simul report <file>`; to run by hand or to make a state snapshot, `simul` (the TUI).

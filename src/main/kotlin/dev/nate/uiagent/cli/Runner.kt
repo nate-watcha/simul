@@ -439,8 +439,7 @@ class ScenarioRunner(
             val acted = recorder.actions.isNotEmpty()
             val scrolled = recorder.actions.any { it.scrolls }
             val onlyLookedAndPassed = !acted && verdict.passed
-            val evidence = extractEvidence(text, before, after, controller.volatileKeys, scrolled,
-                turnedOffByLastAction = if (onlyLookedAndPassed) leftByLastAction.turnedOff else emptyList())
+            val evidence = extractEvidence(before, after, controller.volatileKeys, scrolled)
             if (acted) leftByLastAction = LeftByAction(evidence.states.filterNot { it.on })
 
             val criterionAnchors = spec.criterion?.takeUnless { isNegated(it) }?.let(::quotedLabels) ?: emptyList()
@@ -747,18 +746,18 @@ class ScenarioRunner(
         val lines = answer?.lines.orEmpty()
         val volatileRefs = volatileRefsOn(question.screenBefore + question.screen, controller.volatileKeys)
         val writtenAs =
-            if (question.scrolled) emptyList()
-            else lines.map { question.screen[it - 1] }.flatMap { pointed ->
-                replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff, question.tapped)
+            lines.map { question.screen[it - 1] }.flatMap { pointed ->
+                replayEvidenceOf(pointed, question.screen, question.screenBefore, question.diffEvidence.turnedOff, question.tapped, question.step)
                     .map { if (question.acted) it else it.copy(changedByTheStep = false) }
             }
+                .filter { !question.scrolled || it.readsWordsOf(question.step) }
                 .filterNot { it.ref in volatileRefs }
-                .distinctBy { Triple(it.ref, it.state, it.item) }
+                .distinctBy { listOf(it.ref, it.state, it.item, it.reads) }
         val gone =
             if (!question.acted || question.scrolled) emptyList()
             else answer?.gone.orEmpty().mapNotNull { it.resourceId ?: it.label }
                 .filterNot { it in volatileRefs || labelPresent(question.screen, it) }.distinct()
-        val nothingPointedAtIsOfTheStep = question.acted && writtenAs.all { it.wasThereBefore(question.screenBefore) }
+        val nothingPointedAtIsOfTheStep = question.acted && !question.scrolled && writtenAs.all { it.wasThereBefore(question.screenBefore) }
         val points = if (nothingPointedAtIsOfTheStep) emptyList() else writtenAs
         return report.copy(
             pointedLines = answer?.lines,
@@ -767,8 +766,8 @@ class ScenarioRunner(
             gone = gone,
             answeredWithWhatIsNotOnScreen = answer?.namedButNotOnScreen.orEmpty(),
             whatHoldsItWasNotAnswered = answer == null,
-            evidence = (question.diffEvidence.quoted + points.filter { it.state == null }.map { it.ref }).distinct(),
-            stateEvidence = (question.diffEvidence.quotedStates + points.mapNotNull { it.asStateEvidence() }).distinct(),
+            evidence = (report.expectedEvidence + points.filter { it.state == null }.map { it.ref }).distinct(),
+            stateEvidence = points.mapNotNull { it.asStateEvidence() }.distinct(),
         )
     }
 
