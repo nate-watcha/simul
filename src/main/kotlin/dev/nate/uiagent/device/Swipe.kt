@@ -12,6 +12,7 @@ object SwipeGeometry {
     const val DRAG_MIN_MS = 400
 
     private const val SWIPE_START_PCT = 68
+    private const val SIDEWAYS_SWIPE_START_PCT = 80
     private const val SWIPE_END_PCT = 10
 
     // `input swipe` lifts the finger at its constant speed, and that speed carries on as a fling.
@@ -42,7 +43,7 @@ object SwipeGeometry {
         val vertical = isVertical(direction)
         val region = region(target, vertical, all)
         val (origin, length) = axisOf(region, vertical)
-        val far = origin + length * SWIPE_START_PCT / 100
+        val far = origin + length * (if (vertical) SWIPE_START_PCT else SIDEWAYS_SWIPE_START_PCT) / 100
         val near = origin + length * SWIPE_END_PCT / 100
         return if (fingerTravelsTowardOrigin(direction)) strokeAlongAxis(region, vertical, from = far, to = near)
         else strokeAlongAxis(region, vertical, from = near, to = far)

@@ -70,6 +70,31 @@ class ScrollTest {
     }
 
     @Test
+    fun `a sideways swipe crosses well over six tenths of the width, so a pager turns the page whether or not it takes the swipe for a fling`() {
+        val pager = LayoutAdapter.adapt(
+            """[{"interactions":["scrollable"],"center":"[360,688]","bounds":"[0,256][720,1120]","resource-id":"view_pager"}]"""
+        ).elements.single()
+        val whatAViewPagerTurnsOnWithoutAFling = 720 * 60 / 100
+        val whatATouchTakesBeforeItDrags = 64
+
+        val toTheNextPage = SwipeGeometry.scrollStroke(pager, "left", listOf(pager))
+        val toThePageBefore = SwipeGeometry.scrollStroke(pager, "right", listOf(pager))
+
+        assertEquals(Stroke(576, 688, 72, 688), toTheNextPage)
+        assertEquals(Stroke(72, 688, 576, 688), toThePageBefore)
+        assertTrue(toTheNextPage.x1 - toTheNextPage.x2 > whatAViewPagerTurnsOnWithoutAFling + whatATouchTakesBeforeItDrags)
+    }
+
+    @Test
+    fun `a swipe up or down is as long as it was`() {
+        val list = LayoutAdapter.adapt(
+            """[{"interactions":["scrollable"],"center":"[360,688]","bounds":"[0,256][720,1120]","resource-id":"list"}]"""
+        ).elements.single()
+
+        assertEquals(Stroke(360, 256 + 864 * 68 / 100, 360, 256 + 864 * 10 / 100), SwipeGeometry.scrollStroke(list, "down", listOf(list)))
+    }
+
+    @Test
     fun `a drag moves content by the distance asked, slowly enough not to fling`() {
         val region = Bounds(0, 248, 720, 1120)
         val height = 872
