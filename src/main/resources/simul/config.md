@@ -51,7 +51,8 @@ defaults:
   maxTurns: 12
   scrollLimit: 3
 display:
-  sizeClass: small
+  size: 720x1280
+  density: 320
 device:
   locale: en-US
 ```
@@ -63,8 +64,8 @@ device:
   not a place to record the account's data. When a new snapshot is made, add its line too.
 - `defaults` — `maxTurns` is the number of turns the model may use on one step, `scrollLimit` the number of scrolls "scroll to find" makes
   before giving up. When turns run short, split the step before raising the value.
-- `display` — the screen size the emulator is set to for the run. `sizeClass` is `small` (360dp) / `medium` (640dp) / `large` (1066dp). It
-  holds for the whole run and cannot be changed per scenario.
+- `display` — the screen the emulator is set to for the run: `size` in pixels and `density` in dpi, both written (720 px wide at 320 dpi
+  is 360dp). It holds for the whole run and cannot be changed per scenario.
 
 `context` and `states` hold **facts only.** Written as an expectation, like "tapping Play must bring up the subscription screen", the model
 starts out taking that for normal and passes even when the app is wrong. An expectation is written as a scenario's check step.

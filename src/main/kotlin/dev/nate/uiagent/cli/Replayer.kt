@@ -51,17 +51,22 @@ class Replayer(
             val pointed = pointedAtWhole[name] ?: return if (labelPresent(screen, name)) emptyList() else listOf(name)
             return pointed.mapNotNull { whatIsMissingOf(it, screen, screenBeforeItActed) }
         }
-        return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs }
+        val notTakenAway = step.gone.filter { wasGone ->
+            val wasThereBeforeTheStep = screenBeforeItActed == null || labelPresent(screenBeforeItActed, wasGone)
+            !wasThereBeforeTheStep || labelPresent(screen, wasGone)
+        }.map(::asGone)
+        return step.evidence.flatMap(::notWhereItWas) + step.stateEvidence.filterNot { statePresent(screen, it) }.map { it.whereItIs } + notTakenAway
     }
 
     private fun whatIsMissingOf(pointed: PointedElement, screen: List<LogicalElement>, screenBeforeItActed: List<LogicalElement>?): String? {
-        val thereNow = whereToLook(pointed.item, screen)?.filter { it.matchesExact(pointed.ref) }.orEmpty()
+        val thereNow = whereToLook(pointed.item, screen)?.filter(pointed::isNamedBy).orEmpty()
         val heldSomethingWhenRecorded = pointed.inside > 0
         val readsAsBeforeTheStep =
             pointed.changedByTheStep && screenBeforeItActed != null && !readsOtherwiseThanBefore(pointed, screenBeforeItActed, screen)
         val readsSomethingElseThanWasTapped = whatWasTappedReads(pointed)?.let { tapped -> thereNow.none { it.words.any(tapped::contains) } } == true
+        val readsOtherWords = pointed.reads?.let { words -> thereNow.none { readsIt(it, screen, words) } } == true
         return when {
-            thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped -> pointed.heldAs
+            thereNow.isEmpty() || readsAsBeforeTheStep || readsSomethingElseThanWasTapped || readsOtherWords -> pointed.heldAs
             heldSomethingWhenRecorded && thereNow.none { holdsSomething(it, screen) } -> "$SOMETHING_IN ${pointed.whereItIs}"
             else -> null
         }

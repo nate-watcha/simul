@@ -66,5 +66,6 @@ private fun TraceStep.withStrings(rewrite: (String) -> String, rewriteTyped: (St
     },
     evidence = evidence.map(rewrite),
     stateEvidence = stateEvidence.map { it.copy(ref = rewrite(it.ref)) },
-    pointedAt = pointedAt.map { it.copy(ref = rewrite(it.ref)) },
+    pointedAt = pointedAt.map { it.copy(ref = rewrite(it.ref), reads = it.reads?.let(rewrite)) },
+    gone = gone.map(rewrite),
 )

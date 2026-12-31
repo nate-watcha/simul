@@ -72,32 +72,87 @@ class AdbDeviceTest {
             listOf(
                 listOf("android", "layout", "--device", "emulator-5556", "--no-idle"),
                 listOf("adb", "-s", "emulator-5556", "shell", "input", "tap", "5", "5"),
-                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", "focused=true,class=EditText"),
+                listOf("android", "input", "--device", "emulator-5556", "text", "--match", "first", "a", focusedField),
             ),
             calls,
         )
     }
 
+    private val askedTheInputMethod = listOf("adb", "shell", "dumpsys", "input_method")
+    private val askedTheWindows = listOf("adb", "shell", "dumpsys", "window", "displays")
+    private val shown = "  mShowRequested=true mInputShown=true mInFullscreenMode=false"
+    private val navigationBar = "      InsetsSource id=e0640001 type=navigationBars frame=[0,1232][720,1280] visible=true flags=SUPPRESS_SCRIM sideHint=BOTTOM"
+    private fun windowsWithTheKeyboardAt(frame: String) =
+        "$navigationBar\n      InsetsSource id=3 type=ime frame=$frame visible=true flags= sideHint=BOTTOM boundingRects=null"
+
+    private fun deviceSaying(inputMethod: String, windows: String) =
+        adbDevice { argv -> if (argv == askedTheInputMethod) inputMethod else windows }
+
     @Test
-    fun `the keyboard is up when the input method says it is shown, and down when it says otherwise or cannot be asked`() {
-        val asked = listOf("adb", "shell", "dumpsys", "input_method")
-        assertEquals(true, adbDevice { "  mShowRequested=true mInputShown=true mInFullscreenMode=false" }.keyboardIsUp())
-        assertEquals(listOf(asked), calls)
-        assertEquals(false, adbDevice { "  mInputShown=false" }.keyboardIsUp())
-        assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardIsUp())
+    fun `a keyboard that is shown and reaches above the navigation bar takes room from the app`() {
+        assertEquals(true, deviceSaying(shown, windowsWithTheKeyboardAt("[0,682][720,1280]")).keyboardTakesRoomFromTheApp())
+        assertEquals(listOf(askedTheInputMethod, askedTheWindows), calls)
     }
 
     @Test
-    fun `inputText is android input text aimed at the field's resource-id with or without its package, or at the focused field`() {
+    fun `a keyboard that floats holds only the navigation bar's place and takes no room - back would go to the app`() {
+        assertEquals(false, deviceSaying(shown, windowsWithTheKeyboardAt("[0,1232][720,1280]")).keyboardTakesRoomFromTheApp())
+    }
+
+    @Test
+    fun `a keyboard that is not shown takes no room, and the windows are not asked`() {
+        assertEquals(false, deviceSaying("  mInputShown=false", windowsWithTheKeyboardAt("[0,682][720,1280]")).keyboardTakesRoomFromTheApp())
+        assertEquals(listOf(askedTheInputMethod), calls)
+        assertEquals(false, adbDevice { argv -> throw failure(argv, "device offline") }.keyboardTakesRoomFromTheApp())
+    }
+
+    @Test
+    fun `where the windows do not say where the keyboard is, a shown keyboard counts as taking room`() {
+        assertEquals(true, deviceSaying(shown, "WINDOW MANAGER DISPLAY CONTENTS").keyboardTakesRoomFromTheApp())
+        assertEquals(true, deviceSaying(shown, navigationBar).keyboardTakesRoomFromTheApp())
+        val windowsCannotBeAsked = adbDevice { argv -> if (argv == askedTheInputMethod) shown else throw failure(argv, "device offline") }
+        assertEquals(true, windowsCannotBeAsked.keyboardTakesRoomFromTheApp())
+    }
+
+    private val focusedField = "focused=true,class=/(EditText|CompleteTextView)$/"
+    private val anySearchInput = "id=/^(?:[A-Za-z0-9_.]+:id\\/)?search_input$/"
+
+    @Test
+    fun `text goes into the element of the field's id that holds the focus - the field was just tapped, and another element may share its id`() {
         val device = adbDevice { "" }
         device.inputText("타짜", "search_input")
-        device.inputText("타짜", null)
+        assertEquals(listOf(listOf("android", "input", "text", "--match", "first", "타짜", "$anySearchInput,focused=true")), calls)
+    }
+
+    @Test
+    fun `when none of that id holds the focus the text goes to the first of that id, and its refusal is the one that is told`() {
+        val noneFocused = adbDevice { argv -> if (argv.last().endsWith("focused=true")) throw failure(argv, "No matching elements") else "" }
+        noneFocused.inputText("타짜", "search_input")
         assertEquals(
             listOf(
-                listOf("android", "input", "text", "--match", "first", "타짜", "id=/^(?:[A-Za-z0-9_.]+:id\\/)?search_input$/"),
-                listOf("android", "input", "text", "--match", "first", "타짜", "focused=true,class=EditText"),
+                listOf("android", "input", "text", "--match", "first", "타짜", "$anySearchInput,focused=true"),
+                listOf("android", "input", "text", "--match", "first", "타짜", anySearchInput),
             ),
             calls,
+        )
+
+        val refusedBothWays = adbDevice { argv ->
+            throw failure(argv, if (argv.last().endsWith("focused=true")) "No matching elements" else "Target element is not editable:")
+        }
+        val refusal = kotlin.test.assertFailsWith<ProcessFailure> { refusedBothWays.inputText("타짜", "search_input") }
+        assertEquals("Target element is not editable:", refusal.stderr)
+    }
+
+    @Test
+    fun `a field without an id is the focused field of a class that takes text, an AutoCompleteTextView too`() {
+        val device = adbDevice { "" }
+        device.inputText("타짜", null)
+        assertEquals(listOf(listOf("android", "input", "text", "--match", "first", "타짜", focusedField)), calls)
+        val takesText = Regex(focusedField.substringAfter("class=/").removeSuffix("/"))
+        assertEquals(
+            listOf(true, true, true, false, false),
+            listOf("android.widget.EditText", "android.widget.AutoCompleteTextView", "android.widget.MultiAutoCompleteTextView",
+                "android.view.View", "android.widget.TextView").map { takesText.containsMatchIn(it) },
         )
     }
 

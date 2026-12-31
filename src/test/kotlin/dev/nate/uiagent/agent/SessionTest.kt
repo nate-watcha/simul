@@ -171,6 +171,38 @@ class SessionTest {
     }
 
     @Test
+    fun `a name that is not on the screen now and was on the one before the step is what the step took away`() {
+        val before = layout(el("검색"), el(resourceId = "home_content", interactions = listOf("scrollable")), el("최근에 본 작품", parentId = 1)).elements
+        val now = layout(el("검색"), el(resourceId = "history_list")).elements
+        fun answerTo(answer: String): WhatHoldsTheStep? {
+            val steps = SessionStepExecutor(controller(), { FakeExecutor(tapCall("웹툰"), reportCall(), text(answer)) })
+            steps.runStep("Tap the search field", "[LAYOUT]")
+            return steps.whatHoldsTheLastStep("Tap the search field", now, emptySet(), before)
+        }
+
+        val appearedAndGone = answerTo("{\"label\":\"history_list\",\"resourceId\":\"history_list\"}\n{\"list\":\"home_content\"}\n{\"label\":\"없는 것\"}")
+        assertEquals(listOf(2), appearedAndGone?.lines)
+        assertEquals(listOf("home_content"), appearedAndGone?.gone?.map { it.resourceId })
+        assertEquals(listOf("""{"label":"없는 것"}"""), appearedAndGone?.namedButNotOnScreen, "on neither screen: still an answer that names nothing")
+        assertEquals(listOf("최근에 본 작품"), answerTo("""{"label":"최근에 본 작품"}""")?.gone?.map { it.label })
+        assertEquals(emptyList(), answerTo("""{"label":"검색"}""")?.gone, "on the screen now: not gone")
+    }
+
+    @Test
+    fun `a line answered as a list or a group that is no holder is found by the id it was answered with`() {
+        val screen = layout(el("검색"), el(resourceId = "history_list")).elements
+        fun linesFor(answer: String): List<Int>? {
+            val steps = SessionStepExecutor(controller(), { FakeExecutor(tapCall("웹툰"), reportCall(), text(answer)) })
+            steps.runStep("Tap the search field", "[LAYOUT]")
+            return steps.whatHoldsTheLastStep("Tap the search field", screen, emptySet())?.lines
+        }
+
+        assertEquals(listOf(2), linesFor("""{"list":"history_list","resourceId":"history_list"}"""))
+        assertEquals(listOf(2), linesFor("""{"group":"history_list"}"""))
+        assertEquals(emptyList(), linesFor("""{"list":"@x360y395"}"""))
+    }
+
+    @Test
     fun `app context and account state ride on the system prompt after the fixed rules`() {
         val llm = FakeExecutor(tapCall("웹툰"), reportCall())
         val session = ScenarioSession(llm, controller(), appContext = "A subscription OTT app.", accountState = "guest — not signed in")

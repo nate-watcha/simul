@@ -12,8 +12,9 @@ llm:
 defaults:
   maxTurns: 12
   scrollLimit: 3
-display:
-  sizeClass: small   # small=720x1280@320(360dp) | medium(640dp) | large(1066dp)
+display:            # the screen every run is set to, and put back after: what `wm size` and `wm density` take
+  size: 720x1280    # pixels
+  density: 320      # dpi — 720 px wide at 320 dpi is 360dp
 # report:
 #   lang: ko         # the language of the HTML report's own words: en (default) | ko — scenarios are shown as written
 # traces:             # for a repository that keeps its traces out of its code branches (docs/ci.md)

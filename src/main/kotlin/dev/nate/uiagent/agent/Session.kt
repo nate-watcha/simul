@@ -117,7 +117,7 @@ class ScenarioSession(
     fun askWhatHoldsTheLastStep(): List<String>? {
         gate.answeringInText = true
         return try {
-            namesIn(say(WHAT_HOLDS_THE_STEP)).also { turns.tool("asked what holds the step") }
+            namesIn(say(if (controller.remote != null) WHAT_HOLDS_THE_STEP_ON_A_TV else WHAT_HOLDS_THE_STEP)).also { turns.tool("asked what holds the step") }
         } catch (ex: Exception) {
             null
         } finally {

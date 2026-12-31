@@ -39,6 +39,14 @@ class TraceFormatTest {
     }
 
     @Test
+    fun `what a step took away is written under its evidence as gone, and only when there is any`() {
+        val folds = sample.copy(steps = listOf(TraceStep("공지를 접는다", listOf(TraceAction("back")), emptyList(), gone = listOf("본문"))))
+        assertEquals(folds, roundTrip(folds))
+        assertTrue(TraceJson.render(folds).contains("\"gone\": ["), TraceJson.render(folds))
+        assertTrue(!TraceJson.render(sample).contains("\"gone\""))
+    }
+
+    @Test
     fun `a target's place among the elements sharing its id is written beside the id, and only when it has one`() {
         assertFalse("\"nth\"" in TraceJson.render(sample), "a target without a place writes no key — old traces read back as they were")
 

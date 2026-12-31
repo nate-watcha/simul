@@ -12,8 +12,9 @@ llm:
 defaults:
   maxTurns: 12
   scrollLimit: 3
-display:
-  sizeClass: small   # small=720x1280@320(360dp) | medium(640dp) | large(1066dp)
+display:            # the screen every run is set to, and put back after: what `wm size` and `wm density` take
+  size: 720x1280    # pixels
+  density: 320      # dpi — 720 px wide at 320 dpi is 360dp
 # context: |         # what the model cannot see on screen — appended to every session's system prompt.
 #   A subscription video app. Guests and non-subscribers may meet a login or subscription
 #   wall on play, library and comments; payment goes to the Google Play sheet.

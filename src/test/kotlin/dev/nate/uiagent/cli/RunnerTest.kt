@@ -381,7 +381,7 @@ class RunnerTest {
     }
 
     @Test
-    fun `a question that is not answered leaves the step what its sentence quotes, as one answered with nothing does`() {
+    fun `a question that is not answered leaves the step held by nothing, as one answered with nothing does`() {
         fun record(answer: List<Int>?): TraceFile {
             val h = Harness(tabThenFeed(), behavior = tapsTheTabWhenToldTo)
             h.executor.pointer = { _, _ -> answer }
@@ -389,7 +389,99 @@ class RunnerTest {
         }
         fun heldByNothing(trace: TraceFile) = trace.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() && it.pointedAt.isEmpty() }
         assertTrue(heldByNothing(record(null)), "what the tap brought (feed_list, promo_banner, 웹툰=selected) is not taken in the answer's place")
-        assertTrue(heldByNothing(record(emptyList())), "nothing on screen shows it, and the sentences quote nothing")
+        assertTrue(heldByNothing(record(emptyList())), "nothing on screen shows it")
+    }
+
+    @Test
+    fun `an element whose words the step says is held by its id reading those words, quoted or not, and a replay fails when it reads otherwise`() {
+        fun ranking(title: String) = layout(
+            el(title, resourceId = "toolbarTitle", id = 0, center = Point(200, 100)),
+            el(null, resourceId = "ranking_list", interactions = listOf("scrollable"), id = 1, center = Point(360, 700)),
+        )
+        fun recorded(step: String): TraceFile {
+            val h = Harness(FakeDevice(ranking("Films"))) { _, _ -> OK }
+            h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "toolbarTitle")) }
+            return assertNotNull(h.runner.run(Scenario("r", emptyList(), null, listOf(step)), trace = null, mode = RunMode.LLM).updatedTrace)
+        }
+        val sayingTheWords = "Verify the title of the top bar is Films"
+        val trace = recorded(sayingTheWords)
+
+        assertEquals(listOf("toolbarTitle reading \"Films\""), trace.steps[0].pointedAt.map { it.heldAs })
+        assertEquals(listOf("toolbarTitle"), trace.steps[0].evidence)
+        assertEquals(trace.steps[0].pointedAt, recorded("Verify the title of the top bar is \"Films\"").steps[0].pointedAt, "quotes change nothing")
+        assertEquals(listOf("toolbarTitle"), recorded("Verify the top bar has a title").steps[0].pointedAt.map { it.heldAs }, "words the step does not say are not kept")
+
+        val reread = TraceJson.parse(TraceJson.render(trace))
+        assertEquals(trace.steps, reread.steps)
+        val scenario = Scenario("r", emptyList(), null, listOf(sayingTheWords))
+        assertEquals(StepStatus.PASSED, replayRunner(FakeDevice(ranking("Films"))).run(scenario, trace = reread, mode = RunMode.REPLAY).status)
+        val readingOtherwise = replayRunner(FakeDevice(ranking("Series"))).run(scenario, trace = reread, mode = RunMode.REPLAY)
+        assertEquals("replay broken: evidence not on screen: toolbarTitle reading \"Films\"", readingOtherwise.failure)
+    }
+
+    @Test
+    fun `words of a scenario value that an element reads are kept in the trace by the value's name`() {
+        fun screen(name: String) =
+            layout(el(name, resourceId = "name_field", interactions = listOf("clickable", "focusable"), center = Point(360, 400)))
+        val shown = StaticDevice(screen("노을"))
+        val dev = object : Device by shown {
+            override fun inputText(text: String, resourceId: String?) { shown.layout = screen(text) }
+        }
+        val h = Harness(dev) { c, command ->
+            if ("입력한다" in command) c.type("name_field", quotedLabels(command).last())
+            OK
+        }
+        h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "name_field")) }
+        val rename = Scenario(
+            name = "rename", tags = emptyList(), setup = null,
+            steps = listOf("\"name_field\" 필드에 \"\$name\"을 입력한다", "이름 칸이 \$name 인지 확인한다"),
+            values = mapOf("name" to listOf("노을", "바다")),
+        )
+
+        val trace = assertNotNull(h.runner.run(rename, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf("name_field reading \"\$name\""), trace.steps[1].pointedAt.map { it.heldAs })
+    }
+
+    @Test
+    fun `a part of a label that the step quotes holds the step by that part, and without the quotes it is the whole label`() {
+        fun notice(written: String) = layout(el(written, id = 0, center = Point(360, 400)))
+        fun recorded(step: String): Pair<Scenario, TraceFile> {
+            val h = Harness(FakeDevice(notice("Not enough ratings yet"))) { _, _ -> OK }
+            h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "Not enough ratings yet")) }
+            val scenario = Scenario("n", emptyList(), null, listOf(step))
+            val trace = assertNotNull(h.runner.run(scenario, trace = null, mode = RunMode.LLM).updatedTrace)
+            return scenario to TraceJson.parse(TraceJson.render(trace)).also { assertEquals(trace.steps, it.steps) }
+        }
+        fun replayed(recording: Pair<Scenario, TraceFile>, written: String) =
+            replayRunner(FakeDevice(notice(written))).run(recording.first, trace = recording.second, mode = RunMode.REPLAY).status
+
+        val quotingAPart = recorded("Verify \"Not enough ratings\" is shown")
+        assertEquals(listOf("Not enough ratings"), quotingAPart.second.steps[0].evidence)
+        assertEquals(StepStatus.PASSED, replayed(quotingAPart, "Not enough ratings: rate five more"))
+        assertEquals(StepStatus.FAILED, replayed(quotingAPart, "Rate five more"))
+
+        val quotingNothing = recorded("Verify the notice of too few ratings is shown")
+        assertEquals(listOf("Not enough ratings yet"), quotingNothing.second.steps[0].evidence)
+        assertEquals(StepStatus.FAILED, replayed(quotingNothing, "Not enough ratings: rate five more"))
+    }
+
+    @Test
+    fun `a step that scrolled to find something is held by what it found, when the step says its words`() {
+        val list = el(null, resourceId = "info_list", interactions = listOf("scrollable"), id = 0, center = Point(360, 700), bounds = Bounds(0, 200, 720, 1200))
+        val atTheTop = layout(list, el("Year", id = 1, center = Point(360, 300), bounds = Bounds(0, 280, 720, 320), parentId = 0))
+        val furtherDown = layout(list, el("Age rating", id = 1, center = Point(360, 700), bounds = Bounds(0, 680, 720, 720), parentId = 0))
+        fun recorded(step: String): TraceStep {
+            val h = Harness(DeviceWhoseSwipeChangesTheScreen(atTheTop, furtherDown)) { c, _ ->
+                c.scrollToFind("info_list", "Age rating", "down")
+                OK
+            }
+            h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "Age rating")) }
+            return assertNotNull(h.runner.run(Scenario("s", emptyList(), null, listOf(step)), trace = null, mode = RunMode.LLM).updatedTrace).steps[0]
+        }
+
+        assertEquals(listOf("info_list reading \"Age rating\""), recorded("Scroll down to find Age rating").pointedAt.map { it.heldAs })
+        assertTrue(recorded("Scroll down to the next block").pointedAt.isEmpty(), "what came into view by the scroll alone is not kept")
     }
 
     @Test
@@ -636,6 +728,64 @@ class RunnerTest {
         assertTrue(said.any { it.trim().startsWith("not held by Notice of the day: on screen before the step and reading the same") }, said.joinToString("\n"))
     }
 
+    private fun notices(bodyIsOpen: Boolean) = layout(
+        *listOfNotNull(
+            el("Notice of the day", interactions = listOf("clickable"), id = 0, center = Point(360, 200)),
+            el("The body of the notice", id = 1, center = Point(360, 400)).takeIf { bodyIsOpen },
+            el("Terms changed", interactions = listOf("clickable"), id = 2, center = Point(360, 600)),
+        ).toTypedArray(),
+    )
+
+    private val foldTheFirstNotice = Scenario("n", emptyList(), null, listOf("Tap the first notice"))
+
+    @Test
+    fun `a step that only took something away is held by what is gone, and its replay fails while that is still on screen`() {
+        val said = mutableListOf<String>()
+        val open = notices(bodyIsOpen = true)
+        val folded = notices(bodyIsOpen = false)
+        val h = Harness(FakeDevice(open, open, folded, folded), log = { said += it }) { c, _ ->
+            c.tap("Notice of the day")
+            OK
+        }
+        h.executor.pointer = { _, _ -> emptyList() }
+        h.executor.namedOfWhatIsGone = { _, before -> before.filter { it.label == "The body of the notice" } }
+        val trace = assertNotNull(h.runner.run(foldTheFirstNotice, trace = null, mode = RunMode.LLM).updatedTrace)
+
+        assertEquals(listOf("The body of the notice"), trace.steps[0].gone)
+        assertEquals(trace.steps[0].gone, TraceJson.parse(TraceJson.render(trace)).steps[0].gone)
+        assertTrue(said.any { it.trim() == "step 1 held by: The body of the notice gone" }, said.joinToString("\n"))
+        assertTrue(said.none { it.contains("not held by") }, said.joinToString("\n"))
+
+        assertEquals(StepStatus.PASSED, replayRunner(FakeDevice(open, open, folded)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY).status)
+        val theTapDidNothing = replayRunner(FakeDevice(open)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, theTapDidNothing.status)
+        assertEquals("replay broken: evidence not on screen: The body of the notice gone", theTapDidNothing.steps[0].reason)
+
+        val foldedToBeginWith = replayRunner(FakeDevice(folded)).run(foldTheFirstNotice, trace = trace, mode = RunMode.REPLAY)
+        assertEquals(StepStatus.FAILED, foldedToBeginWith.status, "it was not there to be taken away")
+        assertEquals("replay broken: evidence not on screen: The body of the notice gone", foldedToBeginWith.steps[0].reason)
+    }
+
+    @Test
+    fun `what the model named as gone is not taken when it is still on the screen, nor for a step that only looked`() {
+        val open = notices(bodyIsOpen = true)
+        val stillOpen = Harness(FakeDevice(open, open, open, open)) { c, _ ->
+            c.tap("Terms changed")
+            OK
+        }
+        stillOpen.executor.pointer = { _, _ -> emptyList() }
+        stillOpen.executor.namedOfWhatIsGone = { _, before -> before.filter { it.label == "The body of the notice" } }
+        val tapped = Scenario("t", emptyList(), null, listOf("Tap the second notice"))
+        assertEquals(emptyList(), assertNotNull(stillOpen.runner.run(tapped, trace = null, mode = RunMode.LLM).updatedTrace).steps[0].gone)
+
+        val folded = notices(bodyIsOpen = false)
+        val onlyLooked = Harness(FakeDevice(folded)) { _, _ -> OK }
+        onlyLooked.executor.pointer = { _, _ -> emptyList() }
+        onlyLooked.executor.namedOfWhatIsGone = { _, _ -> open.elements.filter { it.label == "The body of the notice" } }
+        val look = Scenario("l", emptyList(), null, listOf("Verify the body of the first notice is not shown"))
+        assertEquals(emptyList(), assertNotNull(onlyLooked.runner.run(look, trace = null, mode = RunMode.LLM).updatedTrace).steps[0].gone)
+    }
+
     @Test
     fun `a check is held by what was there before it, as it is what a check looks at`() {
         val h = Harness(FakeDevice(filmsOf("Top rated"))) { _, _ -> OK }
@@ -844,7 +994,7 @@ class RunnerTest {
         assertEquals("tap", tap.tool)
         assertEquals("웹툰", tap.target?.label)
         assertEquals(Point(360, 1176), tap.target?.lastCoords)
-        assertEquals(listOf("웹툰"), trace.steps[0].evidence, "quoted label is the whole evidence")
+        assertTrue(trace.steps.all { it.evidence.isEmpty() && it.stateEvidence.isEmpty() }, "what a step quotes is no evidence of its own")
         assertTrue(File(h.reportDir, "logcat.txt").exists().not(), "the fake dumps no logcat; nothing else is written by the runner itself")
     }
 
@@ -913,6 +1063,16 @@ class RunnerTest {
         )
     }
 
+    private class DeviceWhoseSwipeChangesTheScreen(first: LogicalLayout, private val afterSwipe: LogicalLayout) : Device {
+        private val shown = StaticDevice(first)
+        override fun observe(): LogicalLayout = shown.layout
+        override fun tap(x: Int, y: Int) {}
+        override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int) { shown.layout = afterSwipe }
+        override fun inputText(text: String, resourceId: String?) {}
+        override fun keyBack() {}
+        override fun sleep(ms: Long) {}
+    }
+
     private class DeviceWhoseTapChangesTheScreen(first: LogicalLayout, private val afterTap: (LogicalLayout) -> LogicalLayout) : Device {
         private val shown = StaticDevice(first)
         override fun observe(): LogicalLayout = shown.layout
@@ -979,7 +1139,7 @@ class RunnerTest {
     }
 
     @Test
-    fun `a state on an id that several share with no row around each is recorded as it is, and the recording says it does not tell them apart`() {
+    fun `a state on an id that several share is recorded by the words the step says, and as it is when the step does not say them`() {
         fun tabs(selected: Int) = layout(
             el("Films", resourceId = "text1", interactions = listOf("clickable"), state = if (selected == 0) listOf("selected") else emptyList(), center = Point(120, 100)),
             el("Books", resourceId = "text1", interactions = listOf("clickable"), state = if (selected == 1) listOf("selected") else emptyList(), center = Point(360, 100)),
@@ -991,14 +1151,17 @@ class RunnerTest {
         }
         h.executor.pointer = { _, numbered -> listOf(lineOf(numbered, "\"Books\"")) }
 
-        val trace = assertNotNull(h.runner.run(Scenario("t", emptyList(), null, listOf("Tap the Books tab")), trace = null, mode = RunMode.LLM).updatedTrace)
+        fun recorded(step: String) = assertNotNull(h.runner.run(Scenario("t", emptyList(), null, listOf(step)), trace = null, mode = RunMode.LLM).updatedTrace)
 
-        assertEquals(listOf(StateEvidence("text1", "selected")), trace.steps[0].stateEvidence)
+        assertEquals(listOf(StateEvidence("Books", "selected")), recorded("Tap the Books tab").steps[0].stateEvidence)
+        assertTrue(log.none { "does not say which" in it }, log.joinToString("\n"))
+
+        assertEquals(listOf(StateEvidence("text1", "selected")), recorded("Tap the second tab").steps[0].stateEvidence)
         assertTrue(log.any { "text1=selected does not say which: 2 on screen share the id text1, so any one of them selected passes" in it }, log.joinToString("\n"))
     }
 
     @Test
-    fun `a look that quotes nothing has no evidence when it was not answered or when it failed, and the tap before it has its quote`() {
+    fun `a look has no evidence when it was not answered or when it failed, and neither has the tap before it`() {
         val asList = layout(el(resourceId = "activity_list"))
         val look = Scenario("view", emptyList(), Scenario.Setup(deeplink = "app://activity", launch = false), listOf("목록이 리스트로 보이는지 확인한다"))
         val lookAsFirstStep = Harness(FakeDevice(asList)) { _, _ -> OK }.runner.run(look, trace = null, mode = RunMode.LLM)
@@ -1014,7 +1177,7 @@ class RunnerTest {
             }
         }.runner.run(look.copy(steps = listOf("\"리스트로 보기\"를 누른다") + look.steps), trace = null, mode = RunMode.LLM)
         assertEquals(listOf(StepStatus.PASSED, StepStatus.FAILED), failedLookAfterTap.steps.map { it.status })
-        assertEquals(listOf("리스트로 보기"), failedLookAfterTap.steps[0].evidence, "the quote, and not the id the tap brought")
+        assertTrue(failedLookAfterTap.steps[0].evidence.isEmpty(), "neither the words the step quotes nor the id the tap brought")
         assertTrue(failedLookAfterTap.steps[1].evidence.isEmpty())
     }
 

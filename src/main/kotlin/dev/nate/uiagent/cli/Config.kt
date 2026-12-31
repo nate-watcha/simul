@@ -122,11 +122,7 @@ data class SimulConfig(
                 llm = LlmConfig.fromYaml(y),
                 maxTurns = MiniYaml.string(y, "defaults", "maxTurns")?.toIntOrNull() ?: Defaults.MAX_TURNS_PER_STEP,
                 scrollLimit = MiniYaml.string(y, "defaults", "scrollLimit")?.toIntOrNull() ?: Defaults.MAX_SCROLL_ROUNDS,
-                display = DisplayProfile.fromConfig(
-                    MiniYaml.string(y, "display", "sizeClass"),
-                    MiniYaml.string(y, "display", "size"),
-                    MiniYaml.string(y, "display", "density"),
-                ),
+                display = DisplayProfile.fromConfig(y["display"], file.name),
                 device = DevicePins.parse(y["device"], "config.yaml"),
                 context = MiniYaml.string(y, "context")?.trim()?.ifEmpty { null },
                 states = (y["states"] as? Map<*, *>)?.entries
@@ -139,11 +135,7 @@ data class SimulConfig(
                     else -> throw IllegalArgumentException("${file.name}: processDeath '$value' — `true` or `false`")
                 },
                 tv = OnTv(
-                    display = DisplayProfile.fromConfig(
-                        MiniYaml.string(y, "tv", "display", "sizeClass"),
-                        MiniYaml.string(y, "tv", "display", "size"),
-                        MiniYaml.string(y, "tv", "display", "density"),
-                    ),
+                    display = DisplayProfile.fromConfig((y["tv"] as? Map<*, *>)?.get("display"), "${file.name} tv"),
                     device = DevicePins.parse((y["tv"] as? Map<*, *>)?.get("device"), "${file.name} tv"),
                     context = MiniYaml.string(y, "tv", "context")?.trim()?.ifEmpty { null },
                 ),

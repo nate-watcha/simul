@@ -208,7 +208,7 @@ object ResultJson {
         put("duration_ms", step.durationMs)
         if (step.status != StepStatus.SKIPPED) put("video_ms", clock.videoMs(clock.epochOf(step.startedMs)))
         put("evidence_expected", jsonStrings(step.expectedEvidence))
-        put("evidence_found", jsonStrings(heldBy(step.evidence, step.stateEvidence, step.pointedAt)))
+        put("evidence_found", jsonStrings(heldBy(step.evidence, step.stateEvidence, step.pointedAt, step.gone)))
         put("screenshot", step.screenshots.lastOrNull())
         put("layout", step.layout)
         put("actions", JsonArray(step.actionMarks.map { actionJson(it, clock) }))
@@ -226,6 +226,7 @@ object ResultJson {
         put("inside", point.inside)
         if (point.changedByTheStep) put("changed", true)
         point.readsOfTheTapped?.let { part -> put("tapped", buildJsonObject { part.id?.let { put("part", it) } }) }
+        point.reads?.let { put("reads", it) }
         point.bounds?.let { put("bounds", it.cornersJson()) }
     }
 
@@ -348,10 +349,11 @@ object ResultJson {
         val item: InItem? = null,
         val changedByTheStep: Boolean = false,
         val readsOfTheTapped: TappedPart? = null,
+        val reads: String? = null,
     ) {
         private val whatItIs: String get() = when { state == null -> handle; state.startsWith("≠") -> handle + state; else -> "$handle=$state" }
         private val whereItIs: String get() = item?.holding(whatItIs) ?: whatItIs
-        val text: String get() = PointedElement.heldAs(whereItIs, changedByTheStep, readsOfTheTapped)
+        val text: String get() = PointedElement.heldAs(whereItIs, changedByTheStep, readsOfTheTapped, reads)
     }
 
     data class Action(val tool: String, val target: String?, val atMs: Long, val videoMs: Long?)
@@ -450,7 +452,7 @@ object ResultJson {
     private fun readPoint(p: JsonObject): Point? {
         val handle = p.str("handle") ?: return null
         val item = p.obj("in")?.let { InItem(it.str("id") ?: return@let null, it.int("nth") ?: return@let null) }
-        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true, p.obj("tapped")?.let { TappedPart(it.str("part")) })
+        return Point(handle, p.ints("bounds") ?: emptyList(), p.int("inside") ?: 0, p.str("state"), item, p.bool("changed") == true, p.obj("tapped")?.let { TappedPart(it.str("part")) }, p.str("reads"))
     }
 
     private fun readEvents(o: JsonObject, key: String): List<Event> = o.objects(key).mapNotNull { e ->
